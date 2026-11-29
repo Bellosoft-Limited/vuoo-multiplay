@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Chunky buttons: a flat 4 px bottom tab, no diffuse shadow; pressed sinks 4 px onto the tab. Labels come from code (t()), icons only here. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">
+<g id="button-primary-normal">
+<rect x="20" y="24" width="160" height="72" rx="16" fill="#3A44B9"/>
+<rect x="20" y="20" width="160" height="72" rx="16" fill="#4F5BE8"/>
+<path d="M100 44L113 62L87 62Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+</g>
+<g id="button-primary-pressed">
+<rect x="220" y="24" width="160" height="72" rx="16" fill="#4F5BE8"/>
+<path d="M300 48L313 66L287 66Z" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="6" stroke-linejoin="round"/>
+</g>
+<g id="button-secondary-normal">
+<rect x="20" y="114" width="160" height="72" rx="16" fill="#E3E6EA"/>
+<rect x="20" y="110" width="160" height="72" rx="16" fill="#E3E6EA"/>
+<rect x="22" y="112" width="156" height="68" rx="14" fill="#FFFFFF"/>
+<path d="M100 134L113 152L87 152Z" fill="#3E434A" stroke="#3E434A" stroke-width="6" stroke-linejoin="round"/>
+</g>
+<g id="button-secondary-pressed">
+<rect x="220" y="114" width="160" height="72" rx="16" fill="#E3E6EA"/>
+<rect x="222" y="116" width="156" height="68" rx="14" fill="#FFFFFF"/>
+<path d="M300 138L313 156L287 156Z" fill="#3E434A" stroke="#3E434A" stroke-width="6" stroke-linejoin="round"/>
+</g>
+</svg>

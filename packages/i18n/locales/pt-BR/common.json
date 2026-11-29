@@ -1,0 +1,10 @@
+{
+  "common.action.close": "Fechar",
+  "common.action.retry": "Tentar novamente",
+  "common.participants.count": {
+    "0": "Nenhum jogador",
+    "one": "{count} jogador",
+    "other": "{count} jogadores"
+  },
+  "common.status.loading": "Carregando…"
+}

@@ -1,0 +1,7 @@
+# Game data (permanent)
+# Portuguese letters and words are the game domain (syllable and accent rules), not UI text or prose.
+experiences/typeshot/src/contracts.test.ts
+experiences/typeshot/src/rules/determinism.test.ts
+experiences/typeshot/src/rules/simulation.test.ts
+experiences/typeshot/src/rules/words.test.ts
+experiences/typeshot/src/rules/words.ts

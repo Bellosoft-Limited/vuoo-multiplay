@@ -1,0 +1,19 @@
+{
+  "name": "@vuoo/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@vuoo/i18n": "workspace:*",
+    "@vuoo/stackles": "workspace:*",
+    "@vuoo/typeshot": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.0",
+    "jsqr": "1.4.0"
+  }
+}

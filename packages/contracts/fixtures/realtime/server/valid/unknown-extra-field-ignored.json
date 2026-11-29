@@ -1,0 +1,12 @@
+{
+  "protocolVersion": 1,
+  "messageId": "0195f3a2-7c1e-7b3a-9d4e-1a2b3c4d5e70",
+  "type": "room.status.changed",
+  "serverTime": "2026-11-06T20:00:00.000Z",
+  "payload": {
+    "status": "CLOSED"
+  },
+  "roomSessionId": "0195f3a2-0000-7000-8000-000000000001",
+  "sequence": 42,
+  "futureField": true
+}

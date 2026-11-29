@@ -1,0 +1,25 @@
+{
+  "name": "@vuoo/typeshot",
+  "version": "0.0.0",
+  "private": true,
+  "description": "TypeShot: a typing game for events (words fall towards a ship; destroy them by typing).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./display": "./src/ui/display.ts",
+    "./controller": "./src/ui/controller.ts",
+    "./assets/*": "./src/assets/*",
+    "./locales": "./src/catalogs.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@vuoo/experience-sdk": "workspace:*",
+    "@vuoo/i18n": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "happy-dom": "21.0.4"
+  }
+}

@@ -1,0 +1,3 @@
+# Files that still contain hard-coded user-facing text (JSX text nodes, UI props, DOM text assignments).
+# Listed files are skipped by scripts/check-i18n.mjs. Remove an entry in the same commit that moves the file's text
+# to catalogs; an entry whose file has no findings fails the check. The goal is an empty list (migration plan Phase 2).

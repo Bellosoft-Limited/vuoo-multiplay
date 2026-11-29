@@ -1,0 +1,114 @@
+# Deploy to EC2 Games: a push to main (merge of develop) builds the image, publishes it to GHCR and
+# restarts the server on the self-hosted runner. Nothing runs until the repository variable
+# DEPLOY_ENABLED is 'true' (see docs/deploy.md, production one-time setup).
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-push:
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+    permissions:
+      contents: read
+      packages: write
+    # Reusable workflow of ciatec-devops: publishes ghcr.io/ciatec-org/v-multiplay:main and :sha-<7>.
+    uses: ciatec-org/ciatec-devops/.github/workflows/build-push-ghcr.yml@main
+    with:
+      image_name: v-multiplay
+      context: .
+      dockerfile: infrastructure/docker/server.Dockerfile
+
+  # Written inline instead of calling deploy-compose.yml / deploy-compose-checkout.yml: those restart one
+  # service and have no rollback, and the rollback to the previous image is part of this deploy.
+  deploy:
+    needs: build-push
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+    runs-on: ['self-hosted', 'ciatec-games-prod']
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE: ghcr.io/ciatec-org/v-multiplay
+      ENV_FILE: /opt/v-multiplay/.env.production
+      COMPOSE: docker compose -f compose.yaml -f compose.production.yaml
+      HEALTH_URL: http://127.0.0.1:8792/api/health
+    steps:
+      - name: Checkout (compose files and scripts)
+        uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check the host environment file
+        run: |
+          set -euo pipefail
+          test -f "$ENV_FILE" || { echo "::error::Missing $ENV_FILE on the host (docs/deploy.md)"; exit 1; }
+
+      - name: Remember the running image for rollback
+        run: |
+          set -euo pipefail
+          PREVIOUS="$(docker image inspect "$IMAGE:main" --format '{{.Id}}' 2>/dev/null || true)"
+          if [ -n "$PREVIOUS" ]; then
+            docker tag "$PREVIOUS" "$IMAGE:previous"
+            echo "Previous image kept as $IMAGE:previous"
+          else
+            echo "No previous image (first deploy): rollback is not possible"
+          fi
+
+      - name: Pull and restart the server
+        run: |
+          set -euo pipefail
+          $COMPOSE pull server
+          $COMPOSE up -d --no-deps --force-recreate server
+          $COMPOSE ps server
+
+      - name: Health check and smoke
+        id: verify
+        run: |
+          set -euo pipefail
+          i=1
+          until curl -fsS --max-time 10 "$HEALTH_URL" > /dev/null 2>&1; do
+            if [ "$i" -ge 12 ]; then
+              echo "::error::Health check failed for $HEALTH_URL"
+              $COMPOSE logs --tail=80 server || true
+              exit 1
+            fi
+            echo "Attempt $i/12 failed; waiting 10 s"
+            i=$((i + 1))
+            sleep 10
+          done
+          echo "Health OK"
+          # The smoke script ships inside the image, so the host does not need Node.
+          $COMPOSE exec -T server node smoke.mjs http://127.0.0.1:8792
+
+      - name: Roll back to the previous image
+        if: ${{ failure() && steps.verify.outcome == 'failure' }}
+        run: |
+          set -euo pipefail
+          if ! docker image inspect "$IMAGE:previous" > /dev/null 2>&1; then
+            echo "::error::No previous image to roll back to"
+            exit 1
+          fi
+          # Migrations are forward only (docs/stack.md §9): the previous image must work with the new schema.
+          docker tag "$IMAGE:previous" "$IMAGE:main"
+          $COMPOSE up -d --no-deps --force-recreate server
+          echo "::warning::Rolled back to the previous image"
+
+      - name: Prune dangling images
+        if: ${{ success() }}
+        run: docker image prune -f || true

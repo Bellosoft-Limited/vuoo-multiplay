@@ -1,0 +1,20 @@
+# Base of the Compose files (ADR-0013). Not runnable alone: add compose.local.yaml (pnpm prod:local) or
+# compose.production.yaml (EC2 Games). The image has the server and the built apps; it applies migrations
+# on start and exits if they fail.
+name: v-multiplay
+
+services:
+  server:
+    image: ${VUOO_IMAGE:-ghcr.io/ciatec-org/v-multiplay:main}
+    restart: unless-stopped
+    environment:
+      HOST: 0.0.0.0
+      # Same port in every environment: nginx forwards to 127.0.0.1:8792 (deploy/v-multiplay.nginx.conf).
+      PORT: '8792'
+      TRUST_PROXY: 'true'
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:8792/api/health > /dev/null || exit 1']
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 20s

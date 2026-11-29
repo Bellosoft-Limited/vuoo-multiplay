@@ -1,0 +1,9 @@
+{
+  "protocolVersion": 1,
+  "messageId": "0195f3a2-7c1e-7b3a-9d4e-1a2b3c4d5e6f",
+  "type": "connection.authenticate",
+  "payload": {
+    "credential": "k3v9Qe7wYb2rT1nLm8Zp0cXa5sDf6GhJ"
+  },
+  "sentAt": "2026-11-06T20:00:00.000Z"
+}

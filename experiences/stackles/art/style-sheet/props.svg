@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Props: golden star (rounded points), block gate closed and open, crate showing its weight in players. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 210">
+<g id="star">
+<path d="M60.0 85.0 L68.8 102.9 L88.5 105.7 L74.3 119.6 L77.6 139.3 L60.0 130.0 L42.4 139.3 L45.7 119.6 L31.5 105.7 L51.2 102.9Z" fill="#D98F00" stroke="#D98F00" stroke-width="9" stroke-linejoin="round"/>
+<path d="M60.0 80.0 L68.8 97.9 L88.5 100.7 L74.3 114.6 L77.6 134.3 L60.0 125.0 L42.4 134.3 L45.7 114.6 L31.5 100.7 L51.2 97.9Z" fill="#FFB800" stroke="#FFB800" stroke-width="9" stroke-linejoin="round"/>
+<rect x="47" y="100" width="9" height="5" rx="2.5" fill="#FFE07A" transform="rotate(-35 51.5 102.5)"/>
+</g>
+<g id="gate-closed">
+<rect x="168" y="84" width="84" height="102" fill="#B8A595"/>
+<rect x="174" y="90" width="72" height="90" rx="8" fill="#C9B8A8"/>
+<circle cx="210" cy="132" r="16" fill="#8C7A6B"/>
+<path d="M210.0 122.0 L212.9 128.0 L219.5 128.9 L214.8 133.5 L215.9 140.1 L210.0 137.0 L204.1 140.1 L205.2 133.5 L200.5 128.9 L207.1 128.0Z" fill="#6E5E51" stroke="#6E5E51" stroke-width="3" stroke-linejoin="round"/>
+<rect x="140" y="58" width="28" height="134" rx="10" fill="#8FA67F"/>
+<rect x="140" y="52" width="28" height="134" rx="10" fill="#AFC49F"/>
+<rect x="144" y="56" width="20" height="10" rx="5" fill="#CCDBC0"/>
+<rect x="252" y="58" width="28" height="134" rx="10" fill="#8FA67F"/>
+<rect x="252" y="52" width="28" height="134" rx="10" fill="#AFC49F"/>
+<rect x="256" y="56" width="20" height="10" rx="5" fill="#CCDBC0"/>
+<rect x="134" y="46" width="152" height="40" rx="12" fill="#7E9CBF"/>
+<rect x="134" y="40" width="152" height="40" rx="12" fill="#9DB9D8"/>
+<rect x="140" y="44" width="140" height="12" rx="6" fill="#C3D6EB"/>
+<circle cx="210" cy="66" r="9" fill="#7E9CBF"/>
+</g>
+<g id="gate-open">
+<rect x="358" y="84" width="84" height="102" fill="#FFF3C9"/>
+<rect x="358" y="84" width="84" height="12" fill="#C3AFA0"/>
+<rect x="330" y="58" width="28" height="134" rx="10" fill="#8FA67F"/>
+<rect x="330" y="52" width="28" height="134" rx="10" fill="#AFC49F"/>
+<rect x="334" y="56" width="20" height="10" rx="5" fill="#CCDBC0"/>
+<rect x="442" y="58" width="28" height="134" rx="10" fill="#8FA67F"/>
+<rect x="442" y="52" width="28" height="134" rx="10" fill="#AFC49F"/>
+<rect x="446" y="56" width="20" height="10" rx="5" fill="#CCDBC0"/>
+<rect x="324" y="46" width="152" height="40" rx="12" fill="#7E9CBF"/>
+<rect x="324" y="40" width="152" height="40" rx="12" fill="#9DB9D8"/>
+<rect x="330" y="44" width="140" height="12" rx="6" fill="#C3D6EB"/>
+<path d="M400.0 55.0 L403.2 61.4 L410.3 62.5 L405.1 67.5 L406.3 74.5 L400.0 71.2 L393.7 74.5 L394.9 67.5 L389.7 62.5 L396.8 61.4Z" fill="#D98F00" stroke="#D98F00" stroke-width="3.2399999999999998" stroke-linejoin="round"/>
+<path d="M400.0 53.2 L403.2 59.6 L410.3 60.7 L405.1 65.7 L406.3 72.7 L400.0 69.4 L393.7 72.7 L394.9 65.7 L389.7 60.7 L396.8 59.6Z" fill="#FFB800" stroke="#FFB800" stroke-width="3.2399999999999998" stroke-linejoin="round"/>
+<rect x="395.32" y="60.4" width="3.2399999999999998" height="1.7999999999999998" rx="0.8999999999999999" fill="#FFE07A" transform="rotate(-35 396.94 61.3)"/>
+</g>
+<g id="crate-weight-3">
+<rect x="520" y="106" width="96" height="90" rx="12" fill="#A87A4E"/>
+<rect x="520" y="100" width="96" height="90" rx="12" fill="#C99A6B"/>
+<rect x="526" y="106" width="84" height="12" rx="6" fill="#DDB68C"/>
+<circle cx="568" cy="152" r="25" fill="#F5F6F8"/>
+<text x="568" y="164" text-anchor="middle" fill="#3E434A" style="font-family:Nunito,system-ui,sans-serif;font-weight:800;font-size:34px">3</text>
+</g>
+</svg>

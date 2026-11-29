@@ -1,0 +1,49 @@
+# Local environment with the production topology (ADR-0013): PostgreSQL container, the server image built
+# from this checkout and the nginx container with the SAME vhost as production, in HTTP only.
+#   pnpm prod:local   ->   http://localhost:8080
+# Also serves `pnpm dev`: `pnpm db:up` starts only the postgres service of this file.
+services:
+  postgres:
+    image: postgres:18.1-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in the environment file}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the environment file}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in the environment file}
+    ports:
+      - '127.0.0.1:${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  server:
+    image: v-multiplay-server:local
+    build:
+      context: .
+      dockerfile: infrastructure/docker/server.Dockerfile
+    env_file: .env.local
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # nginx joins this network namespace, so the browser port is published here.
+    ports:
+      # LOCAL_BIND=0.0.0.0 lets phones on the same Wi-Fi reach it (with PUBLIC_ORIGIN set to the LAN address).
+      - '${LOCAL_BIND:-127.0.0.1}:${LOCAL_PORT:-8080}:80'
+
+  nginx:
+    image: nginx:1.28-alpine
+    # Shares the server network: the production vhost proxies to 127.0.0.1:8792 and reaches the server.
+    network_mode: 'service:server'
+    volumes:
+      - ./deploy/v-multiplay.nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      server:
+        condition: service_healthy
+
+volumes:
+  postgres-data:

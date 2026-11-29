@@ -1,0 +1,39 @@
+{
+  "name": "v-multiplay",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.14.0",
+  "engines": {
+    "node": ">=24.18.0 <25"
+  },
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "build": "pnpm -r --if-present build",
+    "lint": "node --max-old-space-size=4096 node_modules/eslint/bin/eslint.js . && prettier --check . && node scripts/check-source-language.mjs && node scripts/check-i18n.mjs",
+    "format": "prettier --write .",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "pnpm --filter @vuoo/e2e test:e2e",
+    "db:generate": "pnpm --filter @vuoo/server db:generate",
+    "db:migrate": "pnpm --filter @vuoo/server db:migrate",
+    "db:reset": "pnpm --filter @vuoo/server db:reset",
+    "admin:create": "pnpm --filter @vuoo/server admin:create",
+    "db:up": "docker compose -f compose.yaml -f compose.local.yaml --env-file .env.development up -d postgres",
+    "prod:local": "docker compose -p v-multiplay-local -f compose.yaml -f compose.local.yaml --env-file .env.local up --build",
+    "prod:local:down": "docker compose -p v-multiplay-local -f compose.yaml -f compose.local.yaml --env-file .env.local down",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "^24.19.2",
+    "eslint": "10.14.0",
+    "eslint-config-prettier": "10.1.8",
+    "globals": "17.14.0",
+    "prettier": "3.9.10",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.72.1",
+    "vitest": "5.1.0"
+  }
+}

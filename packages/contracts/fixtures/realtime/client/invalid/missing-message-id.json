@@ -1,0 +1,8 @@
+{
+  "expectedCode": "INVALID_MESSAGE",
+  "message": {
+    "protocolVersion": 1,
+    "type": "controller.leave",
+    "payload": {}
+  }
+}

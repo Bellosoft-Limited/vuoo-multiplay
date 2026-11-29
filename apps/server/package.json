@@ -1,0 +1,38 @@
+{
+  "name": "@vuoo/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=../../.env.development --env-file-if-exists=../../.env --import tsx --watch src/main.ts",
+    "build": "tsx scripts/build.ts",
+    "start": "node dist/main.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --env-file-if-exists=../../.env.development --env-file-if-exists=../../.env --import tsx src/persistence/migrate.ts",
+    "db:reset": "node --env-file-if-exists=../../.env.development --env-file-if-exists=../../.env --import tsx src/persistence/reset.ts",
+    "realtime:probe": "node --import tsx scripts/realtime-probe.ts",
+    "admin:create": "node --env-file-if-exists=../../.env.development --env-file-if-exists=../../.env --import tsx src/cli/admin-create.ts"
+  },
+  "dependencies": {
+    "@vuoo/contracts": "workspace:*",
+    "@vuoo/domain": "workspace:*",
+    "@vuoo/experience-sdk": "workspace:*",
+    "@vuoo/multiplayer-core": "workspace:*",
+    "@vuoo/stackles": "workspace:*",
+    "@vuoo/typeshot": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "fastify": "5.12.8",
+    "pg": "8.23.1",
+    "ws": "8.22.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "@types/ws": "8.18.2",
+    "@vuoo/realtime-client": "workspace:*",
+    "drizzle-kit": "0.31.11",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.15"
+  }
+}

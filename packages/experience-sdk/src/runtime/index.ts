@@ -1,0 +1,28 @@
+// In-process experience Runtime (docs/experience-sdk.md §5; docs/stack.md §8; ADR-0007): `@vuoo/experience-sdk/runtime`.
+// Only the server and the conformance suite use it; experiences do not import this module.
+export {
+  ExperiencePublicationError,
+  ExperienceRuntimeError,
+  ExperienceRuntimeInstance,
+  ExperienceTimeoutError,
+  isExperiencePublicationError,
+  isExperienceRuntimeError,
+  isExperienceTimeoutError,
+  loadExperience,
+  resolveCommandActor,
+  RUNTIME_COMMAND_TIMEOUT_MS,
+  RUNTIME_DEDUP_MAX_ENTRIES,
+  RUNTIME_LIFECYCLE_TIMEOUT_MS,
+  type ExperienceCallKind,
+  type ExperienceLifecycleAction,
+  type ExperienceRuntimeAction,
+  type ExperienceRuntimeOutput,
+  type ExperienceRuntimeSnapshot,
+  type ExperienceStateUpdate,
+  type LoadExperienceOptions,
+  type LoadExperienceResult,
+  type RuntimeCommand,
+  type RuntimeCommandOutcome,
+  type RuntimeRejectionCode,
+  type RuntimeTimeouts,
+} from './runtime.js';

@@ -1,0 +1,31 @@
+# Dependências e builds
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+
+# Ambiente e segredos
+.env
+.env.*
+!.env.example
+!.env.local.example
+!.env.production.example
+
+# Testes
+playwright-report/
+test-results/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Claude Code (configuração local por pessoa)
+.claude/settings.local.json
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+.idea/

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Stackle 5 (lagoon). Colour slots are CSS custom properties on the root; ids name the swappable parts. -->
+<svg xmlns="http://www.w3.org/2000/svg" class="stackle" viewBox="0 0 120 136" style="--face:#0FA595;--shade:#0A7F73;--glow:#87D2CA;--belly:#B7E4DF;--ink:#3E434A;--feet:#0A7F73" >
+<style>.s-face{fill:var(--face)}.s-shade{fill:var(--shade)}.s-glow{fill:var(--glow)}.s-belly{fill:var(--belly)}.s-feet{fill:var(--feet)}.s-ink{fill:var(--ink)}.s-white{fill:#FFFFFF}.s-num{fill:var(--ink);font-family:Nunito,system-ui,sans-serif;font-weight:800;font-size:27px}</style>
+<g id="accessory">
+<rect x="1" y="58" width="18" height="34" rx="6" fill="#8B5E34"/>
+<rect x="1" y="58" width="18" height="11" rx="5" fill="#6A4524"/>
+</g>
+<g id="feet">
+<rect class="s-feet" x="28" y="120" width="24" height="12" rx="6"/>
+<rect class="s-feet" x="68" y="120" width="24" height="12" rx="6"/>
+</g>
+<rect id="shadow" class="s-shade" x="12" y="28" width="96" height="90" rx="28"/>
+<circle id="bump" class="s-face" cx="60" cy="23.6" r="5.6"/>
+<rect id="body" class="s-face" x="12" y="22" width="96" height="90" rx="28"/>
+<rect id="highlight" class="s-glow" x="56.6" y="19.7" width="4.8" height="1.9" rx="0.95"/>
+<rect id="belly" class="s-belly" x="36" y="79" width="48" height="29" rx="12"/>
+<text id="number" class="s-num" x="60" y="103" text-anchor="middle">5</text>
+<g id="eyes">
+<circle class="s-white" cx="44" cy="48" r="13.5"/>
+<circle class="s-white" cx="76" cy="48" r="13.5"/>
+<circle class="s-ink" cx="46" cy="50" r="6.8"/>
+<circle class="s-ink" cx="78" cy="50" r="6.8"/>
+<circle class="s-white" cx="43.5" cy="47.2" r="2.4"/>
+<circle class="s-white" cx="75.5" cy="47.2" r="2.4"/>
+</g>
+<path id="mouth" class="s-ink" d="M54 64h12a6 6 0 0 1-12 0z"/>
+<rect id="accessory-strap" x="11" y="56" width="5" height="38" rx="2.5" fill="#6A4524"/>
+</svg>

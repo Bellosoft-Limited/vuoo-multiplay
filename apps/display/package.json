@@ -1,0 +1,32 @@
+{
+  "name": "@vuoo/display",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@vuoo/contracts": "workspace:*",
+    "@vuoo/experience-sdk": "workspace:*",
+    "@vuoo/i18n": "workspace:*",
+    "@vuoo/realtime-client": "workspace:*",
+    "@vuoo/stackles": "workspace:*",
+    "@vuoo/typeshot": "workspace:*",
+    "@vuoo/ui": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.4",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.2.1",
+    "happy-dom": "21.0.4",
+    "tailwindcss": "4.3.4",
+    "vite": "8.3.5"
+  }
+}

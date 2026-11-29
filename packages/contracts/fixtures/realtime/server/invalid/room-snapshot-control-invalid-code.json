@@ -1,0 +1,24 @@
+{
+  "expectedCode": "INVALID_MESSAGE",
+  "message": {
+    "protocolVersion": 1,
+    "messageId": "0195f3a2-7c1e-7b3a-9d4e-1a2b3c4d5e71",
+    "type": "room.snapshot",
+    "serverTime": "2026-11-06T20:00:00.000Z",
+    "payload": {
+      "room": { "status": "OPEN" },
+      "participants": [],
+      "control": {
+        "roomId": "0195f3a2-0000-7000-8000-0000000000c1",
+        "roomSessionId": "0195f3a2-0000-7000-8000-000000000001",
+        "sessionSequenceNumber": 1,
+        "publicCode": "abc-01",
+        "maxParticipants": 100,
+        "connectedCount": 0
+      },
+      "experience": null
+    },
+    "roomSessionId": "0195f3a2-0000-7000-8000-000000000001",
+    "sequence": 0
+  }
+}

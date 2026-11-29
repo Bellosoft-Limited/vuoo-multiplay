@@ -1,0 +1,12 @@
+{
+  "expectedCode": "INVALID_MESSAGE",
+  "message": {
+    "protocolVersion": 1,
+    "messageId": "0195f3a2-7c1e-7b3a-9d4e-1a2b3c4d5e6f",
+    "type": "controller.command",
+    "payload": {
+      "command": "sample.move.make",
+      "data": "even"
+    }
+  }
+}

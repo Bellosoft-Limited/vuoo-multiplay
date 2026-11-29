@@ -1,0 +1,38 @@
+{
+  "protocolVersion": 1,
+  "messageId": "0195f3a2-7c1e-7b3a-9d4e-1a2b3c4d5e70",
+  "type": "room.snapshot",
+  "serverTime": "2026-11-06T20:00:00.000Z",
+  "payload": {
+    "room": {
+      "status": "OPEN",
+      "locale": "pt-BR"
+    },
+    "self": {
+      "participantId": "0195f3a2-0000-7000-8000-0000000000aa",
+      "nickname": "Ana 2",
+      "presence": "CONNECTED"
+    },
+    "experience": {
+      "key": "vuoo.sample",
+      "status": "RUNNING",
+      "stateVersion": 8,
+      "state": {
+        "totalRolls": 3
+      },
+      "configuration": {
+        "startingBalance": 200,
+        "stakePerDie": 40
+      },
+      "privateState": {
+        "balances": [200, 160]
+      }
+    },
+    "viewer": {
+      "participantId": "0195f3a2-0000-7000-8000-0000000000aa",
+      "isHost": true
+    }
+  },
+  "roomSessionId": "0195f3a2-0000-7000-8000-000000000001",
+  "sequence": 42
+}

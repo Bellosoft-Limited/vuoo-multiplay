@@ -1,0 +1,9 @@
+# Production on EC2 Games (ADR-0013). The runner only pulls the image published to GHCR; it never builds.
+# The environment file lives on the host only (never in the repository); DATABASE_URL points to the
+# database chosen in docs/deploy.md (new database on the RDS, or a container).
+#   docker compose -f compose.yaml -f compose.production.yaml up -d
+services:
+  server:
+    env_file: /opt/v-multiplay/.env.production
+    ports:
+      - '127.0.0.1:8792:8792'

@@ -1,0 +1,17 @@
+{
+  "name": "@vuoo/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Zod schemas for HTTP, the realtime protocol and the SDK (docs 04 and 05).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@vuoo/domain": "workspace:*",
+    "zod": "4.6.7"
+  }
+}

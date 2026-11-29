@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+  - experiences/*
+
+# Only dependencies listed here may run install scripts.
+allowBuilds:
+  esbuild: true

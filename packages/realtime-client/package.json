@@ -1,0 +1,16 @@
+{
+  "name": "@vuoo/realtime-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Realtime client shared by the web apps: connection, authentication and reconnection (docs/stack.md §10.2).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@vuoo/contracts": "workspace:*"
+  }
+}

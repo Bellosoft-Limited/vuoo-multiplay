@@ -1,0 +1,22 @@
+{
+  "name": "@vuoo/experience-sdk",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Integration contract for experiences (docs/experience-sdk.md).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client/index.ts",
+    "./runtime": "./src/runtime/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@vuoo/contracts": "workspace:*",
+    "@vuoo/i18n": "workspace:*",
+    "qrcode-generator": "2.0.4",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-hidden="true">
+  <rect x="2" y="2" width="60" height="60" rx="12" fill="#F5F6F8"/>
+  <rect x="17" y="54" width="9" height="5" rx="2.5" fill="#56910C"/>
+  <rect x="38" y="54" width="9" height="5" rx="2.5" fill="#56910C"/>
+  <rect x="11" y="36" width="42" height="19" rx="9" fill="#56910C"/>
+  <rect x="11" y="33" width="42" height="19" rx="9" fill="#72B81A"/>
+  <circle cx="25" cy="40" r="4" fill="#FFFFFF"/>
+  <circle cx="39" cy="40" r="4" fill="#FFFFFF"/>
+  <circle cx="25.6" cy="40.6" r="2" fill="#3E434A"/>
+  <circle cx="39.6" cy="40.6" r="2" fill="#3E434A"/>
+  <rect x="15" y="10" width="34" height="24" rx="10" fill="#C42B40"/>
+  <rect x="15" y="7" width="34" height="24" rx="10" fill="#EE3F55"/>
+  <circle cx="26" cy="16" r="4.5" fill="#FFFFFF"/>
+  <circle cx="38" cy="16" r="4.5" fill="#FFFFFF"/>
+  <circle cx="26.8" cy="16.8" r="2.3" fill="#3E434A"/>
+  <circle cx="38.8" cy="16.8" r="2.3" fill="#3E434A"/>
+  <path d="M29 23h6a3 3 0 0 1-6 0z" fill="#3E434A"/>
+</svg>

@@ -1,0 +1,17 @@
+{
+  "name": "@vuoo/multiplayer-core",
+  "version": "0.0.0",
+  "private": true,
+  "description": "LiveRoom and transport-independent realtime rules (docs/stack.md §7).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@vuoo/contracts": "workspace:*",
+    "@vuoo/domain": "workspace:*"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "protocolVersion": 1,
+  "messageId": "0195f3a2-7c1e-7b3a-9d4e-1a2b3c4d5e70",
+  "type": "connection.accepted",
+  "serverTime": "2026-11-06T20:00:00.000Z",
+  "payload": {
+    "clientType": "CONTROLLER",
+    "resumed": false,
+    "participant": {
+      "participantId": "0195f3a2-0000-7000-8000-0000000000aa",
+      "nickname": "Ana 2"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@vuoo/i18n",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Localization: typed catalogs, translator, plurals, Intl formatting and locale negotiation (docs/localization.md).",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@vuoo/contracts": "workspace:*"
+  }
+}

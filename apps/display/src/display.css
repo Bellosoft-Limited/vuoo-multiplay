@@ -1,0 +1,12 @@
+/*
+ * Escala do Display: a base de 16 px do navegador vale para 720p. Em monitores e TVs, a raiz cresce
+ * com a largura da tela (24 px em 1920 px, 48 px em 4K), e as classes em rem acompanham, para leitura
+ * a distância sem ajustar o zoom do navegador.
+ */
+html {
+  font-size: clamp(16px, 1.25vw, 48px);
+}
+
+body {
+  overflow: hidden;
+}
