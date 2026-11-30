@@ -1,0 +1,23 @@
+{
+  "template.catalog.title": "Template",
+  "template.catalog.description": "Tap as fast as you can. The server keeps the score.",
+  "template.admin.newRound": "New round",
+  "template.admin.confirmTitle": "Start a new round?",
+  "template.admin.confirmBody": "Every score goes back to zero.",
+  "template.admin.confirm": "New round",
+  "template.admin.round": "Round {number}",
+  "template.controller.tap": "Tap!",
+  "template.controller.myTaps": "Your taps",
+  "template.controller.hostOnly": "You are hosting. Players join with the link or QR Code in the room settings.",
+  "template.controller.waiting": "Waiting for the game to start",
+  "template.shared.ranking": "Ranking",
+  "template.shared.total": "Total taps",
+  "template.shared.empty": "Nobody has joined yet",
+  "template.shared.taps": {
+    "one": "{count} tap",
+    "other": "{count} taps"
+  },
+  "template.display.joinTitle": "Join the game",
+  "template.display.joinQrLabel": "QR Code to join: {url}",
+  "template.display.joinCode": "Code {code}"
+}

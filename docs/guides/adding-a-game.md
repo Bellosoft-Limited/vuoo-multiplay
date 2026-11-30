@@ -7,8 +7,38 @@ porting an existing standalone game.
 References: [experience-sdk.md](../experience-sdk.md) (§19 is the checklist for a new game),
 [architecture.md](../architecture.md), [stack.md](../stack.md) §8, [localization.md](../localization.md).
 
+Starting point: `experiences/template`, a minimal tap game (one participant command, one host action, public and
+private state, both screens) whose tests pass in both presentation modes. It is not registered, so it never
+appears in the menu.
+
 Reference games: `experiences/typeshot` (deterministic client simulation replayed on the server) and
 `experiences/stackles` (server physics loop, lobby phase, rotation queue).
+
+## Starting from the template
+
+1. Copy `experiences/template` to `experiences/<game>`.
+2. Rename `template` everywhere: package `@vuoo/<game>`, key `vuoo.<game>`, the `template.*` namespace of
+   commands, events and catalog keys, the `Template*` identifiers and the `tpl-` CSS prefix.
+3. Pick the presentation mode (below) in `DISPLAY` (`src/index.ts`) and apply its column of the table; decide
+   whether the phone also shows the shared view (`SHARED_ON_PHONE` in `src/ui/controller.ts`).
+4. Replace the tap rules with the game's own, following the [Steps](#steps).
+
+## Presentation modes
+
+`presentation.display` says whether the game has a big screen (ADR-0016). The server sends the public state
+(what everyone may see: scoreboard, question, board) to every screen in both modes; the mode decides only which
+screens exist. What each phone shows is the game's decision.
+
+| | `required` (with a big screen) | `none` (without) |
+|---|---|---|
+| Big screen | The shared view; a start by hand waits for it | None; no pairing offered |
+| Phone | The player's controls, plus whatever the game wants | The whole game |
+| Creator's screen (default) | The big screen | The phone in host mode |
+| `ui/display.ts` | Keep | Delete, with its `./display` export |
+| Registration in `apps/display` and the `display` import in `apps/web` | Yes | No |
+
+With `none`, players join through the link or QR Code in the room settings, on the creator's device; host actions
+also appear on the phone through `context.viewer.isHost`.
 
 ## The room model a game plugs into
 
@@ -61,7 +91,7 @@ experiences/<game>/
    - `key`: `vuoo.<game>` (lowercase letters and digits, no hyphens); the namespace is the last segment.
    - `version` semver: minor for new commands or events, major for incompatible payload changes.
    - `sdkVersion: SDK_VERSION`; `capabilities` (`multiplayer`, `controller`, optional `pause`).
-   - `presentation: { display: 'required' | 'optional' | 'none', creator?: 'display' | 'controller' }`. The
+   - `presentation: { display: 'required' | 'none', creator?: 'display' | 'controller' }`. The
      `display` entrypoint exists if, and only if, `presentation.display` is not `none`; `controller` always.
    - `hostActions` (optional, up to 8): `{ command, label, confirm? }`, each a `host` command with an empty payload.
    - `entrypoints`: `server`, `controller`, and `display` unless the presentation is `none`.
