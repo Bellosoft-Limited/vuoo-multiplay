@@ -1,6 +1,6 @@
 # Experience SDK
 
-The integration contract between the platform and pluggable experiences (games). Current SDK version: **1.4**
+The integration contract between the platform and pluggable experiences (games). Current SDK version: **1.5**
 (`SDK_VERSION` in `packages/contracts/src/sdk.ts`). §19 is the checklist for connecting a new game; TypeShot (§20)
 and Stackles (§21) are the reference implementations.
 
@@ -47,7 +47,7 @@ Example (TypeShot, `experiences/typeshot/src/index.ts`; the real manifest is a T
   key: 'vuoo.typeshot',
   name: 'TypeShot',
   version: '0.1.0',
-  sdkVersion: SDK_VERSION, // '1.4'
+  sdkVersion: SDK_VERSION, // '1.5'
   locales: ['pt-BR'],
   catalog: {
     title: 'typeshot.catalog.title',
@@ -102,12 +102,12 @@ Fields:
 
   A manifest without a valid `catalog` is refused at registration with `INVALID_MANIFEST`, naming the fields
   (`catalog.title`, `catalog.players`, ...).
-- `presentation` (ADR-0008): `{ display: 'required' | 'optional' | 'none', creator?: 'display' | 'controller' }`,
-  a strict object.
-  - `display` — `required`: the game needs the big screen (a start by hand waits until a Display has connected in
-    the session, `DISPLAY_NOT_CONNECTED`, [realtime-protocol.md](realtime-protocol.md) §7.2; the automatic start on
-    opening does not wait). `optional`: the game works with or without it. `none`: no Display entrypoint; the phone
-    renders the whole game.
+- `presentation` (ADR-0008, ADR-0016): `{ display: 'required' | 'none', creator?: 'display' | 'controller' }`, a
+  strict object.
+  - `display` — `required`: the game has a big screen (a start by hand waits until a Display has connected in the
+    session, `DISPLAY_NOT_CONNECTED`, [realtime-protocol.md](realtime-protocol.md) §7.2; the automatic start on
+    opening does not wait). `none`: no Display entrypoint; the phone renders the whole game. What the phone shows
+    besides the controls is the game's decision.
   - `creator` — the screen the room's creator sees on "Open": `display` (the big screen, shown in the creator's own
     window over the host connection) or `controller` (the phone entrypoint, with `context.viewer.isHost`). Default:
     `display` unless `presentation.display` is `none`. `creatorScreenOf(presentation)` reads it.
@@ -515,7 +515,8 @@ The SDK is sufficient when:
 
 ## 19. Connecting a new experience — checklist
 
-TypeShot and Stackles are the references. Step-by-step guide: [guides/adding-a-game.md](guides/adding-a-game.md).
+Start by copying `experiences/template`; TypeShot and Stackles are the references. Step-by-step guide, including
+the presentation modes: [guides/adding-a-game.md](guides/adding-a-game.md).
 
 1. **Package** `experiences/<game>` (`@vuoo/<game>`), exports `.`, `./controller`, `./display` (unless
    `presentation.display` is `none`), `./assets/*` and `./locales`. Imports only `@vuoo/experience-sdk`, `@vuoo/i18n`

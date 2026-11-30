@@ -4,8 +4,9 @@ Multiplayer games for events. One server hosts the games: a signed-in user picks
 players join from their phones through a QR Code or link (no account needed), and games that need a big screen
 show it on the Display — all in real time.
 
-Each game is a plug-in **experience** in `experiences/`, built on the Experience SDK. To build one, start with
-[docs/guides/adding-a-game.md](docs/guides/adding-a-game.md).
+Each game is a plug-in **experience** in `experiences/`, built on the Experience SDK. To build one, copy
+`experiences/template` and follow [docs/guides/adding-a-game.md](docs/guides/adding-a-game.md). A game declares
+whether it has a big screen (phones as controllers) or runs on the phones only.
 
 ## Requirements
 
@@ -51,7 +52,7 @@ and the port in `DATABASE_URL`.
 ```text
 apps/            server (Fastify + ws), web (React: sign-in, menu, rooms, player), display (React), e2e
 packages/        domain, contracts, multiplayer-core, experience-sdk, i18n, realtime-client, ui
-experiences/     the games, one package each
+experiences/     the games, one package each; `template` is the starting point for a new one
 infrastructure/  server image
 deploy/          nginx configuration
 docs/            architecture, references, guides, review checklists and ADRs

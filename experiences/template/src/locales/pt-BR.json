@@ -1,0 +1,23 @@
+{
+  "template.catalog.title": "Modelo",
+  "template.catalog.description": "Toque o mais rápido que puder. O servidor conta os pontos.",
+  "template.admin.newRound": "Nova rodada",
+  "template.admin.confirmTitle": "Começar uma nova rodada?",
+  "template.admin.confirmBody": "Todos os pontos voltam a zero.",
+  "template.admin.confirm": "Nova rodada",
+  "template.admin.round": "Rodada {number}",
+  "template.controller.tap": "Toque!",
+  "template.controller.myTaps": "Seus toques",
+  "template.controller.hostOnly": "Você é o anfitrião. Os jogadores entram pelo link ou QR Code nas configurações da sala.",
+  "template.controller.waiting": "Aguardando o jogo começar",
+  "template.shared.ranking": "Classificação",
+  "template.shared.total": "Total de toques",
+  "template.shared.empty": "Ninguém entrou ainda",
+  "template.shared.taps": {
+    "one": "{count} toque",
+    "other": "{count} toques"
+  },
+  "template.display.joinTitle": "Entre no jogo",
+  "template.display.joinQrLabel": "QR Code para entrar: {url}",
+  "template.display.joinCode": "Código {code}"
+}
