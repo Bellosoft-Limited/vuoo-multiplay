@@ -33,8 +33,6 @@ describe('startRefusal', () => {
     expect(startRefusal({ display: 'required', displayConnected: false })).toBe(
       'DISPLAY_NOT_CONNECTED',
     );
-    for (const display of ['optional', 'none'] as const) {
-      expect(startRefusal({ display, displayConnected: false })).toBeNull();
-    }
+    expect(startRefusal({ display: 'none', displayConnected: false })).toBeNull();
   });
 });

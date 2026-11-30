@@ -95,9 +95,9 @@ describe('validateExperienceDefinition', () => {
       ok: false,
       code: 'UNSUPPORTED_SDK_VERSION',
       declared: '2.0',
-      supported: '1.4',
+      supported: '1.5',
     });
-    const newerMinor = { ...fixture, manifest: { ...fixture.manifest, sdkVersion: '1.5' } };
+    const newerMinor = { ...fixture, manifest: { ...fixture.manifest, sdkVersion: '1.6' } };
     expect(validateExperienceDefinition(newerMinor)).toMatchObject({
       code: 'UNSUPPORTED_SDK_VERSION',
     });

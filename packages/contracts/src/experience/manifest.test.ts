@@ -57,10 +57,8 @@ describe('experienceManifestSchema', () => {
   });
 
   it('accepts every presentation with a coherent display entrypoint', () => {
-    for (const display of ['required', 'optional']) {
-      const manifest = { ...valid, presentation: { display } };
-      expect(experienceManifestSchema.safeParse(manifest).success).toBe(true);
-    }
+    const bigScreen = { ...valid, presentation: { display: 'required' } };
+    expect(experienceManifestSchema.safeParse(bigScreen).success).toBe(true);
     const phoneOnly = {
       ...valid,
       presentation: { display: 'none' },
@@ -121,6 +119,7 @@ describe('experienceManifestSchema', () => {
     ['unknown field', { install: 'curl | sh' }],
     ['missing presentation', { presentation: undefined }],
     ['unknown presentation display', { presentation: { display: 'tv' } }],
+    ['optional big screen (ADR-0016)', { presentation: { display: 'optional' } }],
     ['unknown presentation field', { presentation: { display: 'none', audio: true } }],
     [
       'no display entrypoint with a required display',

@@ -1,6 +1,6 @@
 # 0008 — Experience presentation; an open room runs its game
 
-Status: Accepted
+Status: Accepted; the `optional` value of `presentation.display` superseded by 0016
 Date: 2026-11-29
 
 ## Context

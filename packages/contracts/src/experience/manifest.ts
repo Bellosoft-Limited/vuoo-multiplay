@@ -86,10 +86,11 @@ export const experienceCatalogSchema = z.strictObject({
 export type ExperienceCatalog = z.infer<typeof experienceCatalogSchema>;
 
 /**
- * Whether the experience uses the big screen (ADR-0008): `required` blocks the start until a Display has connected in
- * the current room session, `optional` works with or without one, and `none` has no Display entrypoint at all.
+ * Whether the experience uses the big screen (ADR-0008, ADR-0016): `required` shows the shared view on a big screen
+ * and blocks a start by hand until a Display has connected in the current room session; `none` has no Display
+ * entrypoint at all and the phone renders the whole game.
  */
-export const PRESENTATION_DISPLAY_MODES = ['required', 'optional', 'none'] as const;
+export const PRESENTATION_DISPLAY_MODES = ['required', 'none'] as const;
 export const presentationDisplaySchema = z.enum(PRESENTATION_DISPLAY_MODES);
 export type PresentationDisplay = z.infer<typeof presentationDisplaySchema>;
 
