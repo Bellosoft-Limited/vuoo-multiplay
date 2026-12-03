@@ -31,6 +31,7 @@
   "velhamaluca.game.hostOnly": "Você é o anfitrião. Entre como jogador pelo link ou QR Code nas configurações da sala.",
   "velhamaluca.game.timeLeft": "{seconds} s",
   "velhamaluca.lobby.notice.INACTIVITY": "A partida terminou: três vezes seguidas o tempo acabou.",
+  "velhamaluca.dialog.cancel": "Cancelar",
   "velhamaluca.host.restart": "Recomeçar partida",
   "velhamaluca.host.restartConfirmTitle": "Recomeçar a partida?",
   "velhamaluca.host.restartConfirmBody": "O tabuleiro é limpo e uma nova partida começa com os mesmos lados.",

@@ -31,6 +31,7 @@
   "velhamaluca.game.hostOnly": "You are hosting. Join as a player with the link or QR Code in the room settings.",
   "velhamaluca.game.timeLeft": "{seconds} s",
   "velhamaluca.lobby.notice.INACTIVITY": "The match ended: three turns in a row ran out of time.",
+  "velhamaluca.dialog.cancel": "Cancel",
   "velhamaluca.host.restart": "Restart match",
   "velhamaluca.host.restartConfirmTitle": "Restart the match?",
   "velhamaluca.host.restartConfirmBody": "The board is cleared and a new match starts with the same sides.",

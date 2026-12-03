@@ -17,6 +17,7 @@ import {
   type NavigationKey,
   type Selection,
 } from './controller-model.js';
+import { CONFIRM_DIALOG_CSS, confirmDialog } from './confirm-dialog.js';
 import { el } from './dom.js';
 
 type Context = ExperienceUiContext<GamePublicState, GamePrivateState>;
@@ -26,7 +27,7 @@ const TEAMS: readonly Team[] = ['X', 'O'];
 /** Arrow drawn on each edge: the direction the line is pushed. */
 const ARROW: Record<Edge, string> = { left: '▶', right: '◀', top: '▼', bottom: '▲' };
 
-const CSS = `
+const CSS = `${CONFIRM_DIALOG_CSS}
 .vm-root { --me: #475569; position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
   gap: 2rem; padding: 2rem 1rem; overflow: auto; background: #0f172a; color: #f8fafc;
   font-family: system-ui, sans-serif; border-top: 6px solid var(--me); }
@@ -36,7 +37,15 @@ const CSS = `
 .vm-headline { font-size: 1.5rem; font-weight: 700; margin: 0; text-align: center; }
 .vm-btn { border: 2px solid #475569; border-radius: .75rem; background: #1e293b; color: #e2e8f0; font-weight: 600;
   cursor: pointer; padding: .5rem 1rem; font-size: 1rem; touch-action: manipulation; }
+.vm-btn { transition: background-color .15s, border-color .15s, transform .1s, box-shadow .15s; }
+.vm-btn:hover:not(:disabled) { background: #334155; border-color: #94a3b8; transform: translateY(-1px);
+  box-shadow: 0 .25rem .75rem rgb(0 0 0 / .35); }
+.vm-btn:active:not(:disabled) { background: #0f172a; transform: translateY(1px) scale(.97); box-shadow: none; }
+.vm-btn:focus-visible { outline: 3px solid #e2e8f0; outline-offset: 2px; }
+.vm-btn-primary:hover:not(:disabled) { background: #e2e8f0; border-color: #e2e8f0; }
+.vm-btn-primary:active:not(:disabled) { background: #cbd5e1; }
 .vm-btn:disabled { opacity: .35; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .vm-btn, .vm-btn:hover:not(:disabled), .vm-btn:active:not(:disabled) { transition: none; transform: none; } }
 .vm-lobby { display: flex; flex-direction: column; align-items: center; gap: 2rem; width: 100%;
   margin-block: auto; }
 .vm-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; width: min(100%, 32rem); }
@@ -87,6 +96,7 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   const { t, viewer } = context;
   const isPlayer = viewer.participantId !== null;
 
+  const unmounted = new AbortController();
   const style = el(doc, 'style');
   style.textContent = CSS;
   const root = el(doc, 'div', 'vm-root');
@@ -166,9 +176,19 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   }
 
   /** Asks before an action that ends the match for everyone, then sends the command. */
-  function confirmThenSend(titleKey: string, command: string): void {
-    if (doc.defaultView?.confirm(t(titleKey)) === false) return;
-    sendMatchControl(command);
+  function confirmThenSend(key: string, command: string): void {
+    void confirmDialog(
+      element,
+      {
+        title: t(`velhamaluca.host.${key}ConfirmTitle`),
+        body: t(`velhamaluca.host.${key}ConfirmBody`),
+        confirmLabel: t(`velhamaluca.host.${key}Confirm`),
+        cancelLabel: t('velhamaluca.dialog.cancel'),
+      },
+      unmounted.signal,
+    ).then((confirmed) => {
+      if (confirmed) sendMatchControl(command);
+    });
   }
 
   function sendSide(side: Team): void {
@@ -359,12 +379,12 @@ export function mountGameController(element: HTMLElement, context: Context): () 
       const restart = el(doc, 'button', 'vm-btn', t('velhamaluca.host.restart'));
       restart.type = 'button';
       restart.addEventListener('click', () => {
-        confirmThenSend('velhamaluca.host.restartConfirmTitle', GAME_COMMANDS.restart);
+        confirmThenSend('restart', GAME_COMMANDS.restart);
       });
       const back = el(doc, 'button', 'vm-btn', t('velhamaluca.host.backToLobby'));
       back.type = 'button';
       back.addEventListener('click', () => {
-        confirmThenSend('velhamaluca.host.backToLobbyConfirmTitle', GAME_COMMANDS.backToLobby);
+        confirmThenSend('backToLobby', GAME_COMMANDS.backToLobby);
       });
       controls.append(restart, back);
       nodes.push(controls);
@@ -407,6 +427,7 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   }, 250);
 
   return () => {
+    unmounted.abort();
     clearInterval(tick);
     doc.defaultView?.removeEventListener('keydown', onKeyDown);
     unsubscribe();

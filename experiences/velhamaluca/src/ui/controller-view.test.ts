@@ -380,10 +380,11 @@ describe('the game host controls the match', () => {
   const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
   const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
   const guest = { participantId: 'p-bia', isHost: false };
-  /** happy-dom has no `window.confirm`: the test answers the question itself. */
-  const answerConfirm = (answer: boolean) => {
-    Object.defineProperty(window, 'confirm', { value: vi.fn(() => answer), configurable: true });
-  };
+  const dialog = () => document.querySelector('[role="alertdialog"]');
+  const dialogButton = (text: string) =>
+    [...(dialog()?.querySelectorAll('button') ?? [])].find((node) => node.textContent === text);
+  /** The dialog answers through a promise: let it settle. */
+  const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
   it('shows Start match to the host only, disabled until the sides allow it', () => {
     const { context, sendCommand, update } = harness(player, lobby(), hostPrivate);
@@ -408,23 +409,57 @@ describe('the game host controls the match', () => {
     expect(document.body.textContent).toContain('Ana (you) (host)');
   });
 
-  it('on the match screen the host can restart or go back to the lobby, after confirming', () => {
-    answerConfirm(true);
+  it('asks in our own dialog and sends the command only after confirming', async () => {
     const { context, sendCommand } = harness(player, playing(), hostPrivate);
     mountGameController(document.body, context);
     button('Restart match')?.click();
+    expect(dialog()?.textContent).toContain('Restart the match?');
+    expect(sendCommand).not.toHaveBeenCalled();
+    dialogButton('Restart match')?.click();
+    await settle();
     expect(sendCommand).toHaveBeenCalledWith('velhamaluca.match.restart', {});
+    expect(dialog()).toBeNull();
     button('Back to the lobby')?.click();
+    expect(dialog()?.textContent).toContain('Go back to the lobby?');
+    dialogButton('Back to the lobby')?.click();
+    await settle();
     expect(sendCommand).toHaveBeenCalledWith('velhamaluca.lobby.return', {});
   });
 
-  it('does nothing when the host does not confirm', () => {
-    answerConfirm(false);
+  it('does nothing when the host cancels, presses Escape or clicks outside', async () => {
     const { context, sendCommand } = harness(player, playing(), hostPrivate);
     mountGameController(document.body, context);
     button('Restart match')?.click();
+    dialogButton('Cancel')?.click();
+    await settle();
+    button('Restart match')?.click();
+    window.document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await settle();
     button('Back to the lobby')?.click();
+    (document.querySelector('.vm-dialog-backdrop') as HTMLElement).click();
+    await settle();
+    expect(dialog()).toBeNull();
     expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('focuses the safe answer and keeps the board keys from acting behind the dialog', () => {
+    const { context, sendCommand } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    edgeButtons()[0]?.dispatchEvent(new Event('pointerenter'));
+    button('Restart match')?.click();
+    expect(document.activeElement?.textContent).toBe('Cancel');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(sendCommand).not.toHaveBeenCalledWith('velhamaluca.push', expect.anything());
+  });
+
+  it('survives a new state while open and closes on unmount', () => {
+    const { context, update } = harness(player, playing(), hostPrivate);
+    const unmount = mountGameController(document.body, context);
+    button('Restart match')?.click();
+    update({ publicState: playing({ turn: 1 }) });
+    expect(dialog()).not.toBeNull();
+    unmount();
+    expect(dialog()).toBeNull();
   });
 
   it('also on the final screen, and never for the other players', () => {
