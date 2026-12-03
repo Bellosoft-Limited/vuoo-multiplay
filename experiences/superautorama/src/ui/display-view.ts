@@ -1,0 +1,471 @@
+// Super Autorama Display (GDD §7): the canvas with the track and the cars, and a DOM HUD on top (standings tower,
+// lap counter, lobby with lanes, waiting list and best laps, results, join QR Code). It draws only what the server
+// published, interpolated ~60 ms in the past, and decides nothing. The track comes from the configuration through
+// the same `rules/` code as the server. Every text goes through `t()`.
+import { createJoinQr, type ExperienceUiContext } from '@vuoo/experience-sdk/client';
+import { formatNumber } from '@vuoo/i18n';
+
+import { TICKS_PER_SECOND, type SuperautoramaPublicState } from '../contracts.js';
+import { buildTrack } from '../rules/track.js';
+import { resolveTrackSpec } from '../rules/tracks/index.js';
+import { createCanvas2dRenderer } from './canvas2d-renderer.js';
+import { laneColor } from './colors.js';
+import { configurationOf } from './configuration.js';
+import { createDisplayModel, isPublicState } from './display-model.js';
+import { el, formatRaceTime, type Translate } from './dom.js';
+import type { Renderer } from './renderer.js';
+import {
+  buildScene,
+  buildStaticScene,
+  CAR_LENGTH,
+  countdownLights,
+  type SceneCar,
+} from './scene.js';
+
+const CSS = `
+.sa-display { position: absolute; inset: 0; overflow: hidden; background: rgb(96,121,44); color: #1d2024;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 700; }
+.sa-display .sa-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.sa-display [hidden] { display: none !important; }
+.sa-card { background: rgba(255,255,255,0.94); border-radius: 18px; box-shadow: 0 5px 0 rgba(0,0,0,0.22); }
+.sa-phase { position: absolute; top: 2vh; left: 50%; transform: translateX(-50%); padding: 0.6vh 2.2vh;
+  font-size: clamp(16px, 3.4vh, 38px); font-weight: 800; white-space: nowrap; }
+.sa-tower { position: absolute; left: 1.6vh; top: 1.6vh; margin: 0; padding: 0.8vh; list-style: none;
+  display: flex; flex-direction: column; gap: 0.6vh; min-width: 30vh; }
+.sa-row { display: grid; grid-template-columns: 3.4vh 2.6vh 1fr auto; align-items: center; gap: 1vh;
+  padding: 0.5vh 1vh; border-radius: 10px; font-size: clamp(12px, 2.2vh, 24px); }
+.sa-row[data-status='off'] { background: #ffe1d6; }
+.sa-row[data-status='dnf'] { opacity: 0.55; }
+.sa-pos { text-align: center; font-weight: 900; }
+.sa-swatch { display: inline-block; width: 2.4vh; height: 2.4vh; border-radius: 6px; background: var(--sa-car);
+  box-shadow: inset 0 0 0 2px rgba(0,0,0,0.25); flex: none; }
+.sa-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22vh; }
+.sa-tag { color: #555b63; font-size: 0.85em; white-space: nowrap; }
+.sa-row[data-status='off'] .sa-tag { color: #b3261e; }
+.sa-hud-lights { position: absolute; left: 50%; top: 9vh; transform: translateX(-50%); display: flex;
+  gap: 2vh; padding: 1.4vh 2.2vh; border-radius: 3vh; background: rgb(28,30,34); }
+.sa-hud-lights i { width: 7vh; height: 7vh; border-radius: 50%; background: rgb(70,24,24); }
+.sa-hud-lights i[data-on='red'] { background: rgb(235,40,40); }
+.sa-hud-lights i[data-on='green'] { background: rgb(60,220,90); }
+.sa-banner { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); padding: 1vh 4vh;
+  font-size: clamp(28px, 9vh, 110px); font-weight: 900; color: #fff; background: rgba(20,22,26,0.82);
+  border-radius: 24px; }
+.sa-banner[data-kind='grace'] { top: auto; bottom: 3vh; transform: translateX(-50%); font-size: clamp(16px, 3.6vh, 40px); }
+.sa-lobby { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: stretch;
+  gap: 2vh; padding: 9vh 2.4vh 2.4vh; pointer-events: none; }
+.sa-side { display: flex; flex-direction: column; gap: 1.6vh; width: min(46vh, 30vw); }
+.sa-side section { padding: 1.4vh 1.8vh; }
+.sa-side h2 { margin: 0 0 1vh; font-size: clamp(14px, 2.6vh, 28px); font-weight: 900; }
+.sa-side ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.7vh; }
+.sa-side li { display: grid; grid-template-columns: 2.6vh 1fr auto; align-items: center; gap: 1vh;
+  font-size: clamp(12px, 2.1vh, 22px); }
+.sa-side li[data-online='false'] { opacity: 0.5; }
+.sa-lane-label { color: #555b63; font-size: 0.8em; display: block; }
+.sa-anon { font-style: italic; }
+.sa-free { color: #8a9097; font-style: italic; }
+.sa-muted { color: #6a7078; margin: 0; font-size: clamp(12px, 2vh, 20px); }
+.sa-join { align-self: center; display: flex; flex-direction: column; align-items: center; gap: 0.8vh;
+  padding: 2vh 2.6vh; }
+.sa-join svg { width: min(40vh, 26vw); height: auto; }
+.sa-join b { font-size: clamp(18px, 3.6vh, 36px); font-weight: 900; }
+.sa-url { font-family: ui-monospace, monospace; font-size: clamp(12px, 1.8vh, 18px); word-break: break-all; }
+.sa-code { font-size: clamp(16px, 3.2vh, 32px); font-weight: 900; font-variant-numeric: tabular-nums; }
+.sa-mini { position: absolute; right: 1.6vh; bottom: 1.6vh; display: grid; grid-template-columns: auto auto;
+  align-items: center; gap: 1.2vh; padding: 1vh 1.4vh; }
+.sa-mini svg { width: max(84px, 12vh); height: auto; }
+.sa-mini div { display: flex; flex-direction: column; gap: 0.4vh; font-size: clamp(12px, 2vh, 20px); }
+.sa-results { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(20,22,26,0.45); }
+.sa-results .sa-card { padding: 3vh 4vh; min-width: min(110vh, 80vw); }
+.sa-results h1 { margin: 0 0 2vh; font-size: clamp(24px, 6vh, 64px); font-weight: 900; text-align: center; }
+.sa-results table { width: 100%; border-collapse: collapse; font-size: clamp(14px, 3vh, 32px); }
+.sa-results th { text-align: left; color: #6a7078; font-size: 0.6em; padding: 0 1vh 1vh; }
+.sa-results td { padding: 0.8vh 1vh; border-top: 2px solid #eceef1; }
+.sa-results td.sa-num, .sa-results th.sa-num { text-align: right; font-variant-numeric: tabular-nums; }
+.sa-results .sa-driver { display: flex; align-items: center; gap: 1.2vh; }
+.sa-results p { margin: 2vh 0 0; text-align: center; }
+`;
+
+type Context = ExperienceUiContext<SuperautoramaPublicState>;
+
+/** Mounts the Display in `element`; returns the unmount function that removes everything it created. */
+export function mountSuperautoramaDisplay(
+  element: HTMLElement,
+  context: Context,
+  createRenderer: (doc: Document) => Renderer = createCanvas2dRenderer,
+): () => void {
+  const doc = element.ownerDocument;
+  const win = doc.defaultView;
+  const t: Translate = (key, params) => context.t(key, params);
+  const time = (ms: number) => formatRaceTime(t, context.locale, ms);
+  const configuration = configurationOf(context.configuration);
+  const track = buildTrack(resolveTrackSpec(configuration), configuration.lanes);
+  const statics = buildStaticScene(track);
+  const model = createDisplayModel({ deslotPenaltyMs: configuration.deslotPenaltyMs });
+
+  const style = el(doc, 'style');
+  style.textContent = CSS;
+  const root = el(doc, 'div', 'sa-display');
+  root.dataset.testid = 'superautorama-display';
+  const renderer = createRenderer(doc);
+  renderer.mount(root);
+
+  const phase = el(doc, 'div', 'sa-phase sa-card');
+  phase.dataset.testid = 'superautorama-phase';
+  const tower = el(doc, 'ol', 'sa-tower sa-card');
+  tower.setAttribute('aria-label', t('superautorama.display.standings'));
+  const banner = el(doc, 'div', 'sa-banner');
+  // Countdown lights in the HUD, only for a track with no free grass to draw them on.
+  const hudLights = el(doc, 'div', 'sa-hud-lights');
+  hudLights.dataset.testid = 'superautorama-lights';
+  const hudBulbs = [el(doc, 'i'), el(doc, 'i'), el(doc, 'i')];
+  hudLights.append(...hudBulbs);
+
+  // Lobby: lanes, waiting list and best laps on the left, the join QR Code on the right.
+  const lobby = el(doc, 'div', 'sa-lobby');
+  const side = el(doc, 'div', 'sa-side');
+  const lanesSection = el(doc, 'section', 'sa-card');
+  const lanesList = el(doc, 'ol');
+  const gridLine = el(doc, 'p', 'sa-muted');
+  lanesSection.append(
+    el(doc, 'h2', '', t('superautorama.display.lanesTitle')),
+    lanesList,
+    gridLine,
+  );
+  const waitingSection = el(doc, 'section', 'sa-card');
+  const waitingTitle = el(doc, 'h2');
+  const waitingList = el(doc, 'ol');
+  waitingSection.append(waitingTitle, waitingList);
+  const bestSection = el(doc, 'section', 'sa-card');
+  const bestList = el(doc, 'ol');
+  const bestEmpty = el(doc, 'p', 'sa-muted', t('superautorama.display.bestLapsEmpty'));
+  bestSection.append(
+    el(doc, 'h2', '', t('superautorama.display.bestLapsTitle')),
+    bestList,
+    bestEmpty,
+  );
+  side.append(lanesSection, waitingSection, bestSection);
+
+  const join = context.join ?? null;
+  const bigJoin = el(doc, 'div', 'sa-join sa-card');
+  bigJoin.dataset.testid = 'superautorama-join';
+  const miniJoin = el(doc, 'div', 'sa-mini sa-card');
+  miniJoin.dataset.testid = 'superautorama-join-mini';
+  if (join) {
+    const qrLabel = t('superautorama.display.joinQrLabel', { url: join.url });
+    const code = t('superautorama.display.joinCode', {
+      code: `${join.publicCode.slice(0, 3)} ${join.publicCode.slice(3)}`,
+    });
+    bigJoin.append(
+      el(doc, 'b', '', t('superautorama.display.joinTitle')),
+      createJoinQr(doc, join.url, qrLabel),
+      el(doc, 'span', 'sa-url', join.url.replace(/^https?:\/\//, '')),
+      el(doc, 'span', 'sa-code', code),
+    );
+    const miniText = el(doc, 'div');
+    miniText.append(
+      el(doc, 'b', '', t('superautorama.display.joinTitle')),
+      el(doc, 'span', 'sa-code', code),
+    );
+    miniJoin.append(createJoinQr(doc, join.url, qrLabel), miniText);
+  }
+  lobby.append(side, bigJoin);
+
+  const results = el(doc, 'div', 'sa-results');
+  results.dataset.testid = 'superautorama-results';
+  const resultsCard = el(doc, 'div', 'sa-card');
+  const resultsBody = el(doc, 'tbody');
+  const resultsBack = el(doc, 'p', 'sa-muted');
+  const table = el(doc, 'table');
+  const head = el(doc, 'tr');
+  head.append(
+    el(doc, 'th', 'sa-num', t('superautorama.display.colPosition')),
+    el(doc, 'th', '', t('superautorama.display.colDriver')),
+    el(doc, 'th', 'sa-num', t('superautorama.display.colTime')),
+    el(doc, 'th', 'sa-num', t('superautorama.display.colBestLap')),
+  );
+  const thead = el(doc, 'thead');
+  thead.append(head);
+  table.append(thead, resultsBody);
+  resultsCard.append(
+    el(doc, 'h1', '', t('superautorama.display.resultsTitle')),
+    table,
+    resultsBack,
+  );
+  results.append(resultsCard);
+
+  // Nothing but the track until the first state arrives.
+  for (const node of [tower, banner, hudLights, lobby, miniJoin, results]) node.hidden = true;
+  root.append(tower, phase, hudLights, banner, lobby, miniJoin, results);
+  element.append(style, root);
+
+  const swatch = (lane: number) => {
+    const node = el(doc, 'span', 'sa-swatch');
+    node.style.setProperty('--sa-car', laneColor(lane).fill);
+    return node;
+  };
+  const colorName = (lane: number) => t(laneColor(lane).nameKey);
+  /** A player who left keeps the car but loses the nickname (ADR-0012): show the car colour instead. */
+  const driver = (nickname: string | undefined, lane: number) =>
+    nickname
+      ? el(doc, 'span', 'sa-name', nickname)
+      : el(doc, 'span', 'sa-name sa-anon', colorName(lane));
+
+  function renderLobby(state: SuperautoramaPublicState): void {
+    lanesList.replaceChildren(
+      ...Array.from({ length: configuration.lanes }, (_, lane) => {
+        const seat = state.seats.find((entry) => entry.lane === lane);
+        const item = el(doc, 'li');
+        item.dataset.online = String(seat?.online ?? true);
+        const label = el(doc, 'span');
+        label.append(
+          el(
+            doc,
+            'span',
+            'sa-lane-label',
+            t('superautorama.display.laneName', {
+              number: lane + 1,
+              color: colorName(lane),
+            }),
+          ),
+          seat
+            ? driver(seat.nickname, lane)
+            : el(doc, 'span', 'sa-free', t('superautorama.display.laneFree')),
+        );
+        item.append(swatch(lane), label);
+        return item;
+      }),
+    );
+    gridLine.textContent = t('superautorama.display.grid', { count: state.seats.length });
+    waitingSection.hidden = state.waiting.length === 0;
+    waitingTitle.textContent = t('superautorama.display.waitingTitle', {
+      count: state.waiting.length,
+    });
+    waitingList.replaceChildren(
+      ...state.waiting.map((entry, index) => {
+        const item = el(doc, 'li');
+        item.append(
+          el(doc, 'span', 'sa-pos', formatNumber(context.locale, index + 1)),
+          el(doc, 'span', 'sa-name', entry.nickname),
+        );
+        return item;
+      }),
+    );
+    const best = state.bestLaps.slice(0, 8);
+    bestEmpty.hidden = best.length > 0;
+    bestList.replaceChildren(
+      ...best.map((entry) => {
+        const item = el(doc, 'li');
+        item.append(
+          swatch(entry.lane),
+          driver(entry.nickname, entry.lane),
+          el(doc, 'span', 'sa-tag', time(entry.lapMs)),
+        );
+        return item;
+      }),
+    );
+  }
+
+  function renderTower(state: SuperautoramaPublicState): void {
+    const nicknames = new Map(state.seats.map((seat) => [seat.participantId, seat.nickname]));
+    for (const participant of context.getSnapshot().participants) {
+      if (!nicknames.has(participant.participantId)) {
+        nicknames.set(participant.participantId, participant.nickname);
+      }
+    }
+    nicknames.delete('');
+    const cars = [...state.cars].sort((a, b) => a.position - b.position);
+    tower.hidden = cars.length === 0 || state.phase === 'lobby' || state.phase === 'results';
+    tower.replaceChildren(
+      ...cars.map((car) => {
+        const row = el(doc, 'li', 'sa-row');
+        row.dataset.status = car.status;
+        const tag =
+          car.status === 'off'
+            ? t('superautorama.display.carOff')
+            : car.status === 'fin'
+              ? t('superautorama.display.carFinished')
+              : car.status === 'dnf'
+                ? t('superautorama.display.carDnf')
+                : t('superautorama.display.carLap', {
+                    lap: Math.min(car.lap + 1, state.laps),
+                  });
+        row.append(
+          el(doc, 'span', 'sa-pos', formatNumber(context.locale, car.position)),
+          swatch(car.lane),
+          driver(nicknames.get(car.participantId), car.lane),
+          el(doc, 'span', 'sa-tag', tag),
+        );
+        return row;
+      }),
+    );
+  }
+
+  function renderResults(state: SuperautoramaPublicState): void {
+    const rows = [...(state.results ?? [])].sort((a, b) => a.position - b.position);
+    resultsBody.replaceChildren(
+      ...rows.map((row) => {
+        const tr = el(doc, 'tr');
+        const driverCell = el(doc, 'td');
+        const inner = el(doc, 'span', 'sa-driver');
+        inner.append(swatch(row.lane), driver(row.nickname, row.lane));
+        driverCell.append(inner);
+        tr.append(
+          el(doc, 'td', 'sa-num', formatNumber(context.locale, row.position)),
+          driverCell,
+          el(
+            doc,
+            'td',
+            'sa-num',
+            row.raceMs === null ? t('superautorama.display.dnf') : time(row.raceMs),
+          ),
+          el(
+            doc,
+            'td',
+            'sa-num',
+            row.bestLapMs === null ? t('superautorama.display.noTime') : time(row.bestLapMs),
+          ),
+        );
+        return tr;
+      }),
+    );
+    const left =
+      state.resultsEndTick === null
+        ? 0
+        : Math.max(0, Math.ceil((state.resultsEndTick - state.tick) / TICKS_PER_SECOND));
+    resultsBack.hidden = state.resultsEndTick === null;
+    resultsBack.textContent = t('superautorama.display.resultsBack', { count: left });
+  }
+
+  function leaderLap(state: SuperautoramaPublicState): number {
+    const laps = state.cars.map((car) => car.lap);
+    return Math.min(Math.max(0, ...laps) + 1, state.laps);
+  }
+
+  let lastPublic: unknown;
+  let latest: SuperautoramaPublicState | null = null;
+  let hudKey = '';
+
+  function readSnapshot(): void {
+    const snapshot = context.getSnapshot();
+    if (snapshot.publicState === lastPublic) return;
+    lastPublic = snapshot.publicState;
+    if (!isPublicState(snapshot.publicState)) return;
+    const state = snapshot.publicState;
+    latest = state;
+    model.push(state, performance.now());
+
+    const sinceGo = state.goTick === null ? -1 : state.tick - state.goTick;
+    const graceLeft =
+      state.graceEndTick === null
+        ? null
+        : Math.max(0, Math.ceil((state.graceEndTick - state.tick) / TICKS_PER_SECOND));
+    const resultsLeft =
+      state.resultsEndTick === null
+        ? null
+        : Math.ceil((state.resultsEndTick - state.tick) / TICKS_PER_SECOND);
+    const key = JSON.stringify([
+      state.phase,
+      state.raceId,
+      state.laps,
+      state.seats,
+      state.waiting,
+      state.bestLaps,
+      state.cars.map((car) => [car.lane, car.position, car.lap, car.status]),
+      state.results,
+      graceLeft,
+      resultsLeft,
+      sinceGo >= 0 && sinceGo < TICKS_PER_SECOND,
+    ]);
+    if (key === hudKey) return;
+    hudKey = key;
+
+    root.dataset.phase = state.phase;
+    phase.dataset.phase = state.phase;
+    phase.textContent =
+      state.phase === 'racing'
+        ? t('superautorama.display.phase.racing', { lap: leaderLap(state), laps: state.laps })
+        : t(`superautorama.display.phase.${state.phase}`);
+
+    const inLobby = state.phase === 'lobby';
+    lobby.hidden = !inLobby;
+    bigJoin.hidden = join === null;
+    miniJoin.hidden = join === null || inLobby;
+    results.hidden = state.phase !== 'results';
+    if (inLobby) renderLobby(state);
+    renderTower(state);
+    if (state.phase === 'results') renderResults(state);
+
+    if (state.phase === 'racing' && sinceGo >= 0 && sinceGo < TICKS_PER_SECOND) {
+      banner.hidden = false;
+      banner.dataset.kind = 'go';
+      banner.textContent = t('superautorama.display.go');
+    } else if (state.phase === 'racing' && graceLeft !== null) {
+      banner.hidden = false;
+      banner.dataset.kind = 'grace';
+      banner.textContent = t('superautorama.display.grace', { count: graceLeft });
+    } else {
+      banner.hidden = true;
+    }
+  }
+
+  /** Lobby: the seated players' cars wait on the grid, just behind the start line. */
+  function gridCars(state: SuperautoramaPublicState): SceneCar[] {
+    return state.seats.map((seat) => ({
+      lane: seat.lane,
+      s: -CAR_LENGTH * 0.8,
+      status: 'run',
+      warn: false,
+      offElapsedMs: null,
+      offSpeed: 0,
+      penaltyLeftMs: 0,
+    }));
+  }
+
+  let shownLights = '';
+  function draw(): void {
+    readSnapshot();
+    const now = performance.now();
+    const frame = model.sample(now);
+    const state = frame?.state ?? latest;
+    const cars: readonly SceneCar[] =
+      frame && frame.cars.length > 0 ? frame.cars : state?.phase === 'lobby' ? gridCars(state) : [];
+    const lights =
+      frame && (frame.state.phase === 'countdown' || frame.state.phase === 'racing')
+        ? countdownLights(frame.state.goTick, frame.tick, TICKS_PER_SECOND)
+        : null;
+    renderer.draw(buildScene(statics, { cars, timeMs: now, lights }));
+    const lightsKey =
+      statics.lightsAt === null && lights ? `${String(lights.red)}:${String(lights.green)}` : '';
+    if (lightsKey !== shownLights) {
+      shownLights = lightsKey;
+      hudLights.hidden = lightsKey === '';
+      hudBulbs.forEach((bulb, index) => {
+        bulb.dataset.on = lights?.green ? 'green' : index < (lights?.red ?? 0) ? 'red' : 'off';
+      });
+    }
+  }
+
+  let frameId = 0;
+  const raf = (run: () => void) => (win ?? window).requestAnimationFrame(run);
+  function loop(): void {
+    draw();
+    frameId = raf(loop);
+  }
+  const onResize = () => {
+    renderer.resize();
+  };
+  win?.addEventListener('resize', onResize);
+  readSnapshot();
+  frameId = raf(loop);
+  const unsubscribe = context.subscribe(readSnapshot);
+
+  return () => {
+    unsubscribe();
+    (win ?? window).cancelAnimationFrame(frameId);
+    win?.removeEventListener('resize', onResize);
+    renderer.destroy();
+    style.remove();
+    root.remove();
+  };
+}

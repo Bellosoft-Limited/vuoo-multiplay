@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-hidden="true">
+  <rect x="4" y="6" width="56" height="52" rx="8" fill="#708c34"/>
+  <rect x="11" y="15" width="42" height="34" rx="17" fill="none" stroke="#f5f5f5" stroke-width="13"/>
+  <rect x="11" y="15" width="42" height="34" rx="17" fill="none" stroke="#3e4044" stroke-width="10"/>
+  <rect x="11" y="15" width="42" height="34" rx="17" fill="none" stroke="#ebebeb" stroke-width="1.2" stroke-dasharray="3 3"/>
+  <rect x="38" y="10" width="3" height="10" fill="#141414"/>
+  <rect x="39.5" y="10" width="1.5" height="2.5" fill="#fafafa"/>
+  <rect x="38" y="12.5" width="1.5" height="2.5" fill="#fafafa"/>
+  <rect x="39.5" y="15" width="1.5" height="2.5" fill="#fafafa"/>
+  <rect x="38" y="17.5" width="1.5" height="2.5" fill="#fafafa"/>
+  <rect x="20" y="44.5" width="13" height="8" rx="2.5" fill="#D55E00" stroke="#fff" stroke-width="0.8"/>
+  <rect x="22" y="46" width="3" height="5" rx="1" fill="#1e283c"/>
+  <circle cx="32" cy="46.5" r="0.9" fill="#fff0b4"/>
+  <circle cx="32" cy="50.5" r="0.9" fill="#fff0b4"/>
+  <circle cx="32" cy="32" r="5" fill="#76962f"/>
+  <circle cx="30.6" cy="30.6" r="2.6" fill="#96b446"/>
+</svg>

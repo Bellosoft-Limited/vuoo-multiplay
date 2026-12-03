@@ -1,0 +1,20 @@
+# Local environment with the production topology (ADR-0013): PostgreSQL container, the server image built
+# from this checkout and the nginx container with the SAME vhost as production, in HTTP only.
+#   pnpm prod:local   ->   http://localhost:8080
+# Also serves `pnpm dev`: `pnpm db:up` starts only the postgres service of this file.
+services:
+  server:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/server.Dockerfile
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # nginx joins this network namespace, so the browser port is published here.
+    expose:
+      - 3000
+
+volumes:
+  postgres-data:
