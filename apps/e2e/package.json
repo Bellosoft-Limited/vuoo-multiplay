@@ -10,7 +10,8 @@
   "dependencies": {
     "@vuoo/i18n": "workspace:*",
     "@vuoo/stackles": "workspace:*",
-    "@vuoo/typeshot": "workspace:*"
+    "@vuoo/typeshot": "workspace:*",
+    "@vuoo/velhamaluca": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "1.64.0",

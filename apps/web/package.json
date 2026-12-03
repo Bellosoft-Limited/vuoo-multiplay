@@ -16,6 +16,7 @@
     "@vuoo/realtime-client": "workspace:*",
     "@vuoo/stackles": "workspace:*",
     "@vuoo/typeshot": "workspace:*",
+    "@vuoo/velhamaluca": "workspace:*",
     "@vuoo/ui": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1",
