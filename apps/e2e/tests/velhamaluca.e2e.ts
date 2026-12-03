@@ -1,0 +1,260 @@
+import { expect, type BrowserContext, type Page } from '@playwright/test';
+import type { Translator } from '@vuoo/i18n';
+
+import { openRoomAsAdmin, openSettings, test, WEB_URL } from './support.js';
+
+// Velha Maluca end to end (no big screen): the creator opens the room and joins it as a player through the link
+// (the owner's join also carries host rights), a second player joins, both pick a side and the creator starts the
+// match from the room settings.
+
+const GAME_KEY = 'vuoo.velhamaluca';
+
+interface JoinCopy {
+  label: string;
+  submit: string;
+}
+
+async function joinAs(page: Page, joinUrl: string, nickname: string, copy: JoinCopy) {
+  await page.goto(joinUrl);
+  await page.getByLabel(copy.label).fill(nickname);
+  await page.getByRole('button', { name: copy.submit }).click();
+  await expect(page.getByTestId('velhamaluca-controller')).toBeVisible();
+}
+
+interface Fixtures {
+  page: Page;
+  newContext: () => Promise<BrowserContext>;
+  t: Translator;
+  rt: Translator;
+}
+
+/** The host action in the room settings starts the match (the platform asks to confirm); the server draws who opens. */
+async function hostStart(page: Page, name: string, t: Translator) {
+  await openSettings(page, name, t, GAME_KEY);
+  await page
+    .getByTestId('room-settings')
+    .getByRole('button', { name: t('velhamaluca.host.start'), exact: true })
+    .click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: t('velhamaluca.host.start'), exact: true })
+    .last()
+    .click();
+}
+
+/** Ana (the creator, first seat, so the game host) and Bia join and pick sides: X and O. */
+async function joinAndPickSides({ page, newContext, t, rt }: Fixtures, scenario: string) {
+  const name = `Velha Maluca E2E ${scenario} ${t.locale}`;
+  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY);
+  const joinUrl = `${WEB_URL}/?code=${code}`;
+  const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
+
+  // The creator plays too: a second tab of the same session joins with the owner's cookie, so it also has host rights.
+  const ana = await page.context().newPage();
+  await joinAs(ana, joinUrl, 'Ana', copy);
+  const bia = await (await newContext()).newPage();
+  await joinAs(bia, joinUrl, 'Bia', copy);
+
+  // Lobby: nobody can start before both sides have a player.
+  await expect(ana.getByText(rt('velhamaluca.lobby.NOT_ENOUGH_PLAYERS'))).toBeVisible();
+  await ana
+    .getByRole('button', { name: rt('velhamaluca.lobby.join') })
+    .first()
+    .click();
+  await bia
+    .getByRole('button', { name: rt('velhamaluca.lobby.join') })
+    .nth(1)
+    .click();
+  await expect(ana.getByText(rt('velhamaluca.lobby.ready'))).toBeVisible();
+  await expect(bia.getByText(rt('velhamaluca.lobby.ready'))).toBeVisible();
+
+  return { ana, bia, name };
+}
+
+/** Ana and Bia join, pick sides and the creator starts the match from the room settings. */
+async function startMatch(fixtures: Fixtures, scenario: string) {
+  const { page, t, rt } = fixtures;
+  const { ana, bia, name } = await joinAndPickSides(fixtures, scenario);
+  await hostStart(page, name, t);
+  const yourTurn = rt('velhamaluca.game.yourTurn');
+  const hasTurn = async (screen: Page) => await screen.getByText(yourTurn).isVisible();
+  await expect.poll(async () => (await hasTurn(ana)) || (await hasTurn(bia))).toBe(true);
+  const mover = (await hasTurn(ana)) ? ana : bia;
+  const other = mover === ana ? bia : ana;
+  return { ana, bia, mover, other, yourTurn };
+}
+
+test('two players pick sides, the creator starts, and a move shows on both screens', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, mover, other, yourTurn } = await startMatch(
+    { page, newContext, t, rt },
+    'move',
+  );
+
+  // The player of the turn pushes in from the left of row 1; both screens show the mark and the turn passes.
+  await mover
+    .getByRole('button', { name: rt('velhamaluca.game.edge.left', { number: 1 }) })
+    .click();
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell="0"]')).toHaveText(/^[XO]$/);
+  }
+  await expect(other.getByText(yourTurn)).toBeVisible();
+  await expect(mover.getByText(yourTurn)).toBeHidden();
+});
+
+test('a move chosen with mouse and keyboard: the cursor selects, the arrows move the mark, Enter confirms', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, mover, other, yourTurn } = await startMatch(
+    { page, newContext, t, rt },
+    'keyboard',
+  );
+
+  // The cursor over the second entry of the top edge selects it; one arrow moves the mark to the third; Enter pushes.
+  // (The cursor may already rest over an entry from an earlier click, so the test hovers a known one first.)
+  await mover.getByRole('button', { name: rt('velhamaluca.game.edge.top', { number: 2 }) }).hover();
+  const selected = mover.locator('button.vm-selected');
+  await expect(selected).toHaveAttribute('data-index', '1');
+  await mover.keyboard.press('ArrowRight');
+  await expect(selected).toHaveAttribute('data-edge', 'top');
+  await expect(selected).toHaveAttribute('data-index', '2');
+  await mover.keyboard.press('Enter');
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell="2"]')).toHaveText(/^[XO]$/);
+  }
+  await expect(other.getByText(yourTurn)).toBeVisible();
+  // Out of turn the same keys do nothing.
+  await mover.keyboard.press('ArrowRight');
+  await expect(selected).toHaveCount(0);
+});
+
+test('the first player is the game host: starts, restarts and goes back from the game page; Space confirms', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia } = await joinAndPickSides({ page, newContext, t, rt }, 'host');
+  const yourTurn = rt('velhamaluca.game.yourTurn');
+  const startMatchButton = rt('velhamaluca.lobby.start');
+
+  // Only the first player has Start match, and no one needs the room settings.
+  await expect(bia.getByRole('button', { name: startMatchButton })).toHaveCount(0);
+  await ana.getByRole('button', { name: startMatchButton }).click();
+  await expect(
+    ana.getByText(yourTurn).or(ana.getByText(rt('velhamaluca.game.turnOf', { nickname: 'Bia' }))),
+  ).toBeVisible();
+  const hasTurn = async (screen: Page) => await screen.getByText(yourTurn).isVisible();
+  const mover = (await hasTurn(ana)) ? ana : bia;
+
+  // Space confirms the selected entry, like Enter.
+  await mover.getByRole('button', { name: rt('velhamaluca.game.edge.top', { number: 1 }) }).hover();
+  await mover.keyboard.press('Space');
+  await expect(ana.locator('[data-cell="0"]')).toHaveText(/^[XO]$/);
+  await expect(bia.getByRole('button', { name: rt('velhamaluca.host.restart') })).toHaveCount(0);
+
+  // The host restarts: same sides, empty board, a fresh match. The browser asks to confirm.
+  ana.once('dialog', (dialog) => void dialog.accept());
+  await ana.getByRole('button', { name: rt('velhamaluca.host.restart') }).click();
+  await expect(ana.locator('[data-cell="0"]')).toHaveText('');
+  await expect(bia.locator('[data-cell="0"]')).toHaveText('');
+  await expect(ana.getByText(rt('velhamaluca.game.team', { team: 'X' }))).toBeVisible();
+
+  // And goes back to the lobby, where Start match is waiting again.
+  ana.once('dialog', (dialog) => void dialog.accept());
+  await ana.getByRole('button', { name: rt('velhamaluca.host.backToLobby') }).click();
+  await expect(ana.getByRole('button', { name: startMatchButton })).toBeVisible();
+  await expect(bia.getByText(rt('velhamaluca.lobby.ready'))).toBeVisible();
+});
+
+test('a player who does not move in 20 seconds loses the turn', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  test.setTimeout(90_000);
+  const { mover, other, yourTurn } = await startMatch({ page, newContext, t, rt }, 'timeout');
+
+  // The countdown is on screen, then the server passes the turn by itself and the board stays empty.
+  await expect(mover.getByRole('timer')).toBeVisible();
+  await expect(other.getByText(yourTurn)).toBeVisible({ timeout: 30_000 });
+  await expect(mover.getByText(yourTurn)).toBeHidden();
+  await expect(mover.locator('[data-cell="0"]')).toHaveText('');
+});
+
+test('four players: unbalanced sides block the start, then two pairs take turns A, B, A, B', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const name = `Velha Maluca E2E pairs ${t.locale}`;
+  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY);
+  const joinUrl = `${WEB_URL}/?code=${code}`;
+  const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
+  const join = rt('velhamaluca.lobby.join');
+
+  // Seat order is join order: Ana (the creator) 0, Bia 1, Caio 2, Duda 3.
+  const ana = await page.context().newPage();
+  await joinAs(ana, joinUrl, 'Ana', copy);
+  const others: Record<string, Page> = {};
+  for (const nickname of ['Bia', 'Caio', 'Duda']) {
+    others[nickname] = await (await newContext()).newPage();
+    await joinAs(others[nickname], joinUrl, nickname, copy);
+  }
+  const bia = others['Bia'] as Page;
+  const caio = others['Caio'] as Page;
+  const duda = others['Duda'] as Page;
+  const teamX = (screen: Page) => screen.getByRole('button', { name: join }).first();
+  const teamO = (screen: Page) => screen.getByRole('button', { name: join }).nth(1);
+
+  // Three on X and one on O: a side may take a third player, but the match cannot start.
+  for (const screen of [ana, caio, duda]) await teamX(screen).click();
+  await teamO(bia).click();
+  await expect(ana.getByText(rt('velhamaluca.lobby.UNBALANCED_SIDES'))).toBeVisible();
+
+  // Duda moves to O: two against two, ready.
+  await teamO(duda).click();
+  for (const screen of [ana, bia, caio, duda]) {
+    await expect(screen.getByText(rt('velhamaluca.lobby.ready'))).toBeVisible();
+  }
+
+  // The room has four seats: a fifth person is refused by the platform.
+  const fifth = await (await newContext()).newPage();
+  await fifth.goto(joinUrl);
+  await fifth.getByLabel(copy.label).fill('Eva');
+  await fifth.getByRole('button', { name: copy.submit }).click();
+  await expect(fifth.getByText(t('controller.join.error.roomFull'))).toBeVisible();
+  await expect(fifth.getByTestId('velhamaluca-controller')).toBeHidden();
+
+  await hostStart(page, name, t);
+  const screens = { Ana: ana, Bia: bia, Caio: caio, Duda: duda };
+  const yourTurn = rt('velhamaluca.game.yourTurn');
+  const hasTurn = async (screen: Page) => await screen.getByText(yourTurn).isVisible();
+  await expect
+    .poll(async () => (await Promise.all(Object.values(screens).map(hasTurn))).includes(true))
+    .toBe(true);
+
+  // Whoever opens, the teams alternate and each team's players take turns in seat order.
+  const opensWithX = await hasTurn(ana);
+  const order = opensWithX ? ['Ana', 'Bia', 'Caio', 'Duda'] : ['Bia', 'Ana', 'Duda', 'Caio'];
+  for (const [move, nickname] of order.entries()) {
+    const mover = screens[nickname as keyof typeof screens];
+    await expect(mover.getByText(yourTurn)).toBeVisible();
+    for (const [other, screen] of Object.entries(screens)) {
+      if (other !== nickname) await expect(screen.getByText(yourTurn)).toBeHidden();
+    }
+    await mover
+      .getByRole('button', { name: rt('velhamaluca.game.edge.left', { number: move + 1 }) })
+      .click();
+    await expect(mover.locator(`[data-cell="${String(move * 4)}"]`)).toHaveText(/^[XO]$/);
+  }
+});
