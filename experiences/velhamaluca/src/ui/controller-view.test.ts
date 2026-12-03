@@ -670,3 +670,57 @@ describe('arrival of a new mark', () => {
     expect(popped()).toEqual(expected);
   });
 });
+
+describe('move preview', () => {
+  const cell = (at: number) => document.querySelector<HTMLElement>(`[data-cell="${String(at)}"]`);
+  const entry = (edge: string, index: number) =>
+    edgeButtons().find(
+      (node) => node.dataset['edge'] === edge && node.dataset['index'] === String(index),
+    );
+
+  it.each([
+    ['left', 1, 4],
+    ['right', 1, 7],
+    ['top', 2, 2],
+    ['bottom', 2, 14],
+  ])('shows a faded mark of my side where the %s entry %i lands', (edge, index, landing) => {
+    const { context } = harness(player, playing(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    entry(edge, index)?.dispatchEvent(new Event('pointerenter'));
+    expect(cell(landing)?.textContent).toBe('X');
+    expect(cell(landing)?.classList.contains('vm-preview-X')).toBe(true);
+    expect(document.querySelectorAll('.vm-preview-X')).toHaveLength(1);
+  });
+
+  it('uses the mark of the O side and moves with the selection', () => {
+    const { context } = harness(player, playing({ turn: 1 }), { index: 1, side: 'O', host: false });
+    mountGameController(document.body, {
+      ...context,
+      viewer: { participantId: 'p-bia', isHost: false },
+    });
+    entry('left', 0)?.dispatchEvent(new Event('pointerenter'));
+    expect(cell(0)?.classList.contains('vm-preview-O')).toBe(true);
+    entry('left', 2)?.dispatchEvent(new Event('pointerenter'));
+    expect(cell(0)?.classList.contains('vm-preview-O')).toBe(false);
+    expect(cell(0)?.textContent).toBe('');
+    expect(cell(8)?.textContent).toBe('O');
+  });
+
+  it('covers the mark that is there now and gives it back when the selection leaves', () => {
+    const board = [...EMPTY_BOARD];
+    board[4] = 'O' as never;
+    const { context } = harness(player, playing({ board }), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    entry('left', 1)?.dispatchEvent(new Event('pointerenter'));
+    expect(cell(4)?.textContent).toBe('X');
+    entry('left', 2)?.dispatchEvent(new Event('pointerenter'));
+    expect(cell(4)?.textContent).toBe('O');
+  });
+
+  it('shows nothing when it is not my turn', () => {
+    const { context } = harness(player, playing({ turn: 1 }), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    entry('left', 1)?.dispatchEvent(new Event('pointerenter'));
+    expect(document.querySelectorAll('[class*="vm-preview"]')).toHaveLength(0);
+  });
+});

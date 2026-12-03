@@ -42,6 +42,8 @@ export const BOARD_CSS = `
 @media (prefers-reduced-motion: reduce) {
   .vm-slide-left, .vm-slide-right, .vm-slide-top, .vm-slide-bottom, .vm-line, .vm-new { animation: none; }
 }
+.vm-preview-X { color: color-mix(in srgb, var(--vm-x) 45%, transparent); }
+.vm-preview-O { color: color-mix(in srgb, var(--vm-o) 45%, transparent); border-radius: 50%; }
 .vm-win, .vm-win.vm-line { outline: 4px solid var(--vm-highlight); background: var(--vm-win-soft); animation: none; }
 `;
 
@@ -75,8 +77,13 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
   const entries = new Map<string, HTMLButtonElement>();
   const cells: HTMLElement[] = [];
 
+  /** The cell a push through `entry` fills: the first of its line from the left or top, the last otherwise. */
+  const landingCell = (entry: Selection): number =>
+    lineCells(entry, size)[entry.edge === 'left' || entry.edge === 'top' ? 0 : size - 1] ?? -1;
+
   function paintSelection(): void {
     const lit = new Set(selection && canMove ? lineCells(selection, size) : []);
+    const landing = selection && canMove && mySide ? landingCell(selection) : -1;
     const selectedKey = selection ? entryKey(selection.edge, selection.index) : null;
     for (const [key, entry] of entries) {
       const on = canMove && key === selectedKey;
@@ -85,7 +92,14 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
       entry.classList.toggle('vm-ghost-O', on && mySide === 'O');
       entry.textContent = on && mySide ? mySide : ARROW[entry.dataset['edge'] as Edge];
     }
-    cells.forEach((cell, at) => cell.classList.toggle('vm-line', lit.has(at)));
+    cells.forEach((cell, at) => {
+      cell.classList.toggle('vm-line', lit.has(at));
+      // The preview: a faded mark of my side where the pushed piece will land, in place of what is there now.
+      for (const team of ['X', 'O'] as const) {
+        cell.classList.toggle(`vm-preview-${team}`, at === landing && mySide === team);
+      }
+      cell.textContent = at === landing && mySide ? mySide : (state.board[at] ?? '');
+    });
   }
 
   function select(next: Selection): void {
@@ -117,9 +131,7 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
   const move = state.lastMove;
   const sliding = move && options.animate ? new Set(lineCells(move, size)) : new Set<number>();
   // The cell the pushed mark entered at: the first of the line from the left or top, the last otherwise.
-  const entered = move
-    ? (lineCells(move, size)[move.edge === 'left' || move.edge === 'top' ? 0 : size - 1] ?? -1)
-    : -1;
+  const entered = move ? landingCell(move) : -1;
 
   function cell(at: number, row: number, col: number): HTMLElement {
     const mark = state.board[at] ?? null;
