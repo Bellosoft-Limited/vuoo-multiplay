@@ -706,15 +706,37 @@ describe('move preview', () => {
     expect(cell(8)?.textContent).toBe('O');
   });
 
-  it('covers the mark that is there now and gives it back when the selection leaves', () => {
-    const board = [...EMPTY_BOARD];
-    board[4] = 'O' as never;
+  it('shows where the marks already in the line go: the empty cell absorbs the push', () => {
+    const board = [...EMPTY_BOARD] as GamePublicState['board'];
+    board[4] = 'O';
     const { context } = harness(player, playing({ board }), { index: 0, side: 'X', host: true });
     mountGameController(document.body, context);
     entry('left', 1)?.dispatchEvent(new Event('pointerenter'));
+    // Row 1 is `O . . .`; X pushes from the left: `X O . .`.
     expect(cell(4)?.textContent).toBe('X');
+    expect(cell(4)?.classList.contains('vm-preview-X')).toBe(true);
+    expect(cell(5)?.textContent).toBe('O');
+    expect(cell(5)?.classList.contains('vm-preview-O')).toBe(true);
+    expect(cell(6)?.textContent).toBe('');
     entry('left', 2)?.dispatchEvent(new Event('pointerenter'));
     expect(cell(4)?.textContent).toBe('O');
+    expect(cell(5)?.textContent).toBe('');
+    expect(document.querySelectorAll('[class*="vm-preview-O"]')).toHaveLength(0);
+  });
+
+  it('leaves unchanged cells as they are and shifts a full line', () => {
+    const board = [...EMPTY_BOARD] as GamePublicState['board'];
+    board.splice(4, 4, 'O', 'X', 'O', 'X');
+    const { context } = harness(player, playing({ board }), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    entry('left', 1)?.dispatchEvent(new Event('pointerenter'));
+    // `O X O X` pushed by X from the left becomes `X O X O`: every cell changes, the last X falls.
+    expect([4, 5, 6, 7].map((at) => cell(at)?.textContent)).toEqual(['X', 'O', 'X', 'O']);
+    expect(document.querySelectorAll('.vm-preview-X, .vm-preview-O')).toHaveLength(4);
+    entry('right', 1)?.dispatchEvent(new Event('pointerenter'));
+    // From the right: `X O X X`... the first O falls and the line shifts left.
+    expect([4, 5, 6, 7].map((at) => cell(at)?.textContent)).toEqual(['X', 'O', 'X', 'X']);
+    expect(cell(7)?.classList.contains('vm-preview-X')).toBe(false);
   });
 
   it('drops the preview when the cursor leaves the entry it selected', () => {

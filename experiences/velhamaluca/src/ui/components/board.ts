@@ -2,6 +2,7 @@
 // the choice of the move (cursor over an entry or arrow keys select, click or Enter and Space confirm). The selection
 // changes the existing nodes in place, because rebuilding the board under the cursor would lose the click.
 import type { Edge, GamePublicState, Team } from '../../contracts.js';
+import { push } from '../../rules/board.js';
 import {
   lineCells,
   moveSelection,
@@ -83,7 +84,9 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
 
   function paintSelection(): void {
     const lit = new Set(selection && canMove ? lineCells(selection, size) : []);
-    const landing = selection && canMove && mySide ? landingCell(selection) : -1;
+    // The preview is the rule itself applied to the board: every cell the push changes shows its new mark faded.
+    const after =
+      selection && canMove && mySide ? push(state.board, size, mySide, selection).board : null;
     const selectedKey = selection ? entryKey(selection.edge, selection.index) : null;
     for (const [key, entry] of entries) {
       const on = canMove && key === selectedKey;
@@ -94,11 +97,12 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     }
     cells.forEach((cell, at) => {
       cell.classList.toggle('vm-line', lit.has(at));
-      // The preview: a faded mark of my side where the pushed piece will land, in place of what is there now.
+      // The preview: the faded mark each changed cell will hold, in place of what is there now.
+      const next = after && lit.has(at) && after[at] !== state.board[at] ? after[at] : null;
       for (const team of ['X', 'O'] as const) {
-        cell.classList.toggle(`vm-preview-${team}`, at === landing && mySide === team);
+        cell.classList.toggle(`vm-preview-${team}`, next === team);
       }
-      cell.textContent = at === landing && mySide ? mySide : (state.board[at] ?? '');
+      cell.textContent = next ?? state.board[at] ?? '';
     });
   }
 
