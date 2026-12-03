@@ -56,7 +56,7 @@ describe('emptyBoard and entriesFor', () => {
   });
 });
 
-describe('push (bloco contínuo, GDD 2.3)', () => {
+describe('push (contiguous block, GDD 2.3)', () => {
   it('only inserts when the entry cell is empty and the line is empty', () => {
     const { board, size } = boardOf(
       '. . . . .',

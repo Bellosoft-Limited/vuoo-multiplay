@@ -160,16 +160,22 @@ test('the first player is the game host: starts, restarts and goes back from the
   await expect(ana.locator('[data-cell="0"]')).toHaveText(/^[XO]$/);
   await expect(bia.getByRole('button', { name: rt('velhamaluca.host.restart') })).toHaveCount(0);
 
-  // The host restarts: same sides, empty board, a fresh match. The browser asks to confirm.
-  ana.once('dialog', (dialog) => void dialog.accept());
+  // The host restarts: same sides, empty board, a fresh match. The game's own dialog asks to confirm.
   await ana.getByRole('button', { name: rt('velhamaluca.host.restart') }).click();
+  await ana
+    .getByRole('alertdialog')
+    .getByRole('button', { name: rt('velhamaluca.host.restartConfirm') })
+    .click();
   await expect(ana.locator('[data-cell="0"]')).toHaveText('');
   await expect(bia.locator('[data-cell="0"]')).toHaveText('');
   await expect(ana.getByText(rt('velhamaluca.game.team', { team: 'X' }))).toBeVisible();
 
   // And goes back to the lobby, where Start match is waiting again.
-  ana.once('dialog', (dialog) => void dialog.accept());
   await ana.getByRole('button', { name: rt('velhamaluca.host.backToLobby') }).click();
+  await ana
+    .getByRole('alertdialog')
+    .getByRole('button', { name: rt('velhamaluca.host.backToLobbyConfirm') })
+    .click();
   await expect(ana.getByRole('button', { name: startMatchButton })).toBeVisible();
   await expect(bia.getByText(rt('velhamaluca.lobby.ready'))).toBeVisible();
 });
