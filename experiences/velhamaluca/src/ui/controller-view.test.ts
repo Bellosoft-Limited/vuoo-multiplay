@@ -514,6 +514,36 @@ describe('turn timer', () => {
     expect(document.querySelector('[role="timer"]')).toBeNull();
   });
 
+  it('turns urgent from 6 seconds left and not before', () => {
+    vi.useFakeTimers();
+    const { context } = harness(player, playing({ turnEndsInMs: 8_000 }), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    const timer = () => document.querySelector('[role="timer"]');
+    expect(timer()?.classList.contains('vm-timer-urgent')).toBe(false);
+    vi.advanceTimersByTime(1_900);
+    expect(timer()?.textContent).toBe('7 s');
+    expect(timer()?.classList.contains('vm-timer-urgent')).toBe(false);
+    vi.advanceTimersByTime(1_000);
+    expect(timer()?.textContent).toBe('6 s');
+    expect(timer()?.classList.contains('vm-timer-urgent')).toBe(true);
+  });
+
+  it('starts urgent when the state already has 6 seconds or less', () => {
+    const { context } = harness(player, playing({ turnEndsInMs: 3_000 }), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    expect(document.querySelector('[role="timer"]')?.classList.contains('vm-timer-urgent')).toBe(
+      true,
+    );
+  });
+
   it('stops ticking after unmount', () => {
     vi.useFakeTimers();
     const { context } = harness(player, playing(), { index: 0, side: 'X', host: true });
@@ -559,5 +589,49 @@ describe('lifecycle', () => {
     const unmount = mountGameController(document.body, context);
     unmount();
     expect(document.body.children).toHaveLength(0);
+  });
+});
+
+describe('identity of the screen', () => {
+  const rootClass = () =>
+    document.querySelector('[data-testid="velhamaluca-controller"]')?.className;
+
+  it('accents the screen with the colour of my side', () => {
+    const { context } = harness(player, playing(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    expect(rootClass()).toContain('vm-me-X');
+  });
+
+  it('follows my side when I change it', () => {
+    const { context, update } = harness(player, lobby(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    update({ privateState: { index: 0, side: 'O', host: true } });
+    expect(rootClass()).toContain('vm-me-O');
+    expect(rootClass()).not.toContain('vm-me-X');
+  });
+
+  it('stays neutral without a side', () => {
+    const { context } = harness(player, lobby(), { index: 1, side: null, host: false });
+    mountGameController(document.body, context);
+    expect(rootClass()).not.toContain('vm-me-');
+  });
+});
+
+describe('arrival of a new mark', () => {
+  const popped = () =>
+    [...document.querySelectorAll('.vm-new')].map((node) => (node as HTMLElement).dataset['cell']);
+
+  it.each([
+    ['left', 1, ['4']],
+    ['right', 1, ['7']],
+    ['top', 2, ['2']],
+    ['bottom', 2, ['14']],
+  ] as const)('pops only the cell at the %s entry', (edge, index, expected) => {
+    const { context, update } = harness(player, playing(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    update({
+      publicState: playing({ turn: 1, lastMove: { team: 'X', edge, index, fallen: null } }),
+    });
+    expect(popped()).toEqual(expected);
   });
 });
