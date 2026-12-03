@@ -1,0 +1,106 @@
+import { validateExperienceConfig } from '@vuoo/experience-sdk';
+import { runExperienceConformance } from '@vuoo/experience-sdk/testing';
+import { describe, expect, it } from 'vitest';
+
+import { superautoramaExperience } from './index.js';
+
+/** A wide ellipse, well inside the 1600 × 900 space: a valid custom track at 5 lanes. */
+const ellipse = {
+  points: Array.from({ length: 16 }, (_, i) => {
+    const angle = (i / 16) * 2 * Math.PI;
+    return [Math.round(800 + 600 * Math.cos(angle)), Math.round(450 + 300 * Math.sin(angle))];
+  }),
+};
+
+runExperienceConformance(superautoramaExperience, {
+  validConfigurations: [
+    {},
+    { trackPreset: 'oval', lanes: 1, laps: 20, difficulty: 2, throttleMode: 'analog' },
+    { finish: 'all', deslotPenaltyMs: 0, difficulty: 0.5 },
+    { finish: 'grace', graceMs: 120_000 },
+    { trackPreset: 'custom', track: ellipse, lanes: 5 },
+  ],
+  invalidConfigurations: [
+    { lanes: 0 },
+    { lanes: 6 },
+    { laps: 0 },
+    { laps: 21 },
+    { difficulty: 2.5 },
+    { deslotPenaltyMs: -1 },
+    { graceMs: 500 },
+    { throttleMode: 'tilt' },
+    { finish: 'last' },
+    { trackPreset: 'moon' },
+    // A pasted track is never silently ignored: only `custom` takes one, and `custom` needs one.
+    { track: ellipse },
+    { trackPreset: 'oval', track: ellipse },
+    { trackPreset: 'custom' },
+    {
+      trackPreset: 'custom',
+      track: {
+        points: [
+          [100, 100],
+          [800, 100],
+          [800, 800],
+        ],
+      },
+    },
+    {
+      trackPreset: 'custom',
+      track: {
+        points: [
+          [100, 100],
+          [1700, 100],
+          [1700, 800],
+          [100, 800],
+        ],
+      },
+    },
+    // The room sets the locale (ADR-0011): the configuration does not carry one.
+    { locale: 'en-GB' },
+    null,
+  ],
+  validCommands: [
+    { type: 'superautorama.race.start', actor: 'host', payload: {} },
+    { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: 8, seq: 1 } },
+    { type: 'superautorama.race.abort', actor: 'host', payload: {} },
+  ],
+  invalidCommands: [
+    { type: 'superautorama.throttle.set', actor: 'participant', payload: {} },
+    { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: 9, seq: 1 } },
+    { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: -1, seq: 1 } },
+    { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: 2.5, seq: 1 } },
+    { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: 4, seq: -1 } },
+    // The client never sends positions, speeds or outcomes: the server computes them.
+    {
+      type: 'superautorama.throttle.set',
+      actor: 'participant',
+      payload: { level: 8, seq: 2, score: 100 },
+    },
+    {
+      type: 'superautorama.throttle.set',
+      actor: 'participant',
+      payload: { level: 8, seq: 3, s: 1200, v: 600 },
+    },
+    { type: 'superautorama.race.start', actor: 'host', payload: { laps: 3 } },
+    { type: 'superautorama.race.abort', actor: 'host', payload: null },
+  ],
+});
+
+describe('Super Autorama configuration', () => {
+  it('fills every field with its default', () => {
+    expect(validateExperienceConfig(superautoramaExperience, {})).toEqual({
+      ok: true,
+      config: {
+        trackPreset: 'classic',
+        lanes: 5,
+        laps: 7,
+        difficulty: 1,
+        deslotPenaltyMs: 2000,
+        throttleMode: 'hold',
+        finish: 'grace',
+        graceMs: 15_000,
+      },
+    });
+  });
+});
