@@ -1,0 +1,103 @@
+// Velha Maluca contracts under the `velhamaluca.*` namespace: configuration, commands, events and states.
+// Schemas and types only, no game rules: UIs import from here without pulling in server code.
+import { z } from 'zod';
+
+import { type Cell, type Edge, type Team } from './rules/board.js';
+import { BOARD_SIZE, type StartRefusal } from './rules/match.js';
+
+/** Experience configuration, flat so the room form can render it. The MVP has no options (4 x 4 board). */
+export const gameConfigurationSchema = z.strictObject({});
+export type GameConfiguration = z.infer<typeof gameConfigurationSchema>;
+
+export const GAME_COMMANDS = {
+  /** A participant picks a side in the lobby. */
+  chooseSide: 'velhamaluca.side.choose',
+  /** Start the match with the sides picked in the lobby: the game host (first seat) or the room host. */
+  start: 'velhamaluca.match.start',
+  /** The player of the turn pushes their mark in through an edge. */
+  push: 'velhamaluca.move.push',
+  /** End the match (or leave the final screen) and go back to the lobby: the game host or the room host. */
+  backToLobby: 'velhamaluca.lobby.return',
+  /** Start a new match at once with the same sides: the game host or the room host. */
+  restart: 'velhamaluca.match.restart',
+} as const;
+
+export const GAME_EVENTS = {
+  matchStarted: 'velhamaluca.match.started',
+  moveMade: 'velhamaluca.move.made',
+} as const;
+
+/** Payload of commands that carry no data. Host actions always have an empty payload (ADR-0008). */
+export const emptyPayloadSchema = z.strictObject({});
+
+const sideSchema = z.enum(['X', 'O']);
+const edgeSchema = z.enum(['left', 'right', 'top', 'bottom']);
+
+/** `velhamaluca.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
+export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
+
+/** `velhamaluca.move.push`: only the intention, an edge and a row or column. The server decides the result. */
+export const pushPayloadSchema = z.strictObject({
+  edge: edgeSchema,
+  index: z
+    .int()
+    .min(0)
+    .max(BOARD_SIZE - 1),
+});
+export type PushPayload = z.infer<typeof pushPayloadSchema>;
+
+/** `velhamaluca.match.started` event: the team that opens. */
+export const matchStartedPayloadSchema = z.strictObject({ first: sideSchema });
+
+/** `velhamaluca.move.made` event: the move that was applied, so screens can animate it. */
+export const moveMadePayloadSchema = z.strictObject({
+  team: sideSchema,
+  edge: edgeSchema,
+  index: z
+    .int()
+    .min(0)
+    .max(BOARD_SIZE - 1),
+  fallen: sideSchema.nullable(),
+});
+export type MoveMadePayload = z.infer<typeof moveMadePayloadSchema>;
+
+/** One seat in the room. No participant id: the public state goes to every screen and needs only what is shown. */
+export interface PublicPlayer {
+  nickname: string;
+  /** The side picked in the lobby; `null` for someone who has not picked one or joined during a match. */
+  side: Team | null;
+  online: boolean;
+}
+
+export type Phase = 'lobby' | 'playing' | 'finished';
+
+/** Public state (`updateState`): every screen receives it. */
+export interface GamePublicState {
+  phase: Phase;
+  size: number;
+  /** Players in seat order; a player's index here is their id on screen. */
+  players: PublicPlayer[];
+  board: Cell[];
+  /** Index in `players` of the player to move; `null` outside a match. */
+  turn: number | null;
+  /** The winning team and cells once the match ended. */
+  winner: { team: Team; cells: number[] } | null;
+  /** The last move applied in the current match. */
+  lastMove: MoveMadePayload | null;
+  /** In the lobby, why the match cannot start yet; `null` when it can. */
+  startRefusal: StartRefusal | null; /** Why the lobby was reached without the host asking (a match ended by inactivity); `null` otherwise. */
+  notice: 'INACTIVITY' | null;
+  /** Milliseconds left for the player to move, at the moment of publication; `null` outside a match. */
+  turnEndsInMs: number | null;
+}
+
+/** Private state (`updateParticipantState`): only the phone of that participant receives it. */
+export interface GamePrivateState {
+  /** Index of this participant in the public `players`. */
+  index: number;
+  side: Team | null;
+  /** Whether this participant is the game host: the first seat, who starts, restarts and leaves the match. */
+  host: boolean;
+}
+
+export type { Cell, Edge, Team, StartRefusal };
