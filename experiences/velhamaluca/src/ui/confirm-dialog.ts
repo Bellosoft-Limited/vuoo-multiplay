@@ -11,14 +11,14 @@ export interface ConfirmDialogOptions {
 
 export const CONFIRM_DIALOG_CSS = `
 .vm-dialog-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 1rem;
-  background: rgb(2 6 23 / .72); animation: vm-fade .15s ease-out; }
+  background: var(--vm-scrim); animation: vm-fade .15s ease-out; }
 .vm-dialog { width: min(100%, 24rem); display: grid; gap: 1rem; padding: 1.5rem; border-radius: 1rem;
-  background: #1e293b; color: #f8fafc; box-shadow: 0 0 0 2px #334155, 0 1rem 2.5rem rgb(0 0 0 / .45);
+  background: var(--vm-surface); color: var(--vm-text);
+  box-shadow: 0 0 0 2px var(--vm-border), 0 1rem 2.5rem var(--vm-shadow);
   animation: vm-dialog-in .2s ease-out; }
 .vm-dialog h2 { margin: 0; font-size: 1.25rem; }
-.vm-dialog p { margin: 0; color: #cbd5e1; }
+.vm-dialog p { margin: 0; color: var(--vm-text-muted); }
 .vm-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; margin-top: .5rem; }
-.vm-btn-primary { background: #f8fafc; color: #0f172a; border-color: #f8fafc; }
 @keyframes vm-fade { from { opacity: 0; } }
 @keyframes vm-dialog-in { from { opacity: 0; transform: translateY(.5rem) scale(.97); } }
 @media (prefers-reduced-motion: reduce) { .vm-dialog-backdrop, .vm-dialog { animation: none; } }
