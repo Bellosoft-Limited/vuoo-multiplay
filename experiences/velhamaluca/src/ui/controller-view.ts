@@ -28,33 +28,33 @@ const ARROW: Record<Edge, string> = { left: '▶', right: '◀', top: '▼', bot
 
 const CSS = `
 .vm-root { --me: #475569; position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-  gap: 1.25rem; padding: 1.5rem 1rem; overflow: auto; background: #0f172a; color: #f8fafc;
+  gap: 2rem; padding: 2rem 1rem; overflow: auto; background: #0f172a; color: #f8fafc;
   font-family: system-ui, sans-serif; border-top: 6px solid var(--me); }
 .vm-me-X { --me: #38bdf8; }
 .vm-me-O { --me: #fb923c; }
 .vm-muted { color: #94a3b8; margin: 0; }
 .vm-headline { font-size: 1.5rem; font-weight: 700; margin: 0; text-align: center; }
-.vm-btn { border: 2px solid var(--me, #f8fafc); border-radius: .75rem; background: #1e293b; color: #f8fafc; font-weight: 700;
+.vm-btn { border: 2px solid #475569; border-radius: .75rem; background: #1e293b; color: #e2e8f0; font-weight: 600;
   cursor: pointer; padding: .5rem 1rem; font-size: 1rem; touch-action: manipulation; }
 .vm-btn:disabled { opacity: .35; cursor: default; }
-.vm-lobby { display: flex; flex-direction: column; align-items: center; gap: 1rem; width: 100%;
+.vm-lobby { display: flex; flex-direction: column; align-items: center; gap: 2rem; width: 100%;
   margin-block: auto; }
-.vm-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; width: min(100%, 32rem); }
-.vm-side { display: grid; gap: .5rem; align-content: start; justify-items: center; text-align: center; padding: 1rem;
-  border-radius: 1rem; border: 3px solid; }
-.vm-side-X { border-color: #38bdf8; }
-.vm-side-O { border-color: #fb923c; }
+.vm-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; width: min(100%, 32rem); }
+.vm-side { display: grid; gap: 1rem; align-content: start; justify-items: center; text-align: center; padding: 1.5rem 1rem;
+  border-radius: 1rem; border: 3px solid; background: #111c33; }
+.vm-side-X { border-color: #334155; border-top-color: #38bdf8; }
+.vm-side-O { border-color: #334155; border-top-color: #fb923c; }
 .vm-side h2 { margin: 0; font-size: 1.25rem; }
-.vm-players { margin: 0; padding: 0; list-style: none; display: grid; gap: .25rem; justify-items: center; }
-.vm-host-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
+.vm-players { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; justify-items: center; }
+.vm-host-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; }
 .vm-offline { opacity: .5; }
-.vm-board { --size: 6; display: grid; grid-template-columns: repeat(var(--size), minmax(0, 1fr)); gap: .375rem;
-  width: min(100%, 28rem); aspect-ratio: 1; padding: .75rem; border-radius: 1.25rem; background: #111c33;
-  box-shadow: 0 0 0 2px var(--me); }
+.vm-board { --size: 6; display: grid; grid-template-columns: repeat(var(--size), minmax(0, 1fr)); gap: .5rem;
+  width: min(100%, 28rem); aspect-ratio: 1; padding: 1rem; border-radius: 1.25rem; background: #111c33;
+  box-shadow: 0 0 0 2px #1e293b; }
 .vm-cell { display: grid; place-items: center; border-radius: .5rem; background: #1e293b; font-size: 2rem;
   font-weight: 800; aspect-ratio: 1; transition: background-color .2s, border-radius .2s; }
-.vm-mark-X { color: #38bdf8; background: #0c4a6e; }
-.vm-mark-O { color: #fb923c; background: #7c2d12; border-radius: 50%; }
+.vm-mark-X { color: #38bdf8; background: #172033; }
+.vm-mark-O { color: #fb923c; background: #172033; border-radius: 50%; }
 .vm-timer { font-size: 1.75rem; font-weight: 500; margin: 0; padding: .25rem 1.25rem; border-radius: 999px;
   background: #1e293b; box-shadow: 0 0 0 2px #475569; font-variant-numeric: tabular-nums;
   transition: color .2s, box-shadow .2s; }
@@ -64,8 +64,6 @@ const CSS = `
 .vm-ghost-X { color: #38bdf8; }
 .vm-ghost-O { color: #fb923c; }
 .vm-line { background: #334155; animation: vm-pulse .9s ease-in-out infinite alternate; }
-.vm-line.vm-mark-X { background: #075985; }
-.vm-line.vm-mark-O { background: #9a3412; }
 @keyframes vm-pulse { to { filter: brightness(1.35); } }
 @keyframes vm-pop { 0% { transform: scale(.6); } 70% { transform: scale(1.12); } 100% { transform: scale(1); } }
 .vm-new { animation: vm-pop .35s ease-out; }
