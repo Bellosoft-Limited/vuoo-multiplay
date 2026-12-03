@@ -4,6 +4,7 @@
 # Also serves `pnpm dev`: `pnpm db:up` starts only the postgres service of this file.
 services:
   server:
+    env_file: .env  
     build:
       context: .
       dockerfile: infrastructure/docker/server.Dockerfile
