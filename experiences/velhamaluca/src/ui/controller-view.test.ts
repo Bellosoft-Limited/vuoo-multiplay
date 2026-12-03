@@ -1,0 +1,563 @@
+// @vitest-environment happy-dom
+import type { ExperienceUiContext, ExperienceUiSnapshot } from '@vuoo/experience-sdk/client';
+import { createTestTranslator } from '@vuoo/experience-sdk/testing';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { catalogs } from '../catalogs.js';
+import type { GamePrivateState, GamePublicState } from '../contracts.js';
+import { mountGameController } from './controller-view.js';
+
+type Context = ExperienceUiContext<GamePublicState, GamePrivateState>;
+
+const ME = { participantId: 'p-ana', nickname: 'Ana' };
+const EMPTY_BOARD = Array.from({ length: 16 }, () => null);
+
+const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
+  phase: 'lobby',
+  size: 4,
+  players: [
+    { nickname: 'Ana', side: 'X', online: true },
+    { nickname: 'Bia', side: null, online: true },
+  ],
+  board: EMPTY_BOARD,
+  turn: null,
+  winner: null,
+  lastMove: null,
+  startRefusal: 'NOT_ENOUGH_PLAYERS',
+  notice: null,
+  turnEndsInMs: null,
+  ...overrides,
+});
+
+const playing = (overrides: Partial<GamePublicState> = {}): GamePublicState =>
+  lobby({
+    phase: 'playing',
+    players: [
+      { nickname: 'Ana', side: 'X', online: true },
+      { nickname: 'Bia', side: 'O', online: true },
+    ],
+    turn: 0,
+    startRefusal: null,
+    turnEndsInMs: 20_000,
+    ...overrides,
+  });
+
+function harness(
+  viewer: Context['viewer'],
+  publicState: GamePublicState,
+  privateState: GamePrivateState | null,
+) {
+  const snapshot: ExperienceUiSnapshot<GamePublicState, GamePrivateState> = {
+    instanceStatus: 'RUNNING',
+    connection: 'connected',
+    participants: [],
+    publicState,
+    privateState,
+  };
+  const sendCommand = vi.fn<ExperienceUiContext['sendCommand']>(() =>
+    Promise.resolve({ ok: true }),
+  );
+  const listeners = new Set<() => void>();
+  const context: Context = {
+    role: 'controller',
+    experienceKey: 'vuoo.velhamaluca',
+    locale: 'en-GB',
+    t: createTestTranslator('en-GB', catalogs),
+    configuration: {},
+    ...(viewer.participantId ? { me: ME } : {}),
+    viewer,
+    getSnapshot: () => snapshot,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    onEvent: () => () => undefined,
+    sendCommand,
+  };
+  const update = (next: Partial<typeof snapshot>) => {
+    Object.assign(snapshot, next);
+    listeners.forEach((listener) => {
+      listener();
+    });
+  };
+  return { context, sendCommand, update };
+}
+
+const player = { participantId: ME.participantId, isHost: false };
+const button = (text: string) =>
+  [...document.querySelectorAll('button')].find((node) => node.textContent === text);
+const edgeButtons = () => [...document.querySelectorAll<HTMLButtonElement>('button[data-edge]')];
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe('lobby', () => {
+  it('shows both sides with their players and no board', () => {
+    const { context } = harness(player, lobby(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    const text = document.body.textContent;
+    expect(text).toContain('Team X');
+    expect(text).toContain('Team O');
+    expect(text).toContain('Ana');
+    expect(text).toContain('Bia');
+    expect(edgeButtons()).toHaveLength(0);
+  });
+
+  it('sends only the side it wants to join', () => {
+    const { context, sendCommand } = harness(player, lobby(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    const joins = [...document.querySelectorAll('button')].filter(
+      (node) => node.textContent === 'Join',
+    );
+    joins[1]?.click();
+    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.side.choose', { side: 'O' });
+  });
+
+  it('groups the lobby in one block that centres itself, and the match screen has none', () => {
+    const { context, update } = harness(player, lobby(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    const block = document.querySelector('.vm-lobby');
+    expect(block).not.toBeNull();
+    expect(block?.textContent).toContain('Team X');
+    expect(block?.textContent).toContain('Start match');
+    update({ publicState: playing() });
+    expect(document.querySelector('.vm-lobby')).toBeNull();
+  });
+
+  it('says why the match cannot start and when it can', () => {
+    const { context, update } = harness(player, lobby(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toContain('Each side needs at least one player.');
+    update({ publicState: lobby({ startRefusal: 'UNBALANCED_SIDES' }) });
+    expect(document.body.textContent).toContain('Both sides need the same number of players.');
+    update({ publicState: lobby({ startRefusal: null }) });
+    expect(document.body.textContent).toContain('Ready. The host can start.');
+  });
+});
+
+describe('match', () => {
+  it('shows the board with 16 entries, 4 on each edge, and the marks from the server', () => {
+    const board = [...EMPTY_BOARD];
+    board[0] = 'X' as never;
+    board[5] = 'O' as never;
+    const { context } = harness(player, playing({ board }), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    expect(edgeButtons()).toHaveLength(16);
+    for (const edge of ['left', 'right', 'top', 'bottom']) {
+      expect(edgeButtons().filter((node) => node.dataset.edge === edge)).toHaveLength(4);
+    }
+    expect(document.querySelectorAll('[data-cell]')).toHaveLength(16);
+    expect(document.querySelector('[data-cell="0"]')?.textContent).toBe('X');
+    expect(document.querySelector('[data-cell="5"]')?.textContent).toBe('O');
+    expect(document.querySelector('[data-cell="1"]')?.textContent).toBe('');
+  });
+
+  it('on my turn, sends only the edge and the line of the pushed entry', () => {
+    const { context, sendCommand } = harness(player, playing(), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toContain('Your turn');
+    const entry = edgeButtons().find(
+      (node) => node.dataset.edge === 'top' && node.dataset.index === '2',
+    );
+    expect(entry?.disabled).toBe(false);
+    entry?.click();
+    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.move.push', { edge: 'top', index: 2 });
+  });
+
+  it('out of turn, shows whose turn it is and disables every entry', () => {
+    const { context, sendCommand } = harness(player, playing({ turn: 1 }), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toContain("Bia's turn");
+    expect(edgeButtons().every((node) => node.disabled)).toBe(true);
+    edgeButtons()[0]?.click();
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('a participant without a side waits for the next match and cannot move', () => {
+    const state = playing({
+      players: [
+        { nickname: 'Ana', side: 'X', online: true },
+        { nickname: 'Bia', side: 'O', online: true },
+        { nickname: 'Caio', side: null, online: true },
+      ],
+    });
+    const { context } = harness({ participantId: 'p-caio', isHost: false }, state, {
+      index: 2,
+      side: null,
+      host: false,
+    });
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toContain('Waiting for the next match');
+    expect(edgeButtons().every((node) => node.disabled)).toBe(true);
+  });
+
+  it('on the final screen, announces the winning team and marks the winning cells', () => {
+    const state = playing({
+      phase: 'finished',
+      turn: null,
+      winner: { team: 'X', cells: [0, 1, 2, 3] },
+    });
+    const { context } = harness(player, state, { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toContain('Team X wins!');
+    expect(document.querySelectorAll('[data-cell].vm-win')).toHaveLength(4);
+    expect(edgeButtons().every((node) => node.disabled)).toBe(true);
+  });
+
+  it('updates when the state changes', () => {
+    const { context, update } = harness(player, lobby(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    update({ publicState: playing() });
+    expect(edgeButtons()).toHaveLength(16);
+  });
+});
+
+describe('choosing the move with mouse or keyboard', () => {
+  const press = (key: string, init: KeyboardEventInit = {}) => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key, ...init }));
+  };
+  const entry = (edge: string, index: number) =>
+    document.querySelector<HTMLButtonElement>(
+      `button[data-edge="${edge}"][data-index="${String(index)}"]`,
+    );
+  const selected = () => document.querySelectorAll('button.vm-selected');
+
+  it('the arrow keys move a mark of my side along the entries and Enter confirms', () => {
+    const { context, sendCommand } = harness(player, playing(), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    expect(selected()).toHaveLength(0);
+    press('ArrowRight');
+    expect(selected()).toHaveLength(1);
+    expect(entry('top', 0)?.classList.contains('vm-selected')).toBe(true);
+    expect(entry('top', 0)?.textContent).toBe('X');
+    press('ArrowRight');
+    expect(entry('top', 1)?.classList.contains('vm-selected')).toBe(true);
+    expect(entry('top', 0)?.classList.contains('vm-selected')).toBe(false);
+    expect(entry('top', 0)?.textContent).not.toBe('X');
+    press('Enter');
+    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.move.push', { edge: 'top', index: 1 });
+  });
+
+  it('shows the mark of the team of the player, not always X', () => {
+    const state = playing({ turn: 1 });
+    const { context } = harness({ participantId: 'p-bia', isHost: false }, state, {
+      index: 1,
+      side: 'O',
+      host: false,
+    });
+    mountGameController(document.body, context);
+    press('ArrowLeft');
+    expect(entry('top', 0)?.textContent).toBe('O');
+  });
+
+  it('Enter does nothing until something is selected', () => {
+    const { context, sendCommand } = harness(player, playing(), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    press('Enter');
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('the cursor over an entry selects it and the click confirms', () => {
+    const { context, sendCommand } = harness(player, playing(), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    const target = entry('left', 2);
+    target?.dispatchEvent(new Event('pointerenter'));
+    expect(target?.classList.contains('vm-selected')).toBe(true);
+    expect(target?.textContent).toBe('X');
+    target?.click();
+    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.move.push', { edge: 'left', index: 2 });
+  });
+
+  it('highlights the row or column the selected entry pushes', () => {
+    const { context } = harness(player, playing(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    entry('left', 2)?.dispatchEvent(new Event('pointerenter'));
+    const lit = [...document.querySelectorAll('[data-cell].vm-line')].map(
+      (n) => (n as HTMLElement).dataset['cell'],
+    );
+    expect(lit).toEqual(['8', '9', '10', '11']);
+    entry('top', 1)?.dispatchEvent(new Event('pointerenter'));
+    const column = [...document.querySelectorAll('[data-cell].vm-line')].map(
+      (n) => (n as HTMLElement).dataset['cell'],
+    );
+    expect(column).toEqual(['1', '5', '9', '13']);
+  });
+
+  it('ignores the keys out of turn, with a modifier, and after unmounting', () => {
+    const out = harness(player, playing({ turn: 1 }), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, out.context);
+    press('ArrowRight');
+    press('Enter');
+    expect(selected()).toHaveLength(0);
+    expect(out.sendCommand).not.toHaveBeenCalled();
+    document.body.replaceChildren();
+
+    const mine = harness(player, playing(), { index: 0, side: 'X', host: true });
+    const unmount = mountGameController(document.body, mine.context);
+    press('ArrowRight', { ctrlKey: true });
+    expect(selected()).toHaveLength(0);
+    press('ArrowRight');
+    unmount();
+    press('Enter');
+    expect(mine.sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('clears the selection when the turn passes', () => {
+    const { context, update } = harness(player, playing(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    press('ArrowRight');
+    update({ publicState: playing({ turn: 1 }) });
+    expect(selected()).toHaveLength(0);
+    expect(document.querySelectorAll('[data-cell].vm-line')).toHaveLength(0);
+  });
+});
+
+describe('slide animation', () => {
+  const slid = () =>
+    [...document.querySelectorAll('[data-cell]')]
+      .filter((node) => [...node.classList].some((name) => name.startsWith('vm-slide-')))
+      .map((node) => (node as HTMLElement).dataset['cell']);
+  const move = { team: 'X', edge: 'left', index: 1, fallen: null } as const;
+
+  it('slides the pushed row when a new move arrives', () => {
+    const { context, update } = harness(player, playing(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    expect(slid()).toEqual([]);
+    update({ publicState: playing({ turn: 1, lastMove: move }) });
+    expect(slid()).toEqual(['4', '5', '6', '7']);
+    expect(document.querySelector('[data-cell="4"]')?.classList.contains('vm-slide-left')).toBe(
+      true,
+    );
+  });
+
+  it('slides the pushed column from the edge it entered', () => {
+    const { context, update } = harness(player, playing(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    update({
+      publicState: playing({
+        turn: 1,
+        lastMove: { team: 'X', edge: 'bottom', index: 2, fallen: null },
+      }),
+    });
+    expect(slid()).toEqual(['2', '6', '10', '14']);
+    expect(document.querySelector('[data-cell="2"]')?.classList.contains('vm-slide-bottom')).toBe(
+      true,
+    );
+  });
+
+  it('does not replay on the first render nor when the same move is shown again', () => {
+    const state = playing({ turn: 1, lastMove: move });
+    const { context, update } = harness(player, state, { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    expect(slid()).toEqual([]);
+    update({ publicState: playing({ turn: 1, lastMove: { ...move } }) });
+    expect(slid()).toEqual([]);
+  });
+});
+
+describe('the game host controls the match', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
+  const guest = { participantId: 'p-bia', isHost: false };
+  /** happy-dom has no `window.confirm`: the test answers the question itself. */
+  const answerConfirm = (answer: boolean) => {
+    Object.defineProperty(window, 'confirm', { value: vi.fn(() => answer), configurable: true });
+  };
+
+  it('shows Start match to the host only, disabled until the sides allow it', () => {
+    const { context, sendCommand, update } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    const startButton = button('Start match') as HTMLButtonElement;
+    expect(startButton.disabled).toBe(true);
+    update({ publicState: lobby({ startRefusal: null }) });
+    const ready = button('Start match') as HTMLButtonElement;
+    expect(ready.disabled).toBe(false);
+    ready.click();
+    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.match.start', {});
+
+    document.body.replaceChildren();
+    const other = harness(guest, lobby({ startRefusal: null }), guestPrivate);
+    mountGameController(document.body, other.context);
+    expect(button('Start match')).toBeUndefined();
+  });
+
+  it('marks the host in the lobby', () => {
+    const { context } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toContain('Ana (you) (host)');
+  });
+
+  it('on the match screen the host can restart or go back to the lobby, after confirming', () => {
+    answerConfirm(true);
+    const { context, sendCommand } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    button('Restart match')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.match.restart', {});
+    button('Back to the lobby')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.lobby.return', {});
+  });
+
+  it('does nothing when the host does not confirm', () => {
+    answerConfirm(false);
+    const { context, sendCommand } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    button('Restart match')?.click();
+    button('Back to the lobby')?.click();
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('also on the final screen, and never for the other players', () => {
+    const finished = playing({
+      phase: 'finished',
+      turn: null,
+      winner: { team: 'X', cells: [0, 1, 2, 3] },
+    });
+    const host = harness(player, finished, hostPrivate);
+    mountGameController(document.body, host.context);
+    expect(button('Restart match')).toBeDefined();
+    document.body.replaceChildren();
+    const other = harness(guest, finished, guestPrivate);
+    mountGameController(document.body, other.context);
+    expect(button('Restart match')).toBeUndefined();
+    expect(button('Back to the lobby')).toBeUndefined();
+  });
+});
+
+describe('the space bar confirms the move', () => {
+  it('pushes the selected entry like Enter', () => {
+    const { context, sendCommand } = harness(player, playing(), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.move.push', { edge: 'top', index: 0 });
+  });
+
+  it('does nothing without a selection', () => {
+    const { context, sendCommand } = harness(player, playing(), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+});
+
+describe('turn timer', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('counts down the seconds left from the time the server published', () => {
+    vi.useFakeTimers();
+    const { context } = harness(player, playing({ turnEndsInMs: 20_000 }), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    expect(document.querySelector('[role="timer"]')?.textContent).toBe('20 s');
+    vi.advanceTimersByTime(5_000);
+    expect(document.querySelector('[role="timer"]')?.textContent).toBe('15 s');
+  });
+
+  it('restarts from the new value when the state changes', () => {
+    vi.useFakeTimers();
+    const { context, update } = harness(player, playing({ turnEndsInMs: 20_000 }), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    vi.advanceTimersByTime(8_000);
+    update({ publicState: playing({ turn: 1, turnEndsInMs: 20_000 }) });
+    expect(document.querySelector('[role="timer"]')?.textContent).toBe('20 s');
+  });
+
+  it('never shows less than zero and has no timer outside a match', () => {
+    vi.useFakeTimers();
+    const { context, update } = harness(player, playing({ turnEndsInMs: 1_000 }), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    vi.advanceTimersByTime(5_000);
+    expect(document.querySelector('[role="timer"]')?.textContent).toBe('0 s');
+    update({ publicState: lobby() });
+    expect(document.querySelector('[role="timer"]')).toBeNull();
+  });
+
+  it('stops ticking after unmount', () => {
+    vi.useFakeTimers();
+    const { context } = harness(player, playing(), { index: 0, side: 'X', host: true });
+    const unmount = mountGameController(document.body, context);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('inactivity notice', () => {
+  it('tells the lobby that the last match ended by inactivity', () => {
+    const { context } = harness(player, lobby({ notice: 'INACTIVITY' }), {
+      index: 0,
+      side: 'X',
+      host: true,
+    });
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toContain(
+      'The match ended: three turns in a row ran out of time.',
+    );
+  });
+
+  it('shows no notice otherwise', () => {
+    const { context } = harness(player, lobby(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    expect(document.body.textContent).not.toContain('ran out of time');
+  });
+});
+
+describe('host mode', () => {
+  it('without a seat, explains how to join and offers no entries to push', () => {
+    const { context } = harness({ participantId: null, isHost: true }, playing(), null);
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toContain('You are hosting.');
+    expect(edgeButtons().every((node) => node.disabled)).toBe(true);
+    expect(button('Join')).toBeUndefined();
+  });
+});
+
+describe('lifecycle', () => {
+  it('unmounts cleanly', () => {
+    const { context } = harness(player, lobby(), { index: 0, side: 'X', host: true });
+    const unmount = mountGameController(document.body, context);
+    unmount();
+    expect(document.body.children).toHaveLength(0);
+  });
+});

@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+
+import { entryRing, lineCells, moveSelection } from './controller-model.js';
+
+describe('entryRing', () => {
+  it('lists every entry once, clockwise from the top left', () => {
+    const ring = entryRing(4);
+    expect(ring).toHaveLength(16);
+    expect(new Set(ring.map((e) => `${e.edge}${String(e.index)}`)).size).toBe(16);
+    expect(ring.slice(0, 5)).toEqual([
+      { edge: 'top', index: 0 },
+      { edge: 'top', index: 1 },
+      { edge: 'top', index: 2 },
+      { edge: 'top', index: 3 },
+      { edge: 'right', index: 0 },
+    ]);
+    expect(ring.at(-1)).toEqual({ edge: 'left', index: 0 });
+  });
+});
+
+describe('moveSelection', () => {
+  it('starts at the first entry when nothing is selected', () => {
+    expect(moveSelection(null, 'ArrowRight', 4)).toEqual({ edge: 'top', index: 0 });
+    expect(moveSelection(null, 'ArrowLeft', 4)).toEqual({ edge: 'top', index: 0 });
+  });
+
+  it('right and down go to the next entry, left and up to the previous one', () => {
+    const start = { edge: 'top', index: 1 } as const;
+    expect(moveSelection(start, 'ArrowRight', 4)).toEqual({ edge: 'top', index: 2 });
+    expect(moveSelection(start, 'ArrowDown', 4)).toEqual({ edge: 'top', index: 2 });
+    expect(moveSelection(start, 'ArrowLeft', 4)).toEqual({ edge: 'top', index: 0 });
+    expect(moveSelection(start, 'ArrowUp', 4)).toEqual({ edge: 'top', index: 0 });
+  });
+
+  it('wraps around the board', () => {
+    expect(moveSelection({ edge: 'left', index: 0 }, 'ArrowRight', 4)).toEqual({
+      edge: 'top',
+      index: 0,
+    });
+    expect(moveSelection({ edge: 'top', index: 0 }, 'ArrowLeft', 4)).toEqual({
+      edge: 'left',
+      index: 0,
+    });
+  });
+
+  it('walks the sides in order: top, right, bottom (right to left), left (bottom to top)', () => {
+    let at = moveSelection(null, 'ArrowRight', 4);
+    const seen = [`${at.edge}${String(at.index)}`];
+    for (let step = 1; step < 16; step += 1) {
+      at = moveSelection(at, 'ArrowRight', 4);
+      seen.push(`${at.edge}${String(at.index)}`);
+    }
+    expect(seen).toEqual([
+      'top0',
+      'top1',
+      'top2',
+      'top3',
+      'right0',
+      'right1',
+      'right2',
+      'right3',
+      'bottom3',
+      'bottom2',
+      'bottom1',
+      'bottom0',
+      'left3',
+      'left2',
+      'left1',
+      'left0',
+    ]);
+  });
+});
+
+describe('lineCells', () => {
+  it('is the row for the left and right entries and the column for the top and bottom ones', () => {
+    expect(lineCells({ edge: 'left', index: 2 }, 4)).toEqual([8, 9, 10, 11]);
+    expect(lineCells({ edge: 'right', index: 2 }, 4)).toEqual([8, 9, 10, 11]);
+    expect(lineCells({ edge: 'top', index: 1 }, 4)).toEqual([1, 5, 9, 13]);
+    expect(lineCells({ edge: 'bottom', index: 1 }, 4)).toEqual([1, 5, 9, 13]);
+  });
+});
