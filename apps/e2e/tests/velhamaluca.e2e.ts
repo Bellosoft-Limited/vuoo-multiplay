@@ -166,6 +166,9 @@ test('the first player is the game host: starts, restarts and goes back from the
     .getByRole('alertdialog')
     .getByRole('button', { name: rt('velhamaluca.host.restartConfirm') })
     .click();
+  // A pointer left over an entry would show the move preview in cell 0: park both away from the board.
+  await ana.mouse.move(0, 0);
+  await bia.mouse.move(0, 0);
   await expect(ana.locator('[data-cell="0"]')).toHaveText('');
   await expect(bia.locator('[data-cell="0"]')).toHaveText('');
   await expect(ana.getByText(rt('velhamaluca.game.team', { team: 'X' }))).toBeVisible();

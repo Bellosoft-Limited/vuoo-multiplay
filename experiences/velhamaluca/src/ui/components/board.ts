@@ -123,6 +123,12 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     node.addEventListener('pointerenter', () => {
       select({ edge, index });
     });
+    // The cursor leaving the entry it selected drops the selection, so no preview stays behind a pointer that left.
+    node.addEventListener('pointerleave', () => {
+      if (selection?.edge !== edge || selection.index !== index) return;
+      selection = null;
+      paintSelection();
+    });
     entries.set(entryKey(edge, index), node);
     return node;
   }

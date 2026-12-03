@@ -717,6 +717,17 @@ describe('move preview', () => {
     expect(cell(4)?.textContent).toBe('O');
   });
 
+  it('drops the preview when the cursor leaves the entry it selected', () => {
+    const { context } = harness(player, playing(), { index: 0, side: 'X', host: true });
+    mountGameController(document.body, context);
+    entry('left', 1)?.dispatchEvent(new Event('pointerenter'));
+    entry('left', 2)?.dispatchEvent(new Event('pointerleave'));
+    expect(document.querySelectorAll('.vm-preview-X')).toHaveLength(1);
+    entry('left', 1)?.dispatchEvent(new Event('pointerleave'));
+    expect(document.querySelectorAll('[class*="vm-preview"]')).toHaveLength(0);
+    expect(cell(4)?.textContent).toBe('');
+  });
+
   it('shows nothing when it is not my turn', () => {
     const { context } = harness(player, playing({ turn: 1 }), { index: 0, side: 'X', host: true });
     mountGameController(document.body, context);
