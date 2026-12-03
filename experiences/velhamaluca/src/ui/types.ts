@@ -1,0 +1,15 @@
+// Shared types of the player screen's building blocks.
+import type { ExperienceUiContext } from '@vuoo/experience-sdk/client';
+
+import type { Edge, Team } from '../contracts.js';
+
+export type Translate = ExperienceUiContext['t'];
+
+/** What a screen can ask for. The view maps each one to a command (or to a confirmation first). */
+export interface Actions {
+  chooseSide: (side: Team) => void;
+  push: (edge: Edge, index: number) => void;
+  startMatch: () => void;
+  /** Asks the host to confirm, then restarts or goes back to the lobby. */
+  confirmHostAction: (action: 'restart' | 'backToLobby') => void;
+}

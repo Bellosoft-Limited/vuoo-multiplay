@@ -1,6 +1,7 @@
 // A confirmation dialog of our own, in place of `window.confirm`: styled like the rest of the screen, keyboard and
 // screen-reader friendly. Reusable: it only knows texts and answers a promise.
-import { el } from './dom.js';
+import { el } from '../dom.js';
+import { button } from './button.js';
 
 export interface ConfirmDialogOptions {
   title: string;
@@ -46,10 +47,8 @@ export function confirmDialog(
     dialog.append(title);
     if (options.body) dialog.append(el(doc, 'p', '', options.body));
 
-    const cancel = el(doc, 'button', 'vm-btn', options.cancelLabel);
-    cancel.type = 'button';
-    const confirm = el(doc, 'button', 'vm-btn vm-btn-primary', options.confirmLabel);
-    confirm.type = 'button';
+    const cancel = button(doc, { label: options.cancelLabel });
+    const confirm = button(doc, { label: options.confirmLabel, variant: 'primary' });
     dialog.append(el(doc, 'div', 'vm-dialog-actions'));
     dialog.lastElementChild?.append(cancel, confirm);
     backdrop.append(dialog);

@@ -1,0 +1,20 @@
+// The stylesheet of the player screen: the theme tokens first, then each component's and screen's own CSS.
+import { BOARD_CSS } from './components/board.js';
+import { BUTTON_CSS } from './components/button.js';
+import { CONFIRM_DIALOG_CSS } from './components/confirm-dialog.js';
+import { TIMER_CSS } from './components/timer.js';
+import { LOBBY_CSS } from './screens/lobby.js';
+import { MATCH_CSS } from './screens/match.js';
+import { BASE_CSS } from './theme/base.js';
+import { PALETTE_CSS } from './theme/palette.js';
+
+export const CSS = [
+  PALETTE_CSS,
+  BASE_CSS,
+  BUTTON_CSS,
+  CONFIRM_DIALOG_CSS,
+  TIMER_CSS,
+  BOARD_CSS,
+  LOBBY_CSS,
+  MATCH_CSS,
+].join('');
