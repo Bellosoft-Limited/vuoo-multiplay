@@ -11,6 +11,10 @@ describe('display interface registry', () => {
   });
 
   it('includes every experience the repository ships (ADR-0008)', () => {
-    expect(Object.keys(experienceUis)).toEqual(['vuoo.typeshot', 'vuoo.stackles']);
+    expect(Object.keys(experienceUis)).toEqual([
+      'vuoo.typeshot',
+      'vuoo.stackles',
+      'vuoo.superautorama',
+    ]);
   });
 });
