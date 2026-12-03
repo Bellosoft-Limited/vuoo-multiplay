@@ -1,0 +1,24 @@
+{
+  "name": "@vuoo/velhamaluca",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Starting point for a new game: copy this folder, pick a presentation mode, rename the namespace.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./controller": "./src/ui/controller.ts",
+    "./assets/*": "./src/assets/*",
+    "./locales": "./src/catalogs.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@vuoo/experience-sdk": "workspace:*",
+    "@vuoo/i18n": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "happy-dom": "21.0.4"
+  }
+}
