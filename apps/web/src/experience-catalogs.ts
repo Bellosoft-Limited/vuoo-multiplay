@@ -26,6 +26,13 @@ export const experienceCatalogs: Readonly<Record<string, () => Promise<Experienc
     ]);
     return { catalogs, iconUrl: icon.default };
   },
+  'vuoo.velhamaluca': async () => {
+    const [{ catalogs }, icon] = await Promise.all([
+      import('@vuoo/velhamaluca/locales'),
+      import('@vuoo/velhamaluca/assets/icon.svg?url'),
+    ]);
+    return { catalogs, iconUrl: icon.default };
+  },
 };
 
 export interface ExperienceCard {
