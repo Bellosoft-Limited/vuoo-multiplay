@@ -20,6 +20,7 @@
     "@vuoo/experience-sdk": "workspace:*",
     "@vuoo/multiplayer-core": "workspace:*",
     "@vuoo/stackles": "workspace:*",
+    "@vuoo/superautorama": "workspace:*",
     "@vuoo/typeshot": "workspace:*",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
