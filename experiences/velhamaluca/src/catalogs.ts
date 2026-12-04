@@ -1,4 +1,4 @@
-// Velha Maluca UI catalogs (ADR-0011). The en-GB file is the reference: the key type derives from it, and a pt-BR
+// Alinha Mania UI catalogs (ADR-0011). The en-GB file is the reference: the key type derives from it, and a pt-BR
 // file that lacks a key fails `tsc`. The entrypoints export `catalogs` so the SDK merges them into `context.t`.
 import type { Catalogs } from '@vuoo/i18n';
 

@@ -1,4 +1,4 @@
-// Pure rules of the Velha Maluca board (GDD section 2): pushing a mark in from an edge and finding the winner.
+// Pure rules of the Alinha Mania board (GDD section 2): pushing a mark in from an edge and finding the winner.
 // No timers, DOM, randomness or I/O: the server and the UI call the same functions.
 
 /** A team's mark. */

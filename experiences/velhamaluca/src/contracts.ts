@@ -1,4 +1,4 @@
-// Velha Maluca contracts under the `velhamaluca.*` namespace: configuration, commands, events and states.
+// Alinha Mania contracts under the `velhamaluca.*` namespace: configuration, commands, events and states.
 // Schemas and types only, no game rules: UIs import from here without pulling in server code.
 import { z } from 'zod';
 

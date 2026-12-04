@@ -3,7 +3,7 @@ import type { Translator } from '@vuoo/i18n';
 
 import { openRoomAsAdmin, openSettings, test, WEB_URL } from './support.js';
 
-// Velha Maluca end to end (no big screen): the creator opens the room and joins it as a player through the link
+// Alinha Mania end to end (no big screen): the creator opens the room and joins it as a player through the link
 // (the owner's join also carries host rights), a second player joins, both pick a side and the creator starts the
 // match from the room settings.
 
@@ -44,7 +44,7 @@ async function hostStart(page: Page, name: string, t: Translator) {
 
 /** Ana (the creator, first seat, so the game host) and Bia join and pick sides: X and O. */
 async function joinAndPickSides({ page, newContext, t, rt }: Fixtures, scenario: string) {
-  const name = `Velha Maluca E2E ${scenario} ${t.locale}`;
+  const name = `Alinha Mania E2E ${scenario} ${t.locale}`;
   const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY);
   const joinUrl = `${WEB_URL}/?code=${code}`;
   const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
@@ -205,7 +205,7 @@ test('four players: unbalanced sides block the start, then two pairs take turns 
   t,
   rt,
 }) => {
-  const name = `Velha Maluca E2E pairs ${t.locale}`;
+  const name = `Alinha Mania E2E pairs ${t.locale}`;
   const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY);
   const joinUrl = `${WEB_URL}/?code=${code}`;
   const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };

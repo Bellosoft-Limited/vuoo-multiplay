@@ -1,4 +1,4 @@
-// Velha Maluca: tic-tac-toe where every move pushes the whole line (docs/guides/adding-a-game.md). Players join a
+// Alinha Mania: tic-tac-toe where every move pushes the whole line (docs/guides/adding-a-game.md). Players join a
 // lobby, pick a side and take turns pushing their mark in from the edges of a 4 x 4 board; four in a row wins.
 import { defineExperience, SDK_VERSION, type PresentationDisplay } from '@vuoo/experience-sdk';
 
@@ -33,7 +33,7 @@ export function defineGame(options: GameOptions = {}) {
   return defineExperience<GameConfiguration>({
     manifest: {
       key: 'vuoo.velhamaluca',
-      name: 'Velha Maluca',
+      name: 'Alinha Mania',
       version: '0.1.0',
       sdkVersion: SDK_VERSION,
       locales: ['pt-BR', 'en-GB'],
