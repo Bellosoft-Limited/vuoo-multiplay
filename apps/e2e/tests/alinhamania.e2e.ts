@@ -423,3 +423,31 @@ test('move preview: each player turns their own preview off without affecting th
     'true',
   );
 });
+
+test('sliding push: the host picks it and the mark travels to the last free cell on both screens', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'sliding');
+  await ana.getByRole('button', { name: rt('alinhamania.lobby.push.sliding') }).click();
+  await expect(bia.locator('.vm-summary')).toContainText(rt('alinhamania.lobby.push.sliding'));
+  await hostStart(page, name, t);
+
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  await expect
+    .poll(
+      async () =>
+        (await ana.getByText(yourTurn).isVisible()) || (await bia.getByText(yourTurn).isVisible()),
+    )
+    .toBe(true);
+  const mover = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
+  await mover
+    .getByRole('button', { name: rt('alinhamania.game.edge.left', { number: 1 }) })
+    .click();
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell="3"]')).toHaveText(/^[XO]$/);
+    await expect(screen.locator('[data-cell="0"]')).toHaveText('');
+  }
+});

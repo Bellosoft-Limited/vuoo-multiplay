@@ -48,6 +48,9 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     chooseMode: (mode) => {
       void context.sendCommand(GAME_COMMANDS.setMode, { mode });
     },
+    choosePushStyle: (style) => {
+      void context.sendCommand(GAME_COMMANDS.setPushStyle, { style });
+    },
     chooseSize: (size) => {
       void context.sendCommand(GAME_COMMANDS.setSize, { size });
     },

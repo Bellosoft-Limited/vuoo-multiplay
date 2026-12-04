@@ -56,5 +56,10 @@
   "alinhamania.lobby.waitingHost": "Waiting for the host to start",
   "alinhamania.lobby.mode.single.description": "One match decides it.",
   "alinhamania.lobby.mode.bestOf3.description": "The first team to win two matches takes the series. The other team opens each next match.",
-  "alinhamania.lobby.size.description": "{length} in a row wins"
+  "alinhamania.lobby.size.description": "{length} in a row wins",
+  "alinhamania.lobby.push.label": "Push",
+  "alinhamania.lobby.push.classic": "Classic",
+  "alinhamania.lobby.push.sliding": "Sliding",
+  "alinhamania.lobby.push.classic.description": "The mark enters the first cell and pushes the line along; the first empty cell absorbs the push.",
+  "alinhamania.lobby.push.sliding.description": "The mark slides to the last free cell and stops before the first mark. If the entry cell is taken, it pushes the line."
 }

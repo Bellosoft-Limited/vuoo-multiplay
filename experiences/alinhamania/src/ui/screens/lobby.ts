@@ -5,7 +5,7 @@ import { button } from '../components/button.js';
 import { createChoiceGroup } from '../components/choice-group.js';
 import { createPanel } from '../components/panel.js';
 import { el } from '../dom.js';
-import type { SeriesMode } from '../../contracts.js';
+import type { PushStyle, SeriesMode } from '../../contracts.js';
 import { winLengthFor } from '../../rules/board.js';
 import { BOARD_SIZES } from '../../rules/match.js';
 import type { Actions, Translate } from '../types.js';
@@ -74,6 +74,7 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
 }
 
 const MODES: readonly SeriesMode[] = ['single', 'bestOf3'];
+const PUSH_STYLES: readonly PushStyle[] = ['classic', 'sliding'];
 
 /** The settings of the next match: the game host picks them, everyone else sees the picks. */
 function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
@@ -101,6 +102,17 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
       editable: options.isHost,
       onPick: options.actions.chooseSize,
     }),
+    createChoiceGroup(doc, {
+      label: t('alinhamania.lobby.push.label'),
+      options: PUSH_STYLES.map((style) => ({
+        value: style,
+        label: t(`alinhamania.lobby.push.${style}`),
+        description: t(`alinhamania.lobby.push.${style}.description`),
+      })),
+      selected: state.pushStyle,
+      editable: options.isHost,
+      onPick: options.actions.choosePushStyle,
+    }),
   ];
 }
 
@@ -110,6 +122,7 @@ function summary(doc: Document, options: LobbyOptions): HTMLElement {
   const parts = [
     t(`alinhamania.lobby.mode.${state.mode}`),
     t('alinhamania.lobby.size.option', { size: state.size }),
+    t(`alinhamania.lobby.push.${state.pushStyle}`),
   ];
   const node = el(doc, 'p', 'vm-summary', parts.join(' · '));
   node.setAttribute('aria-label', `${t('alinhamania.lobby.summary')}: ${parts.join(', ')}`);

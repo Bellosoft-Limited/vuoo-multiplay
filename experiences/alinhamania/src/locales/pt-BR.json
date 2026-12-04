@@ -56,5 +56,10 @@
   "alinhamania.lobby.waitingHost": "Aguardando o anfitrião começar",
   "alinhamania.lobby.mode.single.description": "Uma partida decide tudo.",
   "alinhamania.lobby.mode.bestOf3.description": "O primeiro time a vencer duas partidas leva a série. O outro time abre cada próxima partida.",
-  "alinhamania.lobby.size.description": "{length} em linha vencem"
+  "alinhamania.lobby.size.description": "{length} em linha vencem",
+  "alinhamania.lobby.push.label": "Empurrão",
+  "alinhamania.lobby.push.classic": "Clássico",
+  "alinhamania.lobby.push.sliding": "Deslizante",
+  "alinhamania.lobby.push.classic.description": "A marca entra na primeira casa e empurra a linha; a primeira casa vazia absorve o empurrão.",
+  "alinhamania.lobby.push.sliding.description": "A marca desliza até a última casa livre e para antes da primeira marca. Se a casa de entrada estiver ocupada, ela empurra a linha."
 }
