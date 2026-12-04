@@ -3,9 +3,12 @@
 import { defineExperience, SDK_VERSION } from '@vuoo/experience-sdk';
 
 import {
+  bananaResolvedPayloadSchema,
   carDeslottedPayloadSchema,
   emptyPayloadSchema,
   lapCompletedPayloadSchema,
+  powerUpAwardedPayloadSchema,
+  powerUpUsedPayloadSchema,
   raceAbortedPayloadSchema,
   raceFinishedPayloadSchema,
   raceStartedPayloadSchema,
@@ -37,7 +40,7 @@ export function defineSuperautorama(options: SuperautoramaOptions = {}) {
     manifest: {
       key: 'vuoo.superautorama',
       name: 'Super Autorama',
-      version: '0.1.0',
+      version: '0.2.0',
       sdkVersion: SDK_VERSION,
       locales: ['pt-BR', 'en-GB'],
       catalog: {
@@ -73,6 +76,7 @@ export function defineSuperautorama(options: SuperautoramaOptions = {}) {
         actors: ['participant'],
         payload: throttleSetPayloadSchema,
       },
+      [SUPERAUTORAMA_COMMANDS.powerUpUse]: { actors: ['participant'], payload: emptyPayloadSchema },
       [SUPERAUTORAMA_COMMANDS.raceStart]: { actors: ['host'], payload: emptyPayloadSchema },
       [SUPERAUTORAMA_COMMANDS.raceAbort]: { actors: ['host'], payload: emptyPayloadSchema },
     },
@@ -82,6 +86,9 @@ export function defineSuperautorama(options: SuperautoramaOptions = {}) {
       [SUPERAUTORAMA_EVENTS.lapCompleted]: { payload: lapCompletedPayloadSchema },
       [SUPERAUTORAMA_EVENTS.raceFinished]: { payload: raceFinishedPayloadSchema },
       [SUPERAUTORAMA_EVENTS.raceAborted]: { payload: raceAbortedPayloadSchema },
+      [SUPERAUTORAMA_EVENTS.powerUpAwarded]: { payload: powerUpAwardedPayloadSchema },
+      [SUPERAUTORAMA_EVENTS.powerUpUsed]: { payload: powerUpUsedPayloadSchema },
+      [SUPERAUTORAMA_EVENTS.bananaResolved]: { payload: bananaResolvedPayloadSchema },
     },
     create: () => createSuperautorama(options),
   });

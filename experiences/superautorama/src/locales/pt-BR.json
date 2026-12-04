@@ -158,12 +158,34 @@
   "superautorama.config.throttleMode.title": "Acelerador",
   "superautorama.config.throttleMode.description": "Como os jogadores aceleram no celular.",
   "superautorama.config.throttleMode.option.hold": "Segurar: pressione para acelerar",
-  "superautorama.config.throttleMode.option.analog": "Controle deslizante com 8 níveis",
+  "superautorama.config.throttleMode.option.analog": "Controle deslizante com 32 níveis",
   "superautorama.config.finish.title": "Fim da corrida",
   "superautorama.config.finish.description": "Quando a corrida termina depois que o primeiro carrinho completa a prova.",
   "superautorama.config.finish.option.first": "Quando o primeiro carrinho termina",
   "superautorama.config.finish.option.grace": "Após um tempo de tolerância para os outros",
   "superautorama.config.finish.option.all": "Quando todos os carrinhos terminam",
   "superautorama.config.graceMs.title": "Tempo de tolerância (ms)",
-  "superautorama.config.graceMs.description": "Com Fim da corrida = após um tempo de tolerância: quanto tempo os outros têm depois que o primeiro carrinho termina."
+  "superautorama.config.graceMs.description": "Com Fim da corrida = após um tempo de tolerância: quanto tempo os outros têm depois que o primeiro carrinho termina.",
+  "superautorama.config.powerUps.title": "Power-ups",
+  "superautorama.config.powerUps.description": "Cada volta dá ao carrinho um escudo, uma banana ou um turbo, usado pelo celular. Quem está mais atrás recebe mais ajuda.",
+  "superautorama.powerUp.shield": "Escudo",
+  "superautorama.powerUp.banana": "Banana",
+  "superautorama.powerUp.boost": "Turbo",
+  "superautorama.controller.powerUpButton": "Usar power-up: {name}",
+  "superautorama.controller.powerUpNone": "Complete uma volta para ganhar um power-up",
+  "superautorama.controller.powerUpHint.shield": "Toque: bloqueia a próxima banana por 6 segundos",
+  "superautorama.controller.powerUpHint.banana": "Toque: jogue na frente do carrinho à sua frente",
+  "superautorama.controller.powerUpHint.boost": "Toque: faça todas as curvas sem aliviar por 3 segundos",
+  "superautorama.controller.powerUpNoTarget": "Nenhum carrinho à frente para acertar",
+  "superautorama.controller.shieldOn": {
+    "one": "Escudo: {count} segundo",
+    "other": "Escudo: {count} segundos"
+  },
+  "superautorama.controller.boostOn": {
+    "one": "Turbo: {count} segundo",
+    "other": "Turbo: {count} segundos"
+  },
+  "superautorama.controller.bananaTitle": "Banana!",
+  "superautorama.controller.bananaHint": "Dica: alivie quando houver uma banana na sua faixa",
+  "superautorama.display.powerUpHeld": "Tem: {name}"
 }

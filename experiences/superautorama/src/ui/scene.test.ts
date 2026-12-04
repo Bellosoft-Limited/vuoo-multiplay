@@ -296,6 +296,83 @@ describe('scene', () => {
     );
   });
 
+  describe('power-ups', () => {
+    /** The groups of a layer whose first child is a filled polyline in banana yellow. */
+    const bananas = (shapes: readonly Shape[]) =>
+      shapes.filter(
+        (shape): shape is GroupShape =>
+          shape.kind === 'group' &&
+          shape.children[0]?.kind === 'polyline' &&
+          shape.children[0].fill === COLORS.banana,
+      );
+    const circles = (shapes: readonly Shape[], fill: string) =>
+      shapes.filter((shape) => shape.kind === 'circle' && shape.fill === fill);
+
+    it('lays a banana across its lane, facing the direction of travel', () => {
+      const scene = buildScene(statics, {
+        cars: [],
+        timeMs: 0,
+        lights: null,
+        bananas: [{ lane: 2, s: 700 + track.length }],
+      });
+      const [banana] = bananas(layer(scene.layers, 'cars').shapes);
+      const pose = poseAt(track, 700, 2);
+      expect(banana?.x).toBeCloseTo(pose.x);
+      expect(banana?.y).toBeCloseTo(pose.y);
+      expect(banana?.angle).toBeCloseTo(pose.heading);
+    });
+
+    it('puts a banana on the under pass below the bridge', () => {
+      const eight = buildTrack(FIGURE_EIGHT, 5);
+      const crossing = eight.crossings[0];
+      if (!crossing) throw new Error('no crossing');
+      const scene = buildScene(buildStaticScene(eight), {
+        cars: [],
+        timeMs: 0,
+        lights: null,
+        bananas: [{ lane: 0, s: crossing.sUnder }],
+      });
+      expect(bananas(layer(scene.layers, 'carsUnder').shapes)).toHaveLength(1);
+      expect(bananas(layer(scene.layers, 'cars').shapes)).toHaveLength(0);
+    });
+
+    it('rings a shielded car and gives a boosted one a glow and a trail, on the track only', () => {
+      const plain = layer(
+        buildScene(statics, { cars: [car(0, 800)], timeMs: 0, lights: null }).layers,
+        'cars',
+      );
+      const both = layer(
+        buildScene(statics, {
+          cars: [car(0, 800, { shielded: true, boosted: true })],
+          timeMs: 0,
+          lights: null,
+        }).layers,
+        'cars',
+      );
+      expect(circles(plain.shapes, COLORS.shieldFill)).toHaveLength(0);
+      expect(circles(both.shapes, COLORS.shieldFill)).toHaveLength(1);
+      expect(circles(both.shapes, COLORS.boostGlow)).toHaveLength(1);
+      expect(
+        both.shapes.filter(
+          (shape) => shape.kind === 'polyline' && shape.stroke?.color === COLORS.boostTrail,
+        ),
+      ).toHaveLength(1);
+      // Effects are drawn below the car body.
+      const body = both.shapes.indexOf(carBodies(both.shapes)[0] as Shape);
+      expect(body).toBe(both.shapes.length - 1);
+
+      const off = layer(
+        buildScene(statics, {
+          cars: [car(0, 800, { shielded: true, boosted: true, status: 'off', offElapsedMs: 10 })],
+          timeMs: 0,
+          lights: null,
+        }).layers,
+        'cars',
+      );
+      expect(circles(off.shapes, COLORS.shieldFill)).toHaveLength(0);
+    });
+  });
+
   it('dims a DNF car', () => {
     expect(resolveCar(track, car(0, 100, { status: 'dnf' }), 0).alpha).toBeLessThan(1);
   });

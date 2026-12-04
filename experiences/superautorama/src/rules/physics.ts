@@ -54,7 +54,10 @@ export interface StepInput {
   difficulty: number;
   /** Penalty, in steps, for a deslot. */
   penaltyTicks: number;
-  /** `false` for a car that no longer races (finished or did not finish): it only slows down. */
+  /**
+   * `false` for a car that cannot leave the slot in a curve: one that no longer races (finished or did not finish,
+   * it only slows down) or a deslot-immune one (a boost, GDD §13). Such a car shows no warning tell either.
+   */
   canDeslot: boolean;
 }
 
@@ -104,6 +107,15 @@ export function msToTicks(ms: number): number {
   return Math.round((ms * TICKS_PER_SECOND) / 1000);
 }
 
+/** Throws the car off the slot: stopped, serving `penaltyTicks` (none at 0, so it is back at once). */
+export function deslotCar(car: CarPhysics, penaltyTicks: number): void {
+  // Flies off along the tangent; it comes back at this same `s`, stopped, after the penalty.
+  car.v = 0;
+  car.warn = false;
+  car.penaltyTicks = penaltyTicks;
+  car.off = penaltyTicks > 0;
+}
+
 /** Advances one car by one step, in place. */
 export function stepCar(car: CarPhysics, track: TrackGeometry, input: StepInput): StepOutcome {
   if (car.off) {
@@ -125,11 +137,7 @@ export function stepCar(car: CarPhysics, track: TrackGeometry, input: StepInput)
 
   const limit = curveLimit(curvatureAt(track, car.s), input.difficulty);
   if (input.canDeslot && car.v > Math.min(V_MAX, limit)) {
-    // Flies off along the tangent; it comes back at this same `s`, stopped, after the penalty.
-    car.v = 0;
-    car.warn = false;
-    car.penaltyTicks = input.penaltyTicks;
-    car.off = input.penaltyTicks > 0;
+    deslotCar(car, input.penaltyTicks);
     return { deslotted: true, returned: false, lapsCrossed };
   }
   car.warn = input.canDeslot && car.v > WARN_RATIO * limit;

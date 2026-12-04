@@ -135,6 +135,12 @@ export const COLORS = {
   lightOff: 'rgb(70,24,24)',
   lightRed: 'rgb(235,40,40)',
   lightGreen: 'rgb(60,220,90)',
+  banana: 'rgb(245,210,60)',
+  bananaEdge: 'rgb(122,90,16)',
+  shieldRing: 'rgb(95,211,255)',
+  shieldFill: 'rgba(95,211,255,0.18)',
+  boostGlow: 'rgba(255,200,60,0.35)',
+  boostTrail: 'rgba(255,150,30,0.55)',
 } as const;
 
 const BORDER = 6;
@@ -687,6 +693,16 @@ export interface SceneCar {
   readonly offSpeed: number;
   /** Penalty left while `off`, in ms; the car blinks just before it goes back on. */
   readonly penaltyLeftMs: number;
+  /** A shield is running (GDD §13): a ring around the car. */
+  readonly shielded?: boolean;
+  /** A boost is running (GDD §13): a glow and a trail. */
+  readonly boosted?: boolean;
+}
+
+/** A banana on its lane (GDD §13), at a total distance since "go" in virtual pixels. */
+export interface SceneBanana {
+  readonly lane: number;
+  readonly s: number;
 }
 
 /** Countdown lights (GDD §3): red lights come on one per second, all turn green at "go". */
@@ -700,6 +716,7 @@ export interface SceneInput {
   /** Animation clock in ms (wobble, blinking). */
   readonly timeMs: number;
   readonly lights: CountdownLights | null;
+  readonly bananas?: readonly SceneBanana[];
 }
 
 export interface ResolvedCar {
@@ -747,12 +764,94 @@ export function resolveCar(track: TrackGeometry, car: SceneCar, timeMs: number):
     x += -Math.sin(pose.heading) * jitter;
     y += Math.cos(pose.heading) * jitter;
   }
-  const under = track.crossings.some(
+  return {
+    x,
+    y,
+    heading,
+    under: underBridge(track, car.s),
+    alpha: car.status === 'dnf' ? 0.45 : 1,
+  };
+}
+
+/** Whether something at `s` on the track is on the under pass of a crossing, so a bridge covers it. */
+function underBridge(track: TrackGeometry, s: number): boolean {
+  return track.crossings.some(
     (crossing) =>
-      Math.abs(arcDistance(track, car.s, crossing.sUnder)) <
+      Math.abs(arcDistance(track, s, crossing.sUnder)) <
       bridgeHalfSpan(track, crossing.angle) + CAR_LENGTH / 2,
   );
-  return { x, y, heading, under, alpha: car.status === 'dnf' ? 0.45 : 1 };
+}
+
+/** A banana: a yellow crescent across its lane, with dark tips. */
+function bananaShape(track: TrackGeometry, banana: SceneBanana): Shape {
+  const pose = poseAt(track, banana.s, banana.lane);
+  const outer: number[] = [];
+  const inner: number[] = [];
+  for (let i = 0; i <= 8; i += 1) {
+    const angle = -1.1 + (2.2 * i) / 8;
+    outer.push(Math.cos(angle) * 11 - 6, Math.sin(angle) * 11);
+    inner.push(Math.cos(angle) * 6 - 3, Math.sin(angle) * 8);
+  }
+  const points = [...outer];
+  for (let i = inner.length - 2; i >= 0; i -= 2) points.push(inner[i] ?? 0, inner[i + 1] ?? 0);
+  const tip = (index: number) => ({
+    kind: 'circle' as const,
+    x: outer[index] ?? 0,
+    y: outer[index + 1] ?? 0,
+    r: 1.8,
+    fill: COLORS.bananaEdge,
+  });
+  return {
+    kind: 'group',
+    x: pose.x,
+    y: pose.y,
+    angle: pose.heading,
+    children: [
+      {
+        kind: 'polyline',
+        points,
+        closed: true,
+        fill: COLORS.banana,
+        stroke: { color: COLORS.bananaEdge, width: 1.5 },
+        shadow: SHADOWS.car,
+      },
+      tip(0),
+      tip(outer.length - 2),
+    ],
+  };
+}
+
+/** A running shield or boost around a car on the track; a boost also leaves a trail on its lane. */
+function effectShapes(track: TrackGeometry, car: SceneCar, pose: ResolvedCar): Shape[] {
+  if (car.status !== 'run') return [];
+  const shapes: Shape[] = [];
+  if (car.boosted) {
+    shapes.push(
+      {
+        kind: 'polyline',
+        points: offsetSpan(
+          track,
+          car.s - 80,
+          car.s - CAR_LENGTH / 2,
+          laneOffset(track.lanes, car.lane),
+        ),
+        closed: false,
+        stroke: { color: COLORS.boostTrail, width: CAR_WIDTH * 0.7, cap: 'round' },
+      },
+      { kind: 'circle', x: pose.x, y: pose.y, r: CAR_LENGTH * 0.7, fill: COLORS.boostGlow },
+    );
+  }
+  if (car.shielded) {
+    shapes.push({
+      kind: 'circle',
+      x: pose.x,
+      y: pose.y,
+      r: CAR_LENGTH * 0.72,
+      fill: COLORS.shieldFill,
+      stroke: { color: COLORS.shieldRing, width: 3 },
+    });
+  }
+  return shapes;
 }
 
 function carShape(lane: number, pose: ResolvedCar): Shape[] {
@@ -852,6 +951,9 @@ export function buildScene(statics: StaticScene, input: SceneInput): Scene {
   const over: Shape[] = [];
   const marksUnder: Shape[] = [];
   const marksOver: Shape[] = [];
+  for (const banana of input.bananas ?? []) {
+    (underBridge(track, banana.s) ? marksUnder : marksOver).push(bananaShape(track, banana));
+  }
   // Leader last, so it is drawn on top.
   const cars = [...input.cars].sort((a, b) => b.s - a.s);
   for (const car of cars) {
@@ -859,7 +961,10 @@ export function buildScene(statics: StaticScene, input: SceneInput): Scene {
     const marks = pose.under ? marksUnder : marksOver;
     if (car.status === 'off') marks.push(flightMarks(track, car, pose));
     else if (car.warn && car.status === 'run') marks.push(...tyreMarks(track, car));
-    (pose.under ? under : over).push(...carShape(car.lane, pose));
+    (pose.under ? under : over).push(
+      ...effectShapes(track, car, pose),
+      ...carShape(car.lane, pose),
+    );
   }
   return {
     width: TRACK_SPACE.width,

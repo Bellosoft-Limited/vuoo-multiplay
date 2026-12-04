@@ -158,12 +158,34 @@
   "superautorama.config.throttleMode.title": "Throttle",
   "superautorama.config.throttleMode.description": "How players accelerate on their phones.",
   "superautorama.config.throttleMode.option.hold": "Hold: press to accelerate",
-  "superautorama.config.throttleMode.option.analog": "Slider with 8 levels",
+  "superautorama.config.throttleMode.option.analog": "Slider with 32 levels",
   "superautorama.config.finish.title": "End of race",
   "superautorama.config.finish.description": "When the race ends once the first car finishes.",
   "superautorama.config.finish.option.first": "When the first car finishes",
   "superautorama.config.finish.option.grace": "After a grace time for the others",
   "superautorama.config.finish.option.all": "When every car finishes",
   "superautorama.config.graceMs.title": "Grace time (ms)",
-  "superautorama.config.graceMs.description": "With End of race = after a grace time: how long the others have once the first car finishes."
+  "superautorama.config.graceMs.description": "With End of race = after a grace time: how long the others have once the first car finishes.",
+  "superautorama.config.powerUps.title": "Power-ups",
+  "superautorama.config.powerUps.description": "Each lap gives a car a shield, a banana or a boost, used from the phone. Cars further back get more help.",
+  "superautorama.powerUp.shield": "Shield",
+  "superautorama.powerUp.banana": "Banana",
+  "superautorama.powerUp.boost": "Boost",
+  "superautorama.controller.powerUpButton": "Use power-up: {name}",
+  "superautorama.controller.powerUpNone": "Finish a lap to get a power-up",
+  "superautorama.controller.powerUpHint.shield": "Tap: blocks the next banana for 6 seconds",
+  "superautorama.controller.powerUpHint.banana": "Tap: throw it ahead of the car in front",
+  "superautorama.controller.powerUpHint.boost": "Tap: take every curve flat out for 3 seconds",
+  "superautorama.controller.powerUpNoTarget": "No car ahead to throw it at",
+  "superautorama.controller.shieldOn": {
+    "one": "Shield: {count} second",
+    "other": "Shield: {count} seconds"
+  },
+  "superautorama.controller.boostOn": {
+    "one": "Boost: {count} second",
+    "other": "Boost: {count} seconds"
+  },
+  "superautorama.controller.bananaTitle": "Banana!",
+  "superautorama.controller.bananaHint": "Tip: lift when a banana is on your lane",
+  "superautorama.display.powerUpHeld": "Holds: {name}"
 }

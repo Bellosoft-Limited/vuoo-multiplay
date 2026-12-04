@@ -16,7 +16,10 @@ function wireCar(overrides: Partial<CarWire> = {}): CarWire {
     status: 'run',
     warn: false,
     penaltyTicks: 0,
-    throttle: 8,
+    throttle: 32,
+    powerUp: null,
+    shieldTicks: 0,
+    boostTicks: 0,
     ...overrides,
   };
 }
@@ -33,6 +36,7 @@ function state(tick: number, cars: CarWire[], raceId = 1): SuperautoramaPublicSt
     seats: [],
     waiting: [],
     cars,
+    bananas: [],
     results: null,
     bestLaps: [],
   };
@@ -120,6 +124,14 @@ describe('display model', () => {
 });
 
 describe('isPublicState', () => {
+  it('carries a running shield and boost to the scene', () => {
+    const model = createDisplayModel({ deslotPenaltyMs: 2000 });
+    model.push(state(0, [wireCar({ shieldTicks: 30, boostTicks: 0 })]), at(0));
+    model.push(state(3, [wireCar({ shieldTicks: 27, boostTicks: 180 })]), at(3));
+    const frame = model.sample(at(3) + RENDER_DELAY_MS);
+    expect(frame?.cars[0]).toMatchObject({ shielded: true, boosted: true });
+  });
+
   it('accepts a state and refuses anything else', () => {
     expect(isPublicState(state(0, []))).toBe(true);
     expect(isPublicState(null)).toBe(false);

@@ -3,8 +3,11 @@ import { createTestContext } from '@vuoo/experience-sdk/testing';
 import { describe, expect, it } from 'vitest';
 
 import {
+  bananaResolvedPayloadSchema,
   carDeslottedPayloadSchema,
   lapCompletedPayloadSchema,
+  powerUpAwardedPayloadSchema,
+  powerUpUsedPayloadSchema,
   raceAbortedPayloadSchema,
   raceFinishedPayloadSchema,
   raceStartedPayloadSchema,
@@ -36,8 +39,8 @@ function circleTrack(radius = 300) {
   }
   return { points };
 }
-const SAFE = 5;
-const SLOWER = 4;
+const SAFE = 20;
+const SLOWER = 16;
 
 const schemas: Record<string, { parse: (value: unknown) => unknown }> = {
   [SUPERAUTORAMA_EVENTS.raceStarted]: raceStartedPayloadSchema,
@@ -45,6 +48,9 @@ const schemas: Record<string, { parse: (value: unknown) => unknown }> = {
   [SUPERAUTORAMA_EVENTS.lapCompleted]: lapCompletedPayloadSchema,
   [SUPERAUTORAMA_EVENTS.raceFinished]: raceFinishedPayloadSchema,
   [SUPERAUTORAMA_EVENTS.raceAborted]: raceAbortedPayloadSchema,
+  [SUPERAUTORAMA_EVENTS.powerUpAwarded]: powerUpAwardedPayloadSchema,
+  [SUPERAUTORAMA_EVENTS.powerUpUsed]: powerUpUsedPayloadSchema,
+  [SUPERAUTORAMA_EVENTS.bananaResolved]: bananaResolvedPayloadSchema,
 };
 
 const flush = () =>
@@ -63,6 +69,7 @@ async function running(
   let tickFn: (() => void) | undefined;
   const loop = { running: false, starts: 0 };
   const experience = createSuperautorama({
+    seed: () => 1,
     now: () => {
       if (clockFails) throw new Error('clock failure');
       return time;
@@ -89,6 +96,7 @@ async function running(
     throttleMode: 'analog',
     finish: 'first',
     graceMs: 2000,
+    powerUps: false,
     ...options.configuration,
   };
   const { context, recorded } = createTestContext({
@@ -160,6 +168,7 @@ describe('lobby', () => {
       ],
       waiting: [],
       cars: [],
+      bananas: [],
       results: null,
       bestLaps: [],
     });
@@ -174,6 +183,10 @@ describe('lobby', () => {
       position: null,
       status: null,
       penaltyTicks: 0,
+      offCause: null,
+      powerUp: null,
+      shieldTicks: 0,
+      boostTicks: 0,
       result: null,
     });
   });
@@ -457,6 +470,52 @@ describe('a full race', () => {
       expect(() => schemas[event.type]?.parse(event.payload), event.type).not.toThrow();
       expect(schemas[event.type], event.type).toBeDefined();
     }
+  });
+});
+
+describe('power-ups', () => {
+  it('awards one per lap, spends it on a tap and publishes at once', async () => {
+    const game = await running({
+      participants: [ana],
+      configuration: { powerUps: true, laps: 3 },
+    });
+    await game.send(SUPERAUTORAMA_COMMANDS.raceStart, {});
+    await game.throttle(ana, SAFE);
+    await game.until((state) => state.cars[0]?.powerUp != null);
+    const [awarded] = game.eventsOf(SUPERAUTORAMA_EVENTS.powerUpAwarded);
+    // Alone in the race, Ana is the leader: a shield or a boost, never a banana.
+    expect(awarded).toMatchObject({ raceId: 1, participantId: 'p-ana', lane: 0 });
+    const kind = game.lastPublic().cars[0]?.powerUp;
+    expect(['shield', 'boost']).toContain(kind);
+    await game.frames(3);
+    expect(game.lastPrivate(ana)?.powerUp).toBe(kind);
+
+    const published = game.recorded.states.length;
+    await game.send(SUPERAUTORAMA_COMMANDS.powerUpUse, {}, game.as(ana));
+    expect(game.recorded.states.length).toBeGreaterThan(published);
+    expect(game.eventsOf(SUPERAUTORAMA_EVENTS.powerUpUsed)).toEqual([
+      { raceId: 1, participantId: 'p-ana', lane: 0, powerUp: kind, targetLane: null },
+    ]);
+    const car = game.lastPublic().cars[0];
+    expect(car?.powerUp).toBeNull();
+    expect((car?.shieldTicks ?? 0) + (car?.boostTicks ?? 0)).toBeGreaterThan(0);
+    // Nothing left to use.
+    await expect(
+      game.send(SUPERAUTORAMA_COMMANDS.powerUpUse, {}, game.as(ana)),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    for (const event of game.recorded.events) {
+      expect(schemas[event.type], event.type).toBeDefined();
+      expect(() => schemas[event.type]?.parse(event.payload), event.type).not.toThrow();
+    }
+  });
+
+  it('refuses the command in a room without power-ups', async () => {
+    const game = await running();
+    await game.send(SUPERAUTORAMA_COMMANDS.raceStart, {});
+    await game.frames(COUNTDOWN_TICKS + 1);
+    await expect(
+      game.send(SUPERAUTORAMA_COMMANDS.powerUpUse, {}, game.as(ana)),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
   });
 });
 

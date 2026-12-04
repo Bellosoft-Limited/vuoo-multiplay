@@ -20,6 +20,12 @@ export const TRACK_PRESETS_AND_CUSTOM = [...TRACK_PRESET_NAMES, 'custom'] as con
 export const THROTTLE_MODES = ['hold', 'analog'] as const;
 export const FINISH_RULES = ['first', 'grace', 'all'] as const;
 export const MAX_LANES = 5;
+/** Power-ups (GDD §13), when the room turns them on. */
+export const POWER_UPS = ['shield', 'banana', 'boost'] as const;
+export type PowerUp = (typeof POWER_UPS)[number];
+/** Why a car left the slot: too fast in a curve, or a banana (GDD §5, §13). */
+export const DESLOT_CAUSES = ['curve', 'banana'] as const;
+export type DeslotCause = (typeof DESLOT_CAUSES)[number];
 
 export const trackSpecSchema = z.strictObject({
   points: z
@@ -71,6 +77,7 @@ export const superautoramaConfigurationSchema = z
       .default('grace')
       .meta({ ...formText('finish'), ...optionLabels('finish', FINISH_RULES) }),
     graceMs: z.int().min(1000).max(120_000).default(15_000).meta(formText('graceMs')),
+    powerUps: z.boolean().default(false).meta(formText('powerUps')),
   })
   .superRefine((config, ctx) => {
     if (config.trackPreset === 'custom' && !config.track) {
@@ -100,6 +107,8 @@ export type FinishRule = (typeof FINISH_RULES)[number];
 export const SUPERAUTORAMA_COMMANDS = {
   /** The phone's throttle level changed. */
   throttleSet: 'superautorama.throttle.set',
+  /** Spend the power-up the car holds (GDD §13). */
+  powerUpUse: 'superautorama.powerup.use',
   /** Host action: start a race from the lobby. */
   raceStart: 'superautorama.race.start',
   /** Host action: abort the countdown or the race and go back to the lobby. */
@@ -112,10 +121,13 @@ export const SUPERAUTORAMA_EVENTS = {
   lapCompleted: 'superautorama.lap.completed',
   raceFinished: 'superautorama.race.finished',
   raceAborted: 'superautorama.race.aborted',
+  powerUpAwarded: 'superautorama.powerup.awarded',
+  powerUpUsed: 'superautorama.powerup.used',
+  bananaResolved: 'superautorama.banana.resolved',
 } as const;
 
 /** Throttle steps: `hold` sends 0 or `THROTTLE_MAX`; `analog` any step in between. */
-export const THROTTLE_MAX = 8;
+export const THROTTLE_MAX = 32;
 
 /** Payload of commands that carry no data. Host actions always have an empty payload (ADR-0008). */
 export const emptyPayloadSchema = z.strictObject({});
@@ -150,6 +162,7 @@ export const carDeslottedPayloadSchema = z.strictObject({
   lap: z.int().min(0),
   /** Distance along the centre line within the lap, in virtual pixels. */
   s: z.number().min(0),
+  cause: z.enum(DESLOT_CAUSES),
 });
 export type CarDeslottedPayload = z.infer<typeof carDeslottedPayloadSchema>;
 
@@ -182,6 +195,35 @@ export type RaceFinishedPayload = z.infer<typeof raceFinishedPayloadSchema>;
 
 export const raceAbortedPayloadSchema = z.strictObject({ raceId: raceIdSchema });
 export type RaceAbortedPayload = z.infer<typeof raceAbortedPayloadSchema>;
+
+export const powerUpAwardedPayloadSchema = z.strictObject({
+  raceId: raceIdSchema,
+  participantId: participantIdSchema,
+  lane: laneSchema,
+  powerUp: z.enum(POWER_UPS),
+});
+export type PowerUpAwardedPayload = z.infer<typeof powerUpAwardedPayloadSchema>;
+
+export const powerUpUsedPayloadSchema = z.strictObject({
+  raceId: raceIdSchema,
+  participantId: participantIdSchema,
+  lane: laneSchema,
+  powerUp: z.enum(POWER_UPS),
+  /** The lane a banana was thrown onto; `null` for a shield or a boost. */
+  targetLane: laneSchema.nullable(),
+});
+export type PowerUpUsedPayload = z.infer<typeof powerUpUsedPayloadSchema>;
+
+/** `hit`: the car deslotted; `blocked`: its shield took it; `eased`: it passed slowly enough. */
+export const BANANA_OUTCOMES = ['hit', 'blocked', 'eased'] as const;
+export type BananaOutcome = (typeof BANANA_OUTCOMES)[number];
+
+export const bananaResolvedPayloadSchema = z.strictObject({
+  raceId: raceIdSchema,
+  lane: laneSchema,
+  outcome: z.enum(BANANA_OUTCOMES),
+});
+export type BananaResolvedPayload = z.infer<typeof bananaResolvedPayloadSchema>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // State on the wire (GDD §10, "State"). Times are simulation ticks (60 per second) unless named `…Ms`.
@@ -231,6 +273,19 @@ export interface CarWire {
   penaltyTicks: number;
   /** Throttle level the server is applying, 0..`THROTTLE_MAX`. */
   throttle: number;
+  /** Power-up held, not yet used; always `null` without power-ups. */
+  powerUp: PowerUp | null;
+  /** Ticks left of an active shield; 0 when none. */
+  shieldTicks: number;
+  /** Ticks left of an active boost (deslot-immune); 0 when none. */
+  boostTicks: number;
+}
+
+/** A banana on the track (GDD §13): only the car of `lane` can reach it. */
+export interface BananaWire {
+  lane: number;
+  /** Total distance since "go" where it lies, × `WIRE_SCALE`, in the same terms as `CarWire.s`. */
+  s: number;
 }
 
 /** A player who left the room keeps the entry with `participantId` and `nickname` set to `''` (ADR-0012). */
@@ -264,6 +319,8 @@ export interface SuperautoramaPublicState {
   waiting: WaitingWire[];
   /** Cars of the current race (countdown, racing, results); empty in the lobby. */
   cars: CarWire[];
+  /** Bananas on the track; empty outside a race and without power-ups. */
+  bananas: BananaWire[];
   /** Results of the race just finished, while `phase` is `results`. */
   results: ResultWire[] | null;
   /** Room leaderboard: best lap per player for the room session, fastest first. */
@@ -285,6 +342,12 @@ export interface SuperautoramaPrivateState {
   position: number | null;
   status: CarStatus | null;
   penaltyTicks: number;
+  /** While `off`: what deslotted the car. */
+  offCause: DeslotCause | null;
+  /** Power-up held, not yet used. */
+  powerUp: PowerUp | null;
+  shieldTicks: number;
+  boostTicks: number;
   /** The player's result while `phase` is `results`. */
   result: { position: number; raceMs: number | null; bestLapMs: number | null } | null;
 }

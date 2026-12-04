@@ -28,6 +28,7 @@ import {
   setThrottle,
   startRace,
   stepRace,
+  usePowerUp,
   type Race,
   type RaceEvent,
   type RaceRefusal,
@@ -45,6 +46,8 @@ export interface SuperautoramaOptions {
   scheduler?: Scheduler;
   /** Monotonic clock in milliseconds; tests pass a fake. Default: `performance.now`. */
   now?: () => number;
+  /** Seed of the power-up draw for each room; tests pass a fixed one. Default: a random 32-bit integer. */
+  seed?: () => number;
 }
 
 const defaultScheduler: Scheduler = {
@@ -80,6 +83,7 @@ export function createSuperautorama(
   const scheduler = options.scheduler ?? defaultScheduler;
   // `performance.now` never steps back with the wall clock (NTP); a clock that does anyway only pauses the loop.
   const now = options.now ?? (() => performance.now());
+  const seed = options.seed ?? (() => Math.floor(Math.random() * 2 ** 32));
 
   let context: ExperienceContext<SuperautoramaConfiguration> | undefined;
   let race: Race | undefined;
@@ -206,6 +210,16 @@ export function createSuperautorama(
     return Promise.resolve();
   }
 
+  async function powerUp(participantId: string): Promise<void> {
+    const outcome = usePowerUp(currentRace(), participantId);
+    if (refusal(outcome)) throw new ExperienceError('COMMAND_NOT_ALLOWED', outcome.refused);
+    // Out at once, not at the next 20 Hz publication: the phone's button and the big screen react together.
+    await send(async () => {
+      await current().emit(outcome);
+      await publish();
+    });
+  }
+
   async function start(): Promise<void> {
     // A host action is always offered in the room settings; the race decides whether it applies now.
     const outcome = startRace(currentRace());
@@ -245,8 +259,10 @@ export function createSuperautorama(
           finish: configuration.finish,
           graceMs: configuration.graceMs,
           throttleMode: configuration.throttleMode,
+          powerUps: configuration.powerUps,
         },
         buildTrack(resolveTrackSpec(configuration), configuration.lanes),
+        seed(),
       );
       for (const participant of received.participants) connectParticipant(race, participant);
       return Promise.resolve();
@@ -261,6 +277,8 @@ export function createSuperautorama(
       switch (command.type) {
         case SUPERAUTORAMA_COMMANDS.throttleSet:
           return throttle(participantOf(command), command.payload as ThrottleSetPayload);
+        case SUPERAUTORAMA_COMMANDS.powerUpUse:
+          return powerUp(participantOf(command));
         case SUPERAUTORAMA_COMMANDS.raceStart:
           return start();
         case SUPERAUTORAMA_COMMANDS.raceAbort:

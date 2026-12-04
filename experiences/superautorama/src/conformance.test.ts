@@ -71,12 +71,13 @@ runExperienceConformance(superautoramaExperience, {
   ],
   validCommands: [
     { type: 'superautorama.race.start', actor: 'host', payload: {} },
-    { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: 8, seq: 1 } },
+    { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: 32, seq: 1 } },
+    { type: 'superautorama.powerup.use', actor: 'participant', payload: {} },
     { type: 'superautorama.race.abort', actor: 'host', payload: {} },
   ],
   invalidCommands: [
     { type: 'superautorama.throttle.set', actor: 'participant', payload: {} },
-    { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: 9, seq: 1 } },
+    { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: 33, seq: 1 } },
     { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: -1, seq: 1 } },
     { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: 2.5, seq: 1 } },
     { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: 4, seq: -1 } },
@@ -84,13 +85,15 @@ runExperienceConformance(superautoramaExperience, {
     {
       type: 'superautorama.throttle.set',
       actor: 'participant',
-      payload: { level: 8, seq: 2, score: 100 },
+      payload: { level: 32, seq: 2, score: 100 },
     },
     {
       type: 'superautorama.throttle.set',
       actor: 'participant',
-      payload: { level: 8, seq: 3, s: 1200, v: 600 },
+      payload: { level: 32, seq: 3, s: 1200, v: 600 },
     },
+    // A power-up is aimed by the server, never by the phone.
+    { type: 'superautorama.powerup.use', actor: 'participant', payload: { targetLane: 2 } },
     { type: 'superautorama.race.start', actor: 'host', payload: { laps: 3 } },
     { type: 'superautorama.race.abort', actor: 'host', payload: null },
   ],
@@ -113,6 +116,7 @@ describe('Super Autorama configuration', () => {
         throttleMode: 'hold',
         finish: 'grace',
         graceMs: 15_000,
+        powerUps: false,
       },
     });
   });

@@ -4,6 +4,8 @@ import type { ExperienceUiSnapshot } from '@vuoo/experience-sdk/client';
 
 import {
   TICKS_PER_SECOND,
+  type DeslotCause,
+  type PowerUp,
   type RacePhase,
   type SuperautoramaPrivateState,
   type SuperautoramaPublicState,
@@ -43,6 +45,17 @@ export interface PhoneView {
   readonly reconnecting: boolean;
   /** Countdown seconds left (3, 2, 1), or 0 at and after "go". */
   readonly countdownSeconds: number;
+  /** While off the track: what put the car there. */
+  readonly offCause: DeslotCause | null;
+  /** Power-up held (GDD §13). */
+  readonly powerUp: PowerUp | null;
+  /** The power-up button can be tapped now: racing, on the track, holding one, and a banana has a car ahead. */
+  readonly powerUpReady: boolean;
+  /** A banana held while nobody is ahead: the button says why it waits. */
+  readonly noTarget: boolean;
+  /** Whole seconds left of an active shield or boost; 0 when none. */
+  readonly shieldSeconds: number;
+  readonly boostSeconds: number;
 }
 
 type Snapshot = ExperienceUiSnapshot<SuperautoramaPublicState, SuperautoramaPrivateState>;
@@ -81,11 +94,20 @@ export function phoneViewOf(snapshot: Snapshot, isHost: boolean): PhoneView {
       raceId: shared?.raceId ?? 0,
       reconnecting,
       countdownSeconds: 0,
+      offCause: null,
+      powerUp: null,
+      powerUpReady: false,
+      noTarget: false,
+      shieldSeconds: 0,
+      boostSeconds: 0,
     };
   }
   const screen = screenOf(state);
   const goTick = shared?.goTick ?? null;
   const ticksLeft = goTick !== null && shared ? goTick - shared.tick : 0;
+  const seconds = (ticks: number) => Math.ceil(Math.max(0, ticks) / TICKS_PER_SECOND);
+  // The leader has nobody ahead; a car behind only finished cars is refused by the server, which keeps the banana.
+  const noTarget = state.powerUp === 'banana' && state.position === 1;
   return {
     screen,
     phase: state.phase,
@@ -101,5 +123,11 @@ export function phoneViewOf(snapshot: Snapshot, isHost: boolean): PhoneView {
     raceId: state.raceId,
     reconnecting,
     countdownSeconds: ticksLeft > 0 ? Math.ceil(ticksLeft / TICKS_PER_SECOND) : 0,
+    offCause: screen === 'off' ? state.offCause : null,
+    powerUp: state.powerUp,
+    powerUpReady: screen === 'racing' && state.powerUp !== null && !noTarget,
+    noTarget,
+    shieldSeconds: seconds(state.shieldTicks),
+    boostSeconds: seconds(state.boostTicks),
   };
 }
