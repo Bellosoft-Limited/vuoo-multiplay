@@ -61,5 +61,20 @@
   "alinhamania.lobby.push.classic": "Classic",
   "alinhamania.lobby.push.sliding": "Sliding",
   "alinhamania.lobby.push.classic.description": "The mark enters the first cell and pushes the line along; the first empty cell absorbs the push.",
-  "alinhamania.lobby.push.sliding.description": "The mark slides to the last free cell and stops before the first mark. If the entry cell is taken, it pushes the line."
+  "alinhamania.lobby.push.sliding.description": "The mark slides to the last free cell and stops before the first mark. If the entry cell is taken, it pushes the line.",
+  "alinhamania.lobby.limit.label": "Moves",
+  "alinhamania.lobby.limit.none": "No limit",
+  "alinhamania.lobby.limit.on": "Limit",
+  "alinhamania.lobby.limit.value": "{limit} moves each",
+  "alinhamania.lobby.limit.summary": "{limit} moves",
+  "alinhamania.lobby.limit.none.description": "The match goes on until a team lines up its marks.",
+  "alinhamania.lobby.limit.on.description": "Each team has {limit} moves. With no line, the team with more marks on the board wins; equal marks is a draw.",
+  "alinhamania.lobby.limit.decrease": "Fewer moves",
+  "alinhamania.lobby.limit.increase": "More moves",
+  "alinhamania.game.movesLeft.label": "Moves left",
+  "alinhamania.game.movesLeft": "Moves left: X {x}, O {o}",
+  "alinhamania.game.limitWin": "Team {team} wins on marks!",
+  "alinhamania.game.draw": "It is a draw!",
+  "alinhamania.game.matchDraw": "Draw! This match is played again.",
+  "alinhamania.game.seriesDraw": "The series ends in a draw!"
 }

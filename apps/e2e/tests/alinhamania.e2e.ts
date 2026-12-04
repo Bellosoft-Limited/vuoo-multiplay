@@ -451,3 +451,48 @@ test('sliding push: the host picks it and the mark travels to the last free cell
     await expect(screen.locator('[data-cell="0"]')).toHaveText('');
   }
 });
+
+test('move limit: the host sets 6 moves, the counter runs down and equal marks end in a draw', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'limit');
+  await ana.getByRole('button', { name: rt('alinhamania.lobby.limit.on'), exact: true }).click();
+  const fewer = ana.getByRole('button', { name: rt('alinhamania.lobby.limit.decrease') });
+  await fewer.click();
+  await expect(fewer).toBeEnabled();
+  await fewer.click();
+  await expect(fewer).toBeDisabled();
+  await expect(bia.locator('.vm-summary')).toContainText(
+    rt('alinhamania.lobby.limit.summary', { limit: 6 }),
+  );
+  await hostStart(page, name, t);
+
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  await expect
+    .poll(
+      async () =>
+        (await ana.getByText(yourTurn).isVisible()) || (await bia.getByText(yourTurn).isVisible()),
+    )
+    .toBe(true);
+  const opener = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
+  const other = opener === ana ? bia : ana;
+  await expect(ana.locator('.vm-moves')).toHaveAttribute(
+    'aria-label',
+    rt('alinhamania.game.movesLeft', { x: 6, o: 6 }),
+  );
+
+  // Each team pushes six times into row 1 from opposite sides: the row ends two against two, never four in line.
+  const edge = (side: string) => rt(`alinhamania.game.edge.${side}`, { number: 1 });
+  for (let round = 0; round < 6; round += 1) {
+    await expect(opener.getByText(yourTurn)).toBeVisible();
+    await opener.getByRole('button', { name: edge('left') }).click();
+    await expect(other.getByText(yourTurn)).toBeVisible();
+    await other.getByRole('button', { name: edge('right') }).click();
+  }
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByText(rt('alinhamania.game.draw'))).toBeVisible();
+  }
+});

@@ -1176,3 +1176,88 @@ describe('sliding push', () => {
     expect(slid).toEqual(['4', '5', '6', '7']);
   });
 });
+
+describe('move limit', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
+  const guest = { participantId: 'p-bia', isHost: false };
+  const text = () => document.body.textContent;
+  const labelled = (label: string) =>
+    [...document.querySelectorAll('button')].find(
+      (node) => node.getAttribute('aria-label') === label,
+    );
+
+  it('lets the game host turn the limit on with 10 moves and off again', () => {
+    const { context, sendCommand, update } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(button('No limit')?.getAttribute('aria-pressed')).toBe('true');
+    expect(labelled('More moves')).toBeUndefined();
+    button('Limit')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.limit.set', { limit: 10 });
+    update({ publicState: lobby({ moveLimit: 10 }) });
+    expect(button('Limit')?.getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain('Each team has 10 moves');
+    expect(document.querySelector('.vm-summary')?.textContent).toContain('10 moves');
+    button('No limit')?.click();
+    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.limit.set', { limit: null });
+  });
+
+  it('steps the limit by two and stops at 6 and 30', () => {
+    const { context, sendCommand, update } = harness(player, lobby({ moveLimit: 10 }), hostPrivate);
+    mountGameController(document.body, context);
+    labelled('More moves')?.click();
+    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.limit.set', { limit: 12 });
+    labelled('Fewer moves')?.click();
+    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.limit.set', { limit: 8 });
+    update({ publicState: lobby({ moveLimit: 6 }) });
+    expect(labelled('Fewer moves')?.disabled).toBe(true);
+    update({ publicState: lobby({ moveLimit: 30 }) });
+    expect(labelled('More moves')?.disabled).toBe(true);
+  });
+
+  it('shows the pick to the others without controls', () => {
+    const { context } = harness(guest, lobby({ moveLimit: 12 }), guestPrivate);
+    mountGameController(document.body, context);
+    expect(text()).toContain('12 moves each');
+    expect(button('Limit')).toBeUndefined();
+    expect(labelled('More moves')).toBeUndefined();
+  });
+
+  it('shows the moves each team has left during the match', () => {
+    const { context } = harness(
+      player,
+      playing({ moveLimit: 6, movesLeft: { X: 4, O: 5 } }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-moves')?.textContent).toBe('Moves leftX 4O 5');
+    expect(document.querySelector('.vm-moves-X')?.textContent).toBe('X 4');
+  });
+
+  it('announces a win on marks, a draw and a drawn series', () => {
+    const finished = (overrides: Partial<GamePublicState>) =>
+      playing({ phase: 'finished', turn: null, turnEndsInMs: 30_000, moveLimit: 6, ...overrides });
+    const mount = (state: GamePublicState) => {
+      document.body.replaceChildren();
+      mountGameController(document.body, harness(player, state, hostPrivate).context);
+    };
+    mount(finished({ winner: { team: 'O', cells: [] }, endedBy: 'limit' }));
+    expect(text()).toContain('Team O wins on marks!');
+    mount(finished({ draw: true, endedBy: 'limit' }));
+    expect(text()).toContain('It is a draw!');
+    const open = { wins: { X: 1, O: 0 }, played: 2, champion: null, over: false };
+    mount(finished({ draw: true, endedBy: 'limit', mode: 'bestOf3', series: open }));
+    expect(text()).toContain('This match is played again');
+    expect(button('Next match')).toBeDefined();
+    mount(
+      finished({
+        draw: true,
+        endedBy: 'limit',
+        mode: 'bestOf3',
+        series: { ...open, wins: { X: 1, O: 1 }, played: 5, over: true },
+      }),
+    );
+    expect(text()).toContain('The series ends in a draw!');
+    expect(button('Next match')).toBeUndefined();
+  });
+});

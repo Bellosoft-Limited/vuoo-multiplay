@@ -7,7 +7,14 @@ import { createPanel } from '../components/panel.js';
 import { el } from '../dom.js';
 import type { PushStyle, SeriesMode } from '../../contracts.js';
 import { winLengthFor } from '../../rules/board.js';
-import { BOARD_SIZES } from '../../rules/match.js';
+import {
+  BOARD_SIZES,
+  DEFAULT_MOVE_LIMIT,
+  MOVE_LIMIT_MAX,
+  MOVE_LIMIT_MIN,
+  MOVE_LIMIT_STEP,
+} from '../../rules/match.js';
+import { createStepper } from '../components/stepper.js';
 import type { Actions, Translate } from '../types.js';
 
 const TEAMS: readonly Team[] = ['X', 'O'];
@@ -76,6 +83,48 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
 const MODES: readonly SeriesMode[] = ['single', 'bestOf3'];
 const PUSH_STYLES: readonly PushStyle[] = ['classic', 'sliding'];
 
+type LimitChoice = 'none' | 'limit';
+
+/** The moves setting: no limit, or a limit the game host adjusts with the stepper. */
+function limitSetting(doc: Document, options: LobbyOptions): HTMLElement[] {
+  const { state, t } = options;
+  const limit = state.moveLimit;
+  const group = createChoiceGroup<LimitChoice>(doc, {
+    label: t('alinhamania.lobby.limit.label'),
+    options: [
+      {
+        value: 'none',
+        label: t('alinhamania.lobby.limit.none'),
+        description: t('alinhamania.lobby.limit.none.description'),
+      },
+      {
+        value: 'limit',
+        label: options.isHost
+          ? t('alinhamania.lobby.limit.on')
+          : t('alinhamania.lobby.limit.value', { limit: limit ?? 0 }),
+        description: t('alinhamania.lobby.limit.on.description', { limit: limit ?? 0 }),
+      },
+    ],
+    selected: limit === null ? 'none' : 'limit',
+    editable: options.isHost,
+    onPick: (choice) => {
+      options.actions.chooseMoveLimit(choice === 'none' ? null : DEFAULT_MOVE_LIMIT);
+    },
+  });
+  if (!options.isHost || limit === null) return [group];
+  const stepper = createStepper(doc, {
+    value: limit,
+    min: MOVE_LIMIT_MIN,
+    max: MOVE_LIMIT_MAX,
+    step: MOVE_LIMIT_STEP,
+    format: (value) => t('alinhamania.lobby.limit.value', { limit: value }),
+    decreaseLabel: t('alinhamania.lobby.limit.decrease'),
+    increaseLabel: t('alinhamania.lobby.limit.increase'),
+    onChange: options.actions.chooseMoveLimit,
+  });
+  return [group, stepper];
+}
+
 /** The settings of the next match: the game host picks them, everyone else sees the picks. */
 function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
   const { state, t } = options;
@@ -113,6 +162,7 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
       editable: options.isHost,
       onPick: options.actions.choosePushStyle,
     }),
+    ...limitSetting(doc, options),
   ];
 }
 
@@ -123,6 +173,9 @@ function summary(doc: Document, options: LobbyOptions): HTMLElement {
     t(`alinhamania.lobby.mode.${state.mode}`),
     t('alinhamania.lobby.size.option', { size: state.size }),
     t(`alinhamania.lobby.push.${state.pushStyle}`),
+    ...(state.moveLimit === null
+      ? []
+      : [t('alinhamania.lobby.limit.summary', { limit: state.moveLimit })]),
   ];
   const node = el(doc, 'p', 'vm-summary', parts.join(' · '));
   node.setAttribute('aria-label', `${t('alinhamania.lobby.summary')}: ${parts.join(', ')}`);

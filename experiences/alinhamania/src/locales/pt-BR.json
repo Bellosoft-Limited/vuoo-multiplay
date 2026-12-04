@@ -61,5 +61,20 @@
   "alinhamania.lobby.push.classic": "Clássico",
   "alinhamania.lobby.push.sliding": "Deslizante",
   "alinhamania.lobby.push.classic.description": "A marca entra na primeira casa e empurra a linha; a primeira casa vazia absorve o empurrão.",
-  "alinhamania.lobby.push.sliding.description": "A marca desliza até a última casa livre e para antes da primeira marca. Se a casa de entrada estiver ocupada, ela empurra a linha."
+  "alinhamania.lobby.push.sliding.description": "A marca desliza até a última casa livre e para antes da primeira marca. Se a casa de entrada estiver ocupada, ela empurra a linha.",
+  "alinhamania.lobby.limit.label": "Jogadas",
+  "alinhamania.lobby.limit.none": "Sem limite",
+  "alinhamania.lobby.limit.on": "Limite",
+  "alinhamania.lobby.limit.value": "{limit} jogadas cada",
+  "alinhamania.lobby.limit.summary": "{limit} jogadas",
+  "alinhamania.lobby.limit.none.description": "A partida segue até um time alinhar suas marcas.",
+  "alinhamania.lobby.limit.on.description": "Cada time tem {limit} jogadas. Sem linha, vence o time com mais marcas no tabuleiro; marcas iguais é empate.",
+  "alinhamania.lobby.limit.decrease": "Menos jogadas",
+  "alinhamania.lobby.limit.increase": "Mais jogadas",
+  "alinhamania.game.movesLeft.label": "Jogadas restantes",
+  "alinhamania.game.movesLeft": "Jogadas restantes: X {x}, O {o}",
+  "alinhamania.game.limitWin": "O time {team} venceu nas marcas!",
+  "alinhamania.game.draw": "Deu empate!",
+  "alinhamania.game.matchDraw": "Empate! Esta partida será jogada de novo.",
+  "alinhamania.game.seriesDraw": "A série terminou empatada!"
 }
