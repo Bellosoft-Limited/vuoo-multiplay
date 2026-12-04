@@ -62,7 +62,7 @@ function harness(
   const listeners = new Set<() => void>();
   const context: Context = {
     role: 'controller',
-    experienceKey: 'vuoo.velhamaluca',
+    experienceKey: 'vuoo.alinhamania',
     locale: 'en-GB',
     t: createTestTranslator('en-GB', catalogs),
     configuration: {},
@@ -113,7 +113,7 @@ describe('lobby', () => {
       (node) => node.textContent === 'Join',
     );
     joins[1]?.click();
-    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.side.choose', { side: 'O' });
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.side.choose', { side: 'O' });
   });
 
   it('groups the lobby in one block that centres itself, and the match screen has none', () => {
@@ -168,7 +168,7 @@ describe('match', () => {
     );
     expect(entry?.disabled).toBe(false);
     entry?.click();
-    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.move.push', { edge: 'top', index: 2 });
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.move.push', { edge: 'top', index: 2 });
   });
 
   it('out of turn, shows whose turn it is and disables every entry', () => {
@@ -250,7 +250,7 @@ describe('choosing the move with mouse or keyboard', () => {
     expect(entry('top', 0)?.classList.contains('vm-selected')).toBe(false);
     expect(entry('top', 0)?.textContent).not.toBe('X');
     press('Enter');
-    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.move.push', { edge: 'top', index: 1 });
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.move.push', { edge: 'top', index: 1 });
   });
 
   it('shows the mark of the team of the player, not always X', () => {
@@ -288,7 +288,7 @@ describe('choosing the move with mouse or keyboard', () => {
     expect(target?.classList.contains('vm-selected')).toBe(true);
     expect(target?.textContent).toBe('X');
     target?.click();
-    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.move.push', { edge: 'left', index: 2 });
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.move.push', { edge: 'left', index: 2 });
   });
 
   it('highlights the row or column the selected entry pushes', () => {
@@ -397,7 +397,7 @@ describe('the game host controls the match', () => {
     const ready = button('Start match') as HTMLButtonElement;
     expect(ready.disabled).toBe(false);
     ready.click();
-    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.match.start', {});
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.match.start', {});
 
     document.body.replaceChildren();
     const other = harness(guest, lobby({ startRefusal: null }), guestPrivate);
@@ -419,13 +419,13 @@ describe('the game host controls the match', () => {
     expect(sendCommand).not.toHaveBeenCalled();
     dialogButton('Restart match')?.click();
     await settle();
-    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.match.restart', {});
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.match.restart', {});
     expect(dialog()).toBeNull();
     button('Back to the lobby')?.click();
     expect(dialog()?.textContent).toContain('Go back to the lobby?');
     dialogButton('Back to the lobby')?.click();
     await settle();
-    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.lobby.return', {});
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.lobby.return', {});
   });
 
   it('does nothing when the host cancels, presses Escape or clicks outside', async () => {
@@ -451,7 +451,7 @@ describe('the game host controls the match', () => {
     button('Restart match')?.click();
     expect(document.activeElement?.textContent).toBe('Cancel');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    expect(sendCommand).not.toHaveBeenCalledWith('velhamaluca.push', expect.anything());
+    expect(sendCommand).not.toHaveBeenCalledWith('alinhamania.push', expect.anything());
   });
 
   it('survives a new state while open and closes on unmount', () => {
@@ -491,7 +491,7 @@ describe('the space bar confirms the move', () => {
     mountGameController(document.body, context);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
-    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.move.push', { edge: 'top', index: 0 });
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.move.push', { edge: 'top', index: 0 });
   });
 
   it('does nothing without a selection', () => {
@@ -631,7 +631,7 @@ describe('lifecycle', () => {
 
 describe('identity of the screen', () => {
   const rootClass = () =>
-    document.querySelector('[data-testid="velhamaluca-controller"]')?.className;
+    document.querySelector('[data-testid="alinhamania-controller"]')?.className;
 
   it('accents the screen with the colour of my side', () => {
     const { context } = harness(player, playing(), { index: 0, side: 'X', host: true });
@@ -782,7 +782,7 @@ describe('best of 3', () => {
     expect(button('Single match')?.getAttribute('aria-pressed')).toBe('true');
     expect(button('Best of 3')?.getAttribute('aria-pressed')).toBe('false');
     button('Best of 3')?.click();
-    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.mode.set', { mode: 'bestOf3' });
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.mode.set', { mode: 'bestOf3' });
     update({ publicState: lobby({ mode: 'bestOf3' }) });
     expect(button('Best of 3')?.getAttribute('aria-pressed')).toBe('true');
 
@@ -821,7 +821,7 @@ describe('best of 3', () => {
       false,
     );
     button('Next match')?.click();
-    expect(calm.sendCommand).toHaveBeenCalledWith('velhamaluca.match.next', {});
+    expect(calm.sendCommand).toHaveBeenCalledWith('alinhamania.match.next', {});
     expect(sendCommand).not.toHaveBeenCalled();
   });
 

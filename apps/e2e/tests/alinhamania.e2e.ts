@@ -7,7 +7,7 @@ import { openRoomAsAdmin, openSettings, test, WEB_URL } from './support.js';
 // (the owner's join also carries host rights), a second player joins, both pick a side and the creator starts the
 // match from the room settings.
 
-const GAME_KEY = 'vuoo.velhamaluca';
+const GAME_KEY = 'vuoo.alinhamania';
 
 interface JoinCopy {
   label: string;
@@ -18,7 +18,7 @@ async function joinAs(page: Page, joinUrl: string, nickname: string, copy: JoinC
   await page.goto(joinUrl);
   await page.getByLabel(copy.label).fill(nickname);
   await page.getByRole('button', { name: copy.submit }).click();
-  await expect(page.getByTestId('velhamaluca-controller')).toBeVisible();
+  await expect(page.getByTestId('alinhamania-controller')).toBeVisible();
 }
 
 interface Fixtures {
@@ -33,11 +33,11 @@ async function hostStart(page: Page, name: string, t: Translator) {
   await openSettings(page, name, t, GAME_KEY);
   await page
     .getByTestId('room-settings')
-    .getByRole('button', { name: t('velhamaluca.host.start'), exact: true })
+    .getByRole('button', { name: t('alinhamania.host.start'), exact: true })
     .click();
   await page
     .getByRole('dialog')
-    .getByRole('button', { name: t('velhamaluca.host.start'), exact: true })
+    .getByRole('button', { name: t('alinhamania.host.start'), exact: true })
     .last()
     .click();
 }
@@ -56,17 +56,17 @@ async function joinAndPickSides({ page, newContext, t, rt }: Fixtures, scenario:
   await joinAs(bia, joinUrl, 'Bia', copy);
 
   // Lobby: nobody can start before both sides have a player.
-  await expect(ana.getByText(rt('velhamaluca.lobby.NOT_ENOUGH_PLAYERS'))).toBeVisible();
+  await expect(ana.getByText(rt('alinhamania.lobby.NOT_ENOUGH_PLAYERS'))).toBeVisible();
   await ana
-    .getByRole('button', { name: rt('velhamaluca.lobby.join') })
+    .getByRole('button', { name: rt('alinhamania.lobby.join') })
     .first()
     .click();
   await bia
-    .getByRole('button', { name: rt('velhamaluca.lobby.join') })
+    .getByRole('button', { name: rt('alinhamania.lobby.join') })
     .nth(1)
     .click();
-  await expect(ana.getByText(rt('velhamaluca.lobby.ready'))).toBeVisible();
-  await expect(bia.getByText(rt('velhamaluca.lobby.ready'))).toBeVisible();
+  await expect(ana.getByText(rt('alinhamania.lobby.ready'))).toBeVisible();
+  await expect(bia.getByText(rt('alinhamania.lobby.ready'))).toBeVisible();
 
   return { ana, bia, name };
 }
@@ -76,7 +76,7 @@ async function startMatch(fixtures: Fixtures, scenario: string) {
   const { page, t, rt } = fixtures;
   const { ana, bia, name } = await joinAndPickSides(fixtures, scenario);
   await hostStart(page, name, t);
-  const yourTurn = rt('velhamaluca.game.yourTurn');
+  const yourTurn = rt('alinhamania.game.yourTurn');
   const hasTurn = async (screen: Page) => await screen.getByText(yourTurn).isVisible();
   await expect.poll(async () => (await hasTurn(ana)) || (await hasTurn(bia))).toBe(true);
   const mover = (await hasTurn(ana)) ? ana : bia;
@@ -97,7 +97,7 @@ test('two players pick sides, the creator starts, and a move shows on both scree
 
   // The player of the turn pushes in from the left of row 1; both screens show the mark and the turn passes.
   await mover
-    .getByRole('button', { name: rt('velhamaluca.game.edge.left', { number: 1 }) })
+    .getByRole('button', { name: rt('alinhamania.game.edge.left', { number: 1 }) })
     .click();
   for (const screen of [ana, bia]) {
     await expect(screen.locator('[data-cell="0"]')).toHaveText(/^[XO]$/);
@@ -119,7 +119,7 @@ test('a move chosen with mouse and keyboard: the cursor selects, the arrows move
 
   // The cursor over the second entry of the top edge selects it; one arrow moves the mark to the third; Enter pushes.
   // (The cursor may already rest over an entry from an earlier click, so the test hovers a known one first.)
-  await mover.getByRole('button', { name: rt('velhamaluca.game.edge.top', { number: 2 }) }).hover();
+  await mover.getByRole('button', { name: rt('alinhamania.game.edge.top', { number: 2 }) }).hover();
   const selected = mover.locator('button.vm-selected');
   await expect(selected).toHaveAttribute('data-index', '1');
   await mover.keyboard.press('ArrowRight');
@@ -142,45 +142,45 @@ test('the first player is the game host: starts, restarts and goes back from the
   rt,
 }) => {
   const { ana, bia } = await joinAndPickSides({ page, newContext, t, rt }, 'host');
-  const yourTurn = rt('velhamaluca.game.yourTurn');
-  const startMatchButton = rt('velhamaluca.lobby.start');
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  const startMatchButton = rt('alinhamania.lobby.start');
 
   // Only the first player has Start match, and no one needs the room settings.
   await expect(bia.getByRole('button', { name: startMatchButton })).toHaveCount(0);
   await ana.getByRole('button', { name: startMatchButton }).click();
   await expect(
-    ana.getByText(yourTurn).or(ana.getByText(rt('velhamaluca.game.turnOf', { nickname: 'Bia' }))),
+    ana.getByText(yourTurn).or(ana.getByText(rt('alinhamania.game.turnOf', { nickname: 'Bia' }))),
   ).toBeVisible();
   const hasTurn = async (screen: Page) => await screen.getByText(yourTurn).isVisible();
   const mover = (await hasTurn(ana)) ? ana : bia;
 
   // Space confirms the selected entry, like Enter.
-  await mover.getByRole('button', { name: rt('velhamaluca.game.edge.top', { number: 1 }) }).hover();
+  await mover.getByRole('button', { name: rt('alinhamania.game.edge.top', { number: 1 }) }).hover();
   await mover.keyboard.press('Space');
   await expect(ana.locator('[data-cell="0"]')).toHaveText(/^[XO]$/);
-  await expect(bia.getByRole('button', { name: rt('velhamaluca.host.restart') })).toHaveCount(0);
+  await expect(bia.getByRole('button', { name: rt('alinhamania.host.restart') })).toHaveCount(0);
 
   // The host restarts: same sides, empty board, a fresh match. The game's own dialog asks to confirm.
-  await ana.getByRole('button', { name: rt('velhamaluca.host.restart') }).click();
+  await ana.getByRole('button', { name: rt('alinhamania.host.restart') }).click();
   await ana
     .getByRole('alertdialog')
-    .getByRole('button', { name: rt('velhamaluca.host.restartConfirm') })
+    .getByRole('button', { name: rt('alinhamania.host.restartConfirm') })
     .click();
   // A pointer left over an entry would show the move preview in cell 0: park both away from the board.
   await ana.mouse.move(0, 0);
   await bia.mouse.move(0, 0);
   await expect(ana.locator('[data-cell="0"]')).toHaveText('');
   await expect(bia.locator('[data-cell="0"]')).toHaveText('');
-  await expect(ana.getByText(rt('velhamaluca.game.team', { team: 'X' }))).toBeVisible();
+  await expect(ana.getByText(rt('alinhamania.game.team', { team: 'X' }))).toBeVisible();
 
   // And goes back to the lobby, where Start match is waiting again.
-  await ana.getByRole('button', { name: rt('velhamaluca.host.backToLobby') }).click();
+  await ana.getByRole('button', { name: rt('alinhamania.host.backToLobby') }).click();
   await ana
     .getByRole('alertdialog')
-    .getByRole('button', { name: rt('velhamaluca.host.backToLobbyConfirm') })
+    .getByRole('button', { name: rt('alinhamania.host.backToLobbyConfirm') })
     .click();
   await expect(ana.getByRole('button', { name: startMatchButton })).toBeVisible();
-  await expect(bia.getByText(rt('velhamaluca.lobby.ready'))).toBeVisible();
+  await expect(bia.getByText(rt('alinhamania.lobby.ready'))).toBeVisible();
 });
 
 test('a player who does not move in 20 seconds loses the turn', async ({
@@ -209,7 +209,7 @@ test('four players: unbalanced sides block the start, then two pairs take turns 
   const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY);
   const joinUrl = `${WEB_URL}/?code=${code}`;
   const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
-  const join = rt('velhamaluca.lobby.join');
+  const join = rt('alinhamania.lobby.join');
 
   // Seat order is join order: Ana (the creator) 0, Bia 1, Caio 2, Duda 3.
   const ana = await page.context().newPage();
@@ -228,12 +228,12 @@ test('four players: unbalanced sides block the start, then two pairs take turns 
   // Three on X and one on O: a side may take a third player, but the match cannot start.
   for (const screen of [ana, caio, duda]) await teamX(screen).click();
   await teamO(bia).click();
-  await expect(ana.getByText(rt('velhamaluca.lobby.UNBALANCED_SIDES'))).toBeVisible();
+  await expect(ana.getByText(rt('alinhamania.lobby.UNBALANCED_SIDES'))).toBeVisible();
 
   // Duda moves to O: two against two, ready.
   await teamO(duda).click();
   for (const screen of [ana, bia, caio, duda]) {
-    await expect(screen.getByText(rt('velhamaluca.lobby.ready'))).toBeVisible();
+    await expect(screen.getByText(rt('alinhamania.lobby.ready'))).toBeVisible();
   }
 
   // The room has four seats: a fifth person is refused by the platform.
@@ -242,11 +242,11 @@ test('four players: unbalanced sides block the start, then two pairs take turns 
   await fifth.getByLabel(copy.label).fill('Eva');
   await fifth.getByRole('button', { name: copy.submit }).click();
   await expect(fifth.getByText(t('controller.join.error.roomFull'))).toBeVisible();
-  await expect(fifth.getByTestId('velhamaluca-controller')).toBeHidden();
+  await expect(fifth.getByTestId('alinhamania-controller')).toBeHidden();
 
   await hostStart(page, name, t);
   const screens = { Ana: ana, Bia: bia, Caio: caio, Duda: duda };
-  const yourTurn = rt('velhamaluca.game.yourTurn');
+  const yourTurn = rt('alinhamania.game.yourTurn');
   const hasTurn = async (screen: Page) => await screen.getByText(yourTurn).isVisible();
   await expect
     .poll(async () => (await Promise.all(Object.values(screens).map(hasTurn))).includes(true))
@@ -262,7 +262,7 @@ test('four players: unbalanced sides block the start, then two pairs take turns 
       if (other !== nickname) await expect(screen.getByText(yourTurn)).toBeHidden();
     }
     await mover
-      .getByRole('button', { name: rt('velhamaluca.game.edge.left', { number: move + 1 }) })
+      .getByRole('button', { name: rt('alinhamania.game.edge.left', { number: move + 1 }) })
       .click();
     await expect(mover.locator(`[data-cell="${String(move * 4)}"]`)).toHaveText(/^[XO]$/);
   }
@@ -277,12 +277,12 @@ test('best of 3: the host picks the mode, the other team opens each next match a
   const fixtures = { page, newContext, t, rt };
   const { ana, bia, name } = await joinAndPickSides(fixtures, 'series');
   // Ana is the game host and plays X; Bia plays O.
-  await ana.getByRole('button', { name: rt('velhamaluca.lobby.mode.bestOf3') }).click();
-  await expect(bia.getByText(rt('velhamaluca.lobby.mode.bestOf3'))).toBeVisible();
+  await ana.getByRole('button', { name: rt('alinhamania.lobby.mode.bestOf3') }).click();
+  await expect(bia.getByText(rt('alinhamania.lobby.mode.bestOf3'))).toBeVisible();
   await hostStart(page, name, t);
 
-  const yourTurn = rt('velhamaluca.game.yourTurn');
-  const edge = (side: string, number: number) => rt(`velhamaluca.game.edge.${side}`, { number });
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  const edge = (side: string, number: number) => rt(`alinhamania.game.edge.${side}`, { number });
   const losing = [
     ['left', 4],
     ['right', 4],
@@ -315,7 +315,7 @@ test('best of 3: the host picks the mode, the other team opens each next match a
       .toBe(true);
     return (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
   };
-  const nextMatchButton = rt('velhamaluca.host.nextMatch');
+  const nextMatchButton = rt('alinhamania.host.nextMatch');
 
   // Match 1: whoever opens wins it.
   const first = await whoOpens();
@@ -323,7 +323,7 @@ test('best of 3: the host picks the mode, the other team opens each next match a
   await winAsOpener(first, second);
   const team = (screen: Page) => ({ team: teamOf(screen) });
   for (const screen of [ana, bia]) {
-    await expect(screen.getByText(rt('velhamaluca.game.matchWin', team(first)))).toBeVisible();
+    await expect(screen.getByText(rt('alinhamania.game.matchWin', team(first)))).toBeVisible();
     await expect(screen.locator('.vm-score')).toHaveAttribute(
       'aria-label',
       first === ana ? 'X 1 × 0 O' : 'X 0 × 1 O',
@@ -340,7 +340,7 @@ test('best of 3: the host picks the mode, the other team opens each next match a
   await ana.getByRole('button', { name: nextMatchButton }).click();
   await winAsOpener(first, second);
   for (const screen of [ana, bia]) {
-    await expect(screen.getByText(rt('velhamaluca.game.seriesWin', team(first)))).toBeVisible();
+    await expect(screen.getByText(rt('alinhamania.game.seriesWin', team(first)))).toBeVisible();
   }
   await expect(ana.getByRole('button', { name: nextMatchButton })).toHaveCount(0);
 });

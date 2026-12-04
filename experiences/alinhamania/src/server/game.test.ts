@@ -12,7 +12,7 @@ const CAIO = { participantId: 'p-caio', nickname: 'Caio' };
 let commandCount = 0;
 const id = () => `c-${String((commandCount += 1))}`;
 const choose = (participantId: string, side: 'X' | 'O'): ExperienceCommand => ({
-  type: 'velhamaluca.side.choose',
+  type: 'alinhamania.side.choose',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { side },
@@ -22,7 +22,7 @@ const push = (
   edge: 'left' | 'right' | 'top' | 'bottom',
   index: number,
 ): ExperienceCommand => ({
-  type: 'velhamaluca.move.push',
+  type: 'alinhamania.move.push',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { edge, index },
@@ -33,12 +33,12 @@ const host = (type: string): ExperienceCommand => ({
   actor: { role: 'host' },
   payload: {},
 });
-const start = () => host('velhamaluca.match.start');
-const backToLobby = () => host('velhamaluca.lobby.return');
-const restart = () => host('velhamaluca.match.restart');
-const nextMatch = () => host('velhamaluca.match.next');
+const start = () => host('alinhamania.match.start');
+const backToLobby = () => host('alinhamania.lobby.return');
+const restart = () => host('alinhamania.match.restart');
+const nextMatch = () => host('alinhamania.match.next');
 const setMode = (participantId: string, mode: 'single' | 'bestOf3'): ExperienceCommand => ({
-  type: 'velhamaluca.mode.set',
+  type: 'alinhamania.mode.set',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { mode },
@@ -172,13 +172,13 @@ describe('starting a match', () => {
     const x = await playing(0);
     expect(x.pub()).toMatchObject({ phase: 'playing', turn: 0 });
     expect(x.recorded.events.at(-1)).toEqual({
-      type: 'velhamaluca.match.started',
+      type: 'alinhamania.match.started',
       payload: { first: 'X' },
     });
     const o = await playing(0.99);
     expect(o.pub()).toMatchObject({ phase: 'playing', turn: 1 });
     expect(o.recorded.events.at(-1)).toEqual({
-      type: 'velhamaluca.match.started',
+      type: 'alinhamania.match.started',
       payload: { first: 'O' },
     });
   });
@@ -215,7 +215,7 @@ describe('moves', () => {
     expect(pub().turn).toBe(1);
     expect(pub().lastMove).toEqual({ team: 'X', edge: 'left', index: 0, fallen: null });
     expect(recorded.events.at(-1)).toEqual({
-      type: 'velhamaluca.move.made',
+      type: 'alinhamania.move.made',
       payload: { team: 'X', edge: 'left', index: 0, fallen: null },
     });
   });
@@ -483,10 +483,10 @@ describe('the first player is the game host', () => {
     await game.handleCommand(choose(ANA.participantId, 'X'));
     await game.handleCommand(choose(BIA.participantId, 'O'));
     await expect(
-      game.handleCommand(asPlayer(BIA.participantId, 'velhamaluca.match.start')),
+      game.handleCommand(asPlayer(BIA.participantId, 'alinhamania.match.start')),
     ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
     expect(pub().phase).toBe('lobby');
-    await game.handleCommand(asPlayer(ANA.participantId, 'velhamaluca.match.start'));
+    await game.handleCommand(asPlayer(ANA.participantId, 'alinhamania.match.start'));
     expect(pub().phase).toBe('playing');
   });
 
@@ -501,10 +501,10 @@ describe('the first player is the game host', () => {
   it('lets only the host go back to the lobby', async () => {
     const { game, pub } = await playing();
     await expect(
-      game.handleCommand(asPlayer(BIA.participantId, 'velhamaluca.lobby.return')),
+      game.handleCommand(asPlayer(BIA.participantId, 'alinhamania.lobby.return')),
     ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
     expect(pub().phase).toBe('playing');
-    await game.handleCommand(asPlayer(ANA.participantId, 'velhamaluca.lobby.return'));
+    await game.handleCommand(asPlayer(ANA.participantId, 'alinhamania.lobby.return'));
     expect(pub().phase).toBe('lobby');
   });
 });
@@ -513,7 +513,7 @@ describe('restarting the match', () => {
   it('starts a new match with the same sides, a new draw and a fresh board', async () => {
     const { game, pub, recorded, timers } = await playing(0);
     await game.handleCommand(push(ANA.participantId, 'left', 0));
-    await game.handleCommand(asPlayer(ANA.participantId, 'velhamaluca.match.restart'));
+    await game.handleCommand(asPlayer(ANA.participantId, 'alinhamania.match.restart'));
     expect(pub()).toMatchObject({
       phase: 'playing',
       turn: 0,
@@ -523,7 +523,7 @@ describe('restarting the match', () => {
     expect(pub().board.every((cell) => cell === null)).toBe(true);
     expect(pub().players.map((p) => p.side)).toEqual(['X', 'O']);
     expect(recorded.events.at(-1)).toEqual({
-      type: 'velhamaluca.match.started',
+      type: 'alinhamania.match.started',
       payload: { first: 'X' },
     });
     expect(timers.active().map((task) => task.ms)).toEqual([20_000]);
@@ -549,7 +549,7 @@ describe('restarting the match', () => {
     });
     const { game, pub } = await playing();
     await expect(
-      game.handleCommand(asPlayer(BIA.participantId, 'velhamaluca.match.restart')),
+      game.handleCommand(asPlayer(BIA.participantId, 'alinhamania.match.restart')),
     ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
     expect(pub().turn).toBe(0);
   });
@@ -687,9 +687,9 @@ describe('best of 3', () => {
     });
     await winMatch(room, ANA.participantId, BIA.participantId, true);
     await expect(
-      room.game.handleCommand(asPlayer(BIA.participantId, 'velhamaluca.match.next')),
+      room.game.handleCommand(asPlayer(BIA.participantId, 'alinhamania.match.next')),
     ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
-    await room.game.handleCommand(asPlayer(ANA.participantId, 'velhamaluca.match.next'));
+    await room.game.handleCommand(asPlayer(ANA.participantId, 'alinhamania.match.next'));
     expect(room.pub().phase).toBe('playing');
   });
 

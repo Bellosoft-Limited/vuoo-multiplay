@@ -1,4 +1,4 @@
-// Alinha Mania contracts under the `velhamaluca.*` namespace: configuration, commands, events and states.
+// Alinha Mania contracts under the `alinhamania.*` namespace: configuration, commands, events and states.
 // Schemas and types only, no game rules: UIs import from here without pulling in server code.
 import { z } from 'zod';
 
@@ -12,24 +12,24 @@ export type GameConfiguration = z.infer<typeof gameConfigurationSchema>;
 
 export const GAME_COMMANDS = {
   /** A participant picks a side in the lobby. */
-  chooseSide: 'velhamaluca.side.choose',
+  chooseSide: 'alinhamania.side.choose',
   /** Start the match with the sides picked in the lobby: the game host (first seat) or the room host. */
-  start: 'velhamaluca.match.start',
+  start: 'alinhamania.match.start',
   /** The player of the turn pushes their mark in through an edge. */
-  push: 'velhamaluca.move.push',
+  push: 'alinhamania.move.push',
   /** End the match (or leave the final screen) and go back to the lobby: the game host or the room host. */
-  backToLobby: 'velhamaluca.lobby.return',
+  backToLobby: 'alinhamania.lobby.return',
   /** Start a new match at once with the same sides: the game host or the room host. */
-  restart: 'velhamaluca.match.restart',
+  restart: 'alinhamania.match.restart',
   /** Pick single match or best of 3 in the lobby: the game host. */
-  setMode: 'velhamaluca.mode.set',
+  setMode: 'alinhamania.mode.set',
   /** Start the next match of a series after a result: the game host or the room host. */
-  nextMatch: 'velhamaluca.match.next',
+  nextMatch: 'alinhamania.match.next',
 } as const;
 
 export const GAME_EVENTS = {
-  matchStarted: 'velhamaluca.match.started',
-  moveMade: 'velhamaluca.move.made',
+  matchStarted: 'alinhamania.match.started',
+  moveMade: 'alinhamania.move.made',
 } as const;
 
 /** Payload of commands that carry no data. Host actions always have an empty payload (ADR-0008). */
@@ -38,13 +38,13 @@ export const emptyPayloadSchema = z.strictObject({});
 const sideSchema = z.enum(['X', 'O']);
 const edgeSchema = z.enum(['left', 'right', 'top', 'bottom']);
 
-/** `velhamaluca.mode.set`: single match or best of 3. */
+/** `alinhamania.mode.set`: single match or best of 3. */
 export const setModePayloadSchema = z.strictObject({ mode: z.enum(['single', 'bestOf3']) });
 
-/** `velhamaluca.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
+/** `alinhamania.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
 
-/** `velhamaluca.move.push`: only the intention, an edge and a row or column. The server decides the result. */
+/** `alinhamania.move.push`: only the intention, an edge and a row or column. The server decides the result. */
 export const pushPayloadSchema = z.strictObject({
   edge: edgeSchema,
   index: z
@@ -54,10 +54,10 @@ export const pushPayloadSchema = z.strictObject({
 });
 export type PushPayload = z.infer<typeof pushPayloadSchema>;
 
-/** `velhamaluca.match.started` event: the team that opens. */
+/** `alinhamania.match.started` event: the team that opens. */
 export const matchStartedPayloadSchema = z.strictObject({ first: sideSchema });
 
-/** `velhamaluca.move.made` event: the move that was applied, so screens can animate it. */
+/** `alinhamania.move.made` event: the move that was applied, so screens can animate it. */
 export const moveMadePayloadSchema = z.strictObject({
   team: sideSchema,
   edge: edgeSchema,

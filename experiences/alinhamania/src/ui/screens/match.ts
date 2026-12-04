@@ -35,15 +35,15 @@ function headline(options: MatchOptions): string {
   const me = state.players[myIndex];
   if (state.winner && state.series) {
     const key = state.series.champion ? 'seriesWin' : 'matchWin';
-    return t(`velhamaluca.game.${key}`, { team: state.winner.team });
+    return t(`alinhamania.game.${key}`, { team: state.winner.team });
   }
-  if (state.winner) return t('velhamaluca.game.win', { team: state.winner.team });
-  if (options.isPlayer && me && me.side === null) return t('velhamaluca.game.watching');
+  if (state.winner) return t('alinhamania.game.win', { team: state.winner.team });
+  if (options.isPlayer && me && me.side === null) return t('alinhamania.game.watching');
   if (state.phase === 'playing' && myIndex >= 0 && state.turn === myIndex) {
-    return t('velhamaluca.game.yourTurn');
+    return t('alinhamania.game.yourTurn');
   }
   const mover = state.turn === null ? undefined : state.players[state.turn];
-  return t('velhamaluca.game.turnOf', { nickname: mover?.nickname ?? '' });
+  return t('alinhamania.game.turnOf', { nickname: mover?.nickname ?? '' });
 }
 
 export function renderMatch(doc: Document, options: MatchOptions): Match {
@@ -51,15 +51,15 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
   const me = state.players[myIndex];
   const myTurn = state.phase === 'playing' && myIndex >= 0 && state.turn === myIndex;
   const nodes: HTMLElement[] = [el(doc, 'p', 'vm-headline', headline(options))];
-  if (me?.side) nodes.push(el(doc, 'p', 'vm-muted', t('velhamaluca.game.team', { team: me.side })));
+  if (me?.side) nodes.push(el(doc, 'p', 'vm-muted', t('alinhamania.game.team', { team: me.side })));
   if (state.series) nodes.push(createScoreboard(doc, state.series, t));
   let timer: Timer | null = null;
   if (state.phase === 'playing' && state.turnEndsInMs !== null) {
-    timer = createTimer(doc, (seconds) => t('velhamaluca.game.timeLeft', { seconds }));
+    timer = createTimer(doc, (seconds) => t('alinhamania.game.timeLeft', { seconds }));
     nodes.push(timer.node);
   } else if (state.phase === 'finished' && state.turnEndsInMs !== null) {
     // Between two matches of a series: the next one starts by itself when this countdown ends.
-    timer = createTimer(doc, (seconds) => t('velhamaluca.game.nextIn', { seconds }), -1);
+    timer = createTimer(doc, (seconds) => t('alinhamania.game.nextIn', { seconds }), -1);
     nodes.push(timer.node);
   }
   const board = createBoard(doc, {
@@ -77,7 +77,7 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
     if (state.phase === 'finished' && state.series && !state.series.champion) {
       controls.append(
         button(doc, {
-          label: t('velhamaluca.host.nextMatch'),
+          label: t('alinhamania.host.nextMatch'),
           variant: 'primary',
           onClick: options.actions.nextMatch,
         }),
@@ -85,13 +85,13 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
     }
     controls.append(
       button(doc, {
-        label: t('velhamaluca.host.restart'),
+        label: t('alinhamania.host.restart'),
         onClick: () => {
           options.actions.confirmHostAction('restart');
         },
       }),
       button(doc, {
-        label: t('velhamaluca.host.backToLobby'),
+        label: t('alinhamania.host.backToLobby'),
         onClick: () => {
           options.actions.confirmHostAction('backToLobby');
         },

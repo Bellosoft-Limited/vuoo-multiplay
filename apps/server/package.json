@@ -21,7 +21,7 @@
     "@vuoo/multiplayer-core": "workspace:*",
     "@vuoo/stackles": "workspace:*",
     "@vuoo/typeshot": "workspace:*",
-    "@vuoo/velhamaluca": "workspace:*",
+    "@vuoo/alinhamania": "workspace:*",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
     "pg": "8.23.1",

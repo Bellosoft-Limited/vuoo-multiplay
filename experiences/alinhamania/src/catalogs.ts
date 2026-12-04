@@ -5,7 +5,7 @@ import type { Catalogs } from '@vuoo/i18n';
 import enGB from './locales/en-GB.json' with { type: 'json' };
 import ptBR from './locales/pt-BR.json' with { type: 'json' };
 
-/** Every velhamaluca message key, derived from the en-GB catalog. */
+/** Every alinhamania message key, derived from the en-GB catalog. */
 export type GameKey = Extract<keyof typeof enGB, string>;
 
 export const catalogs = {

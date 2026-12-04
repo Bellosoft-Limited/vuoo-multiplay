@@ -123,7 +123,7 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     });
     node.dataset.edge = edge;
     node.dataset.index = String(index);
-    node.setAttribute('aria-label', t(`velhamaluca.game.edge.${edge}`, { number: index + 1 }));
+    node.setAttribute('aria-label', t(`alinhamania.game.edge.${edge}`, { number: index + 1 }));
     node.addEventListener('pointerenter', () => {
       select({ edge, index });
     });
@@ -154,10 +154,10 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     node.dataset.cell = String(at);
     node.setAttribute(
       'aria-label',
-      t('velhamaluca.game.cell', {
+      t('alinhamania.game.cell', {
         row: row + 1,
         column: col + 1,
-        mark: mark ?? t('velhamaluca.game.empty'),
+        mark: mark ?? t('alinhamania.game.empty'),
       }),
     );
     cells.push(node);

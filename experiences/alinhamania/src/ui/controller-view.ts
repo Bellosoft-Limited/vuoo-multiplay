@@ -31,7 +31,7 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   const style = el(doc, 'style');
   style.textContent = CSS;
   const root = el(doc, 'div', 'vm-root');
-  root.dataset.testid = 'velhamaluca-controller';
+  root.dataset.testid = 'alinhamania-controller';
   element.append(style, root);
 
   const actions: Actions = {
@@ -54,10 +54,10 @@ export function mountGameController(element: HTMLElement, context: Context): () 
       void confirmDialog(
         element,
         {
-          title: t(`velhamaluca.host.${action}ConfirmTitle`),
-          body: t(`velhamaluca.host.${action}ConfirmBody`),
-          confirmLabel: t(`velhamaluca.host.${action}Confirm`),
-          cancelLabel: t('velhamaluca.dialog.cancel'),
+          title: t(`alinhamania.host.${action}ConfirmTitle`),
+          body: t(`alinhamania.host.${action}ConfirmBody`),
+          confirmLabel: t(`alinhamania.host.${action}Confirm`),
+          cancelLabel: t('alinhamania.dialog.cancel'),
         },
         unmounted.signal,
       ).then((confirmed) => {
@@ -123,7 +123,7 @@ export function mountGameController(element: HTMLElement, context: Context): () 
       }
     }
     if (!isPlayer && viewer.isHost) {
-      nodes.push(el(doc, 'p', 'vm-muted', t('velhamaluca.game.hostOnly')));
+      nodes.push(el(doc, 'p', 'vm-muted', t('alinhamania.game.hostOnly')));
     }
     const mine = snapshot.privateState?.side ?? null;
     root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}`;

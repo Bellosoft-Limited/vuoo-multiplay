@@ -38,15 +38,15 @@ export interface LobbyOptions {
 function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement {
   const { state, myIndex, t } = options;
   const card = el(doc, 'section', `vm-side vm-side-${team}`);
-  card.append(el(doc, 'h2', '', t(`velhamaluca.lobby.side${team}`)));
+  card.append(el(doc, 'h2', '', t(`alinhamania.lobby.side${team}`)));
   const list = el(doc, 'ul', 'vm-players');
   state.players.forEach((player, index) => {
     if (player.side !== team) return;
     const label = [
       player.nickname,
-      index === myIndex ? t('velhamaluca.lobby.you') : '',
-      index === 0 ? t('velhamaluca.lobby.host') : '',
-      player.online ? '' : t('velhamaluca.lobby.offline'),
+      index === myIndex ? t('alinhamania.lobby.you') : '',
+      index === 0 ? t('alinhamania.lobby.host') : '',
+      player.online ? '' : t('alinhamania.lobby.offline'),
     ]
       .filter(Boolean)
       .join(' ');
@@ -56,7 +56,7 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
   if (options.isPlayer) {
     card.append(
       button(doc, {
-        label: t('velhamaluca.lobby.join'),
+        label: t('alinhamania.lobby.join'),
         disabled: state.players[myIndex]?.side === team,
         onClick: () => {
           options.actions.chooseSide(team);
@@ -73,9 +73,9 @@ const MODES: readonly SeriesMode[] = ['single', 'bestOf3'];
 function modePicker(doc: Document, options: LobbyOptions): HTMLElement {
   const { state, t } = options;
   const block = el(doc, 'div', 'vm-mode');
-  block.append(el(doc, 'p', 'vm-muted', t('velhamaluca.lobby.mode.label')));
+  block.append(el(doc, 'p', 'vm-muted', t('alinhamania.lobby.mode.label')));
   if (!options.isHost) {
-    block.append(el(doc, 'p', '', t(`velhamaluca.lobby.mode.${state.mode}`)));
+    block.append(el(doc, 'p', '', t(`alinhamania.lobby.mode.${state.mode}`)));
     return block;
   }
   const choices = el(doc, 'div', 'vm-mode-options');
@@ -83,7 +83,7 @@ function modePicker(doc: Document, options: LobbyOptions): HTMLElement {
   choices.append(
     ...MODES.map((mode) => {
       const choice = button(doc, {
-        label: t(`velhamaluca.lobby.mode.${mode}`),
+        label: t(`alinhamania.lobby.mode.${mode}`),
         onClick: () => {
           options.actions.chooseMode(mode);
         },
@@ -102,11 +102,11 @@ export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
   const block = el(doc, 'div', 'vm-lobby');
   const sides = el(doc, 'div', 'vm-sides');
   sides.append(...TEAMS.map((team) => sideCard(doc, team, options)));
-  block.append(el(doc, 'h1', 'vm-headline', t('velhamaluca.lobby.title')), sides);
+  block.append(el(doc, 'h1', 'vm-headline', t('alinhamania.lobby.title')), sides);
   const waiting = state.players.filter((player) => player.side === null);
   if (waiting.length > 0) {
     const names = waiting.map((player) => player.nickname).join(', ');
-    block.append(el(doc, 'p', 'vm-muted', `${t('velhamaluca.lobby.noSide')}: ${names}`));
+    block.append(el(doc, 'p', 'vm-muted', `${t('alinhamania.lobby.noSide')}: ${names}`));
   }
   block.append(modePicker(doc, options));
   block.append(
@@ -115,21 +115,21 @@ export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
       'p',
       'vm-headline',
       state.startRefusal
-        ? t(`velhamaluca.lobby.${state.startRefusal}`)
-        : t('velhamaluca.lobby.ready'),
+        ? t(`alinhamania.lobby.${state.startRefusal}`)
+        : t('alinhamania.lobby.ready'),
     ),
   );
   if (options.isHost) {
     block.append(
       button(doc, {
-        label: t('velhamaluca.lobby.start'),
+        label: t('alinhamania.lobby.start'),
         disabled: state.startRefusal !== null,
         onClick: options.actions.startMatch,
       }),
     );
   }
   if (state.notice) {
-    block.append(el(doc, 'p', 'vm-notice', t(`velhamaluca.lobby.notice.${state.notice}`)));
+    block.append(el(doc, 'p', 'vm-notice', t(`alinhamania.lobby.notice.${state.notice}`)));
   }
   return block;
 }

@@ -19,7 +19,7 @@ export function createScoreboard(
   const node = el(doc, 'p', 'vm-score');
   node.setAttribute(
     'aria-label',
-    t('velhamaluca.game.score', { x: series.wins.X, o: series.wins.O }),
+    t('alinhamania.game.score', { x: series.wins.X, o: series.wins.O }),
   );
   node.append(
     el(doc, 'span', 'vm-score-X', `X ${String(series.wins.X)}`),

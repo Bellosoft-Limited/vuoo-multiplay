@@ -32,14 +32,14 @@ export const DISPLAY = 'none' as PresentationDisplay;
 export function defineGame(options: GameOptions = {}) {
   return defineExperience<GameConfiguration>({
     manifest: {
-      key: 'vuoo.velhamaluca',
+      key: 'vuoo.alinhamania',
       name: 'Alinha Mania',
       version: '0.1.0',
       sdkVersion: SDK_VERSION,
       locales: ['pt-BR', 'en-GB'],
       catalog: {
-        title: 'velhamaluca.catalog.title',
-        description: 'velhamaluca.catalog.description',
+        title: 'alinhamania.catalog.title',
+        description: 'alinhamania.catalog.description',
         icon: 'assets/icon.svg',
         players: { min: 2, max: 4 },
         order: 100,
@@ -48,24 +48,24 @@ export function defineGame(options: GameOptions = {}) {
       description: 'Tic-tac-toe where every move pushes the whole line. Four in a row wins.',
       presentation: { display: DISPLAY },
       hostActions: [
-        { command: GAME_COMMANDS.start, label: 'velhamaluca.host.start' },
-        { command: GAME_COMMANDS.nextMatch, label: 'velhamaluca.host.nextMatch' },
+        { command: GAME_COMMANDS.start, label: 'alinhamania.host.start' },
+        { command: GAME_COMMANDS.nextMatch, label: 'alinhamania.host.nextMatch' },
         {
           command: GAME_COMMANDS.restart,
-          label: 'velhamaluca.host.restart',
+          label: 'alinhamania.host.restart',
           confirm: {
-            title: 'velhamaluca.host.restartConfirmTitle',
-            description: 'velhamaluca.host.restartConfirmBody',
-            action: 'velhamaluca.host.restartConfirm',
+            title: 'alinhamania.host.restartConfirmTitle',
+            description: 'alinhamania.host.restartConfirmBody',
+            action: 'alinhamania.host.restartConfirm',
           },
         },
         {
           command: GAME_COMMANDS.backToLobby,
-          label: 'velhamaluca.host.backToLobby',
+          label: 'alinhamania.host.backToLobby',
           confirm: {
-            title: 'velhamaluca.host.backToLobbyConfirmTitle',
-            description: 'velhamaluca.host.backToLobbyConfirmBody',
-            action: 'velhamaluca.host.backToLobbyConfirm',
+            title: 'alinhamania.host.backToLobbyConfirmTitle',
+            description: 'alinhamania.host.backToLobbyConfirmBody',
+            action: 'alinhamania.host.backToLobbyConfirm',
           },
         },
       ],
@@ -93,4 +93,4 @@ export function defineGame(options: GameOptions = {}) {
   });
 }
 
-export const velhamalucaExperience = defineGame();
+export const alinhamaniaExperience = defineGame();
