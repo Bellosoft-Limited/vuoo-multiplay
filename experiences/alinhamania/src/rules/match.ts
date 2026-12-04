@@ -2,6 +2,7 @@
 // move. No timers, randomness or I/O: the server decides who opens and passes it in as `first`.
 import {
   push,
+  type PushStyle,
   resolveWinner,
   emptyBoard,
   type Board,
@@ -67,10 +68,17 @@ export interface Match {
   winner: WinResult | null;
   /** Turns lost in a row, from any team; a move resets it. */
   missed: number;
+  /** How marks enter the board in this match. */
+  pushStyle: PushStyle;
 }
 
 /** A new match on an empty board. Throws if the sides cannot start: the caller checks `startRefusal` first. */
-export function startMatch(seats: readonly Seat[], first: Team, size: number = BOARD_SIZE): Match {
+export function startMatch(
+  seats: readonly Seat[],
+  first: Team,
+  size: number = BOARD_SIZE,
+  pushStyle: PushStyle = 'classic',
+): Match {
   const refusal = startRefusal(seats.map((seat) => seat.team));
   if (refusal) throw new Error(`Cannot start a match: ${refusal}`);
   return {
@@ -81,6 +89,7 @@ export function startMatch(seats: readonly Seat[], first: Team, size: number = B
     status: 'playing',
     winner: null,
     missed: 0,
+    pushStyle,
   };
 }
 
@@ -88,7 +97,8 @@ export function startMatch(seats: readonly Seat[], first: Team, size: number = B
 export type MoveRefusal = 'NOT_PLAYING' | 'NOT_YOUR_TURN';
 
 export type MoveResult =
-  { ok: true; match: Match; fallen: Team | null } | { ok: false; reason: MoveRefusal };
+  | { ok: true; match: Match; fallen: Team | null; shifted: boolean; landedAt: number }
+  | { ok: false; reason: MoveRefusal };
 
 /**
  * Applies the move of `actorId`: pushes the mark of their team, checks the winner and passes the turn. Returns a new
@@ -98,11 +108,19 @@ export function applyMove(match: Match, actorId: string, entry: Entry): MoveResu
   if (match.status !== 'playing') return { ok: false, reason: 'NOT_PLAYING' };
   const player = match.order[match.turn];
   if (!player || player.id !== actorId) return { ok: false, reason: 'NOT_YOUR_TURN' };
-  const { board, fallen } = push(match.board, match.size, player.team, entry);
+  const { board, fallen, shifted, landedAt } = push(
+    match.board,
+    match.size,
+    player.team,
+    entry,
+    match.pushStyle,
+  );
   const winner = resolveWinner(board, match.size, player.team);
   return {
     ok: true,
     fallen,
+    shifted,
+    landedAt,
     match: {
       ...match,
       board,

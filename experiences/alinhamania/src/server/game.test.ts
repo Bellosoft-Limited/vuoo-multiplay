@@ -37,6 +37,12 @@ const start = () => host('alinhamania.match.start');
 const backToLobby = () => host('alinhamania.lobby.return');
 const restart = () => host('alinhamania.match.restart');
 const nextMatch = () => host('alinhamania.match.next');
+const setPushStyle = (participantId: string, style: 'classic' | 'sliding'): ExperienceCommand => ({
+  type: 'alinhamania.push.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { style },
+});
 const setSize = (participantId: string, size: 3 | 4 | 5): ExperienceCommand => ({
   type: 'alinhamania.size.set',
   commandId: id(),
@@ -219,10 +225,17 @@ describe('moves', () => {
     await game.handleCommand(push(ANA.participantId, 'left', 0));
     expect(pub().board[0]).toBe('X');
     expect(pub().turn).toBe(1);
-    expect(pub().lastMove).toEqual({ team: 'X', edge: 'left', index: 0, fallen: null });
+    expect(pub().lastMove).toEqual({
+      team: 'X',
+      edge: 'left',
+      index: 0,
+      fallen: null,
+      shifted: false,
+      landedAt: 0,
+    });
     expect(recorded.events.at(-1)).toEqual({
       type: 'alinhamania.move.made',
-      payload: { team: 'X', edge: 'left', index: 0, fallen: null },
+      payload: { team: 'X', edge: 'left', index: 0, fallen: null, shifted: false, landedAt: 0 },
     });
   });
 
@@ -821,5 +834,74 @@ describe('board size', () => {
     expect(room.pub().size).toBe(5);
     await room.game.handleCommand(backToLobby());
     expect(room.pub()).toMatchObject({ phase: 'lobby', size: 5 });
+  });
+});
+
+describe('push style', () => {
+  async function styled(style: 'classic' | 'sliding') {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setPushStyle(ANA.participantId, style));
+    return room;
+  }
+
+  it('defaults to classic and lets only the game host pick it in the lobby', async () => {
+    const { game, pub } = await opened();
+    expect(pub().pushStyle).toBe('classic');
+    await game.handleCommand(setPushStyle(ANA.participantId, 'sliding'));
+    expect(pub().pushStyle).toBe('sliding');
+    await expect(
+      game.handleCommand(setPushStyle(BIA.participantId, 'classic')),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    await game.handleCommand(choose(BIA.participantId, 'O'));
+    await game.handleCommand(start());
+    await expect(
+      game.handleCommand(setPushStyle(ANA.participantId, 'classic')),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('classic: the mark takes the entry cell', async () => {
+    const room = await styled('classic');
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().board[0]).toBe('X');
+    expect(room.pub().lastMove).toMatchObject({ shifted: false, landedAt: 0 });
+  });
+
+  it('sliding: the mark travels to the last free cell and nobody is pushed', async () => {
+    const room = await styled('sliding');
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().board[3]).toBe('X');
+    expect(room.pub().board[0]).toBeNull();
+    expect(room.pub().lastMove).toMatchObject({ shifted: false, landedAt: 3 });
+    await room.game.handleCommand(push(BIA.participantId, 'left', 0));
+    expect(room.pub().board.slice(0, 4)).toEqual([null, null, 'O', 'X']);
+    expect(room.pub().lastMove).toMatchObject({ landedAt: 2 });
+  });
+
+  it('sliding: a taken entry cell pushes the line like the classic push', async () => {
+    const room = await styled('sliding');
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(push(BIA.participantId, 'right', 0));
+    // X sits on the right end of row 1; O entering from the right finds the entry cell taken and pushes it.
+    expect(room.pub().board.slice(0, 4)).toEqual([null, null, 'X', 'O']);
+    expect(room.pub().lastMove).toMatchObject({ shifted: true, landedAt: 3 });
+  });
+
+  it('keeps the style for the series and after going back to the lobby', async () => {
+    const room = await styled('sliding');
+    await room.game.handleCommand(setMode(ANA.participantId, 'bestOf3'));
+    await room.game.handleCommand(start());
+    expect(room.pub().pushStyle).toBe('sliding');
+    await room.game.handleCommand(backToLobby());
+    expect(room.pub()).toMatchObject({ phase: 'lobby', pushStyle: 'sliding' });
   });
 });

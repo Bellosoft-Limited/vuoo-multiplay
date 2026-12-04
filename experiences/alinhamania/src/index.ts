@@ -12,6 +12,7 @@ import {
   moveMadePayloadSchema,
   pushPayloadSchema,
   setModePayloadSchema,
+  setPushStylePayloadSchema,
   setSizePayloadSchema,
   type GameConfiguration,
 } from './contracts.js';
@@ -82,6 +83,7 @@ export function defineGame(options: GameOptions = {}) {
       [GAME_COMMANDS.push]: { actors: ['participant'], payload: pushPayloadSchema },
       [GAME_COMMANDS.start]: { actors: ['host', 'participant'], payload: emptyPayloadSchema },
       [GAME_COMMANDS.setMode]: { actors: ['participant'], payload: setModePayloadSchema },
+      [GAME_COMMANDS.setPushStyle]: { actors: ['participant'], payload: setPushStylePayloadSchema },
       [GAME_COMMANDS.setSize]: { actors: ['participant'], payload: setSizePayloadSchema },
       [GAME_COMMANDS.nextMatch]: { actors: ['host', 'participant'], payload: emptyPayloadSchema },
       [GAME_COMMANDS.restart]: { actors: ['host', 'participant'], payload: emptyPayloadSchema },

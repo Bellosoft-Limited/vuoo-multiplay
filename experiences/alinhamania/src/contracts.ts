@@ -2,7 +2,7 @@
 // Schemas and types only, no game rules: UIs import from here without pulling in server code.
 import { z } from 'zod';
 
-import { type Cell, type Edge, type Team } from './rules/board.js';
+import { type Cell, type Edge, type PushStyle, type Team } from './rules/board.js';
 import { MAX_BOARD_SIZE, type BoardSize, type StartRefusal } from './rules/match.js';
 import type { SeriesMode } from './rules/series.js';
 
@@ -27,6 +27,8 @@ export const GAME_COMMANDS = {
   nextMatch: 'alinhamania.match.next',
   /** Pick the board size (3, 4 or 5) in the lobby: the game host. */
   setSize: 'alinhamania.size.set',
+  /** Pick how marks enter the board (classic or sliding) in the lobby: the game host. */
+  setPushStyle: 'alinhamania.push.set',
 } as const;
 
 export const GAME_EVENTS = {
@@ -47,6 +49,9 @@ export const setModePayloadSchema = z.strictObject({ mode: z.enum(['single', 'be
 export const setSizePayloadSchema = z.strictObject({
   size: z.union([z.literal(3), z.literal(4), z.literal(5)]),
 });
+
+/** `alinhamania.push.set`: classic or sliding push. */
+export const setPushStylePayloadSchema = z.strictObject({ style: z.enum(['classic', 'sliding']) });
 
 /** `alinhamania.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
@@ -73,6 +78,13 @@ export const moveMadePayloadSchema = z.strictObject({
     .min(0)
     .max(MAX_BOARD_SIZE - 1),
   fallen: sideSchema.nullable(),
+  /** Whether marks already on the line moved (false when the new mark slid over empty cells). */
+  shifted: z.boolean(),
+  /** Board index of the cell the new mark landed on. */
+  landedAt: z
+    .int()
+    .min(0)
+    .max(MAX_BOARD_SIZE * MAX_BOARD_SIZE - 1),
 });
 export type MoveMadePayload = z.infer<typeof moveMadePayloadSchema>;
 
@@ -102,6 +114,8 @@ export interface GamePublicState {
   mode: SeriesMode;
   /** The score of the best-of-3 in progress; `null` in single matches and in the lobby. */
   series: { wins: Record<Team, number>; played: number; champion: Team | null } | null;
+  /** How marks enter the board, picked in the lobby. */
+  pushStyle: PushStyle;
   /** The last move applied in the current match. */
   lastMove: MoveMadePayload | null;
   /** In the lobby, why the match cannot start yet; `null` when it can. */
@@ -120,4 +134,4 @@ export interface GamePrivateState {
   host: boolean;
 }
 
-export type { BoardSize, Cell, Edge, SeriesMode, Team, StartRefusal };
+export type { BoardSize, Cell, Edge, PushStyle, SeriesMode, Team, StartRefusal };

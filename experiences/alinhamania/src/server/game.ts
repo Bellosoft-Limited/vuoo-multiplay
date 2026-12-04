@@ -17,7 +17,7 @@ import {
   type GamePublicState,
   type MoveMadePayload,
 } from '../contracts.js';
-import { emptyBoard, type Team } from '../rules/board.js';
+import { emptyBoard, type PushStyle, type Team } from '../rules/board.js';
 import {
   champion,
   nextMatch,
@@ -96,6 +96,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   let mode: SeriesMode = 'single';
   /** Board size picked in the lobby by the game host. */
   let boardSize: BoardSize = BOARD_SIZE;
+  /** How marks enter the board, picked in the lobby by the game host. */
+  let pushStyle: PushStyle = 'classic';
   /** The best-of-3 in progress; `null` for single matches and in the lobby. */
   let series: Series | null = null;
   let lastMove: MoveMadePayload | null = null;
@@ -168,6 +170,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       turn: mover ? playerIds.indexOf(mover.id) : null,
       winner: match?.winner ? { team: match.winner.winner, cells: match.winner.cells } : null,
       mode,
+      pushStyle,
       series: series
         ? { wins: { ...series.wins }, played: series.played, champion: champion(series) }
         : null,
@@ -286,7 +289,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** Starts the match: a single one draws who opens; a series draws it for the first match only. */
   async function beginMatch(first: Team): Promise<void> {
-    match = startMatch(lobbySeats(), first, boardSize);
+    match = startMatch(lobbySeats(), first, boardSize, pushStyle);
     lastMove = null;
     notice = null;
     armTimer();
@@ -336,6 +339,14 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await publishAll();
   }
 
+  async function setPushStyle(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match)
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the push style is picked in the lobby');
+    pushStyle = (command.payload as { style: PushStyle }).style;
+    await publishAll();
+  }
+
   async function nextMatchNow(command: ExperienceCommand): Promise<void> {
     requireMatchControl(command);
     if (!awaitingNextMatch()) {
@@ -355,7 +366,14 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
     const team = match.order[match.turn]?.team as Team;
     match = result.match;
-    lastMove = { team, edge: entry.edge, index: entry.index, fallen: result.fallen };
+    lastMove = {
+      team,
+      edge: entry.edge,
+      index: entry.index,
+      fallen: result.fallen,
+      shifted: result.shifted,
+      landedAt: result.landedAt,
+    };
     if (match.status === 'playing') {
       armTimer();
     } else {
@@ -407,6 +425,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return restartMatch(command);
         case GAME_COMMANDS.setMode:
           return setMode(command);
+        case GAME_COMMANDS.setPushStyle:
+          return setPushStyle(command);
         case GAME_COMMANDS.setSize:
           return setSize(command);
         case GAME_COMMANDS.nextMatch:

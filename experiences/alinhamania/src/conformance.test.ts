@@ -16,6 +16,7 @@ const options: ConformanceOptions = {
     { type: 'alinhamania.mode.set', actor: 'participant', payload: { mode: 'bestOf3' } },
     { type: 'alinhamania.match.next', actor: 'host', payload: {} },
     { type: 'alinhamania.size.set', actor: 'participant', payload: { size: 5 } },
+    { type: 'alinhamania.push.set', actor: 'participant', payload: { style: 'sliding' } },
   ],
   invalidCommands: [
     // The client never says who it is, which team moves or the result: only the intention.
@@ -37,6 +38,7 @@ const options: ConformanceOptions = {
     { type: 'alinhamania.mode.set', actor: 'participant', payload: { mode: 'bestOf5' } },
     { type: 'alinhamania.match.next', actor: 'host', payload: { first: 'X' } },
     { type: 'alinhamania.size.set', actor: 'participant', payload: { size: 6 } },
+    { type: 'alinhamania.push.set', actor: 'participant', payload: { style: 'fast' } },
   ],
 };
 

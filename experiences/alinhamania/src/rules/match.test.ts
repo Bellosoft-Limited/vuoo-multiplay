@@ -75,6 +75,20 @@ describe('applyMove', () => {
     expect(match.board[0]).toBeNull();
   });
 
+  it('plays the sliding style the match was started with', () => {
+    const match = startMatch([ANA, BIA], 'X', BOARD_SIZE, 'sliding');
+    expect(match.pushStyle).toBe('sliding');
+    const result = applyMove(match, 'ana', { edge: 'left', index: 0 });
+    if (!result.ok) throw new Error('expected the move to be accepted');
+    expect(result.match.board[3]).toBe('X');
+    expect(result).toMatchObject({ shifted: false, landedAt: 3 });
+  });
+
+  it('plays the classic style by default', () => {
+    const match = startMatch([ANA, BIA], 'X');
+    expect(match.pushStyle).toBe('classic');
+  });
+
   it('refuses a move from someone who is not the player of the turn', () => {
     const match = startMatch([ANA, BIA], 'X');
     expect(applyMove(match, 'bia', { edge: 'left', index: 0 })).toEqual({
