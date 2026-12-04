@@ -45,5 +45,8 @@
   "alinhamania.game.score": "X {x} × {o} O",
   "alinhamania.game.matchWin": "Team {team} wins the match!",
   "alinhamania.game.seriesWin": "Team {team} wins the series!",
-  "alinhamania.game.nextIn": "Next match in {seconds} s"
+  "alinhamania.game.nextIn": "Next match in {seconds} s",
+  "alinhamania.lobby.size.label": "Board size",
+  "alinhamania.lobby.size.option": "{size} × {size}",
+  "alinhamania.lobby.size.hint": "{length} in a row wins"
 }

@@ -30,6 +30,7 @@ import {
 import {
   applyMove,
   BOARD_SIZE,
+  type BoardSize,
   RESULT_MS,
   skipTurn,
   startMatch,
@@ -93,6 +94,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   let match: Match | null = null;
   /** Single match or best of 3, picked in the lobby by the game host. */
   let mode: SeriesMode = 'single';
+  /** Board size picked in the lobby by the game host. */
+  let boardSize: BoardSize = BOARD_SIZE;
   /** The best-of-3 in progress; `null` for single matches and in the lobby. */
   let series: Series | null = null;
   let lastMove: MoveMadePayload | null = null;
@@ -155,13 +158,13 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     const sides = [...players.values()].flatMap((player) => (player.side ? [player.side] : []));
     return {
       phase: !match ? 'lobby' : match.status === 'playing' ? 'playing' : 'finished',
-      size: BOARD_SIZE,
+      size: (match?.size ?? boardSize) as BoardSize,
       players: [...players.values()].map(({ nickname, side, online }) => ({
         nickname,
         side,
         online,
       })),
-      board: match ? [...match.board] : [...emptyBoard(BOARD_SIZE)],
+      board: match ? [...match.board] : [...emptyBoard(boardSize)],
       turn: mover ? playerIds.indexOf(mover.id) : null,
       winner: match?.winner ? { team: match.winner.winner, cells: match.winner.cells } : null,
       mode,
@@ -283,7 +286,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** Starts the match: a single one draws who opens; a series draws it for the first match only. */
   async function beginMatch(first: Team): Promise<void> {
-    match = startMatch(lobbySeats(), first);
+    match = startMatch(lobbySeats(), first, boardSize);
     lastMove = null;
     notice = null;
     armTimer();
@@ -326,6 +329,13 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await publishAll();
   }
 
+  async function setSize(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the size is picked in the lobby');
+    boardSize = (command.payload as { size: BoardSize }).size;
+    await publishAll();
+  }
+
   async function nextMatchNow(command: ExperienceCommand): Promise<void> {
     requireMatchControl(command);
     if (!awaitingNextMatch()) {
@@ -338,6 +348,9 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     const participantId = requireParticipant(command);
     if (!match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'no match running');
     const entry = command.payload as { edge: 'left' | 'right' | 'top' | 'bottom'; index: number };
+    if (entry.index >= match.size) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'entry outside the board');
+    }
     const result = applyMove(match, participantId, entry);
     if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
     const team = match.order[match.turn]?.team as Team;
@@ -394,6 +407,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return restartMatch(command);
         case GAME_COMMANDS.setMode:
           return setMode(command);
+        case GAME_COMMANDS.setSize:
+          return setSize(command);
         case GAME_COMMANDS.nextMatch:
           return nextMatchNow(command);
         default:

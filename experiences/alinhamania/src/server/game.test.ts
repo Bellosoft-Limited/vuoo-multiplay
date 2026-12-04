@@ -37,6 +37,12 @@ const start = () => host('alinhamania.match.start');
 const backToLobby = () => host('alinhamania.lobby.return');
 const restart = () => host('alinhamania.match.restart');
 const nextMatch = () => host('alinhamania.match.next');
+const setSize = (participantId: string, size: 3 | 4 | 5): ExperienceCommand => ({
+  type: 'alinhamania.size.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { size },
+});
 const setMode = (participantId: string, mode: 'single' | 'bestOf3'): ExperienceCommand => ({
   type: 'alinhamania.mode.set',
   commandId: id(),
@@ -721,5 +727,77 @@ describe('best of 3', () => {
       phase: 'playing',
       series: { wins: { X: 0, O: 0 }, played: 0 },
     });
+  });
+});
+
+describe('board size', () => {
+  async function sized(size: 3 | 4 | 5) {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setSize(ANA.participantId, size));
+    return room;
+  }
+
+  it('defaults to 4 x 4 and lets only the game host pick the size in the lobby', async () => {
+    const { game, pub } = await opened();
+    expect(pub()).toMatchObject({ size: 4 });
+    expect(pub().board).toHaveLength(16);
+    await game.handleCommand(setSize(ANA.participantId, 5));
+    expect(pub().size).toBe(5);
+    expect(pub().board).toHaveLength(25);
+    await expect(game.handleCommand(setSize(BIA.participantId, 3))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    await game.handleCommand(choose(BIA.participantId, 'O'));
+    await game.handleCommand(start());
+    await expect(game.handleCommand(setSize(ANA.participantId, 3))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it.each([3, 4, 5] as const)('starts the match on a %i x %i board', async (size) => {
+    const room = await sized(size);
+    await room.game.handleCommand(start());
+    expect(room.pub().size).toBe(size);
+    expect(room.pub().board).toHaveLength(size * size);
+  });
+
+  it('refuses an entry outside the smaller board', async () => {
+    const room = await sized(3);
+    await room.game.handleCommand(start());
+    await expect(room.game.handleCommand(push(ANA.participantId, 'left', 3))).rejects.toMatchObject(
+      { code: 'COMMAND_NOT_ALLOWED' },
+    );
+    await room.game.handleCommand(push(ANA.participantId, 'left', 2));
+    expect(room.pub().lastMove).toMatchObject({ edge: 'left', index: 2 });
+  });
+
+  it('wins with three in a row on a 3 x 3 board', async () => {
+    const room = await sized(3);
+    await room.game.handleCommand(start());
+    for (const [mover, edge, index] of [
+      [ANA, 'left', 0],
+      [BIA, 'left', 2],
+      [ANA, 'left', 0],
+      [BIA, 'left', 2],
+      [ANA, 'left', 0],
+    ] as const) {
+      await room.game.handleCommand(push(mover.participantId, edge, index));
+    }
+    expect(room.pub()).toMatchObject({
+      phase: 'finished',
+      winner: { team: 'X', cells: [0, 1, 2] },
+    });
+  });
+
+  it('keeps the size for the whole series and after going back to the lobby', async () => {
+    const room = await sized(5);
+    await room.game.handleCommand(setMode(ANA.participantId, 'bestOf3'));
+    await room.game.handleCommand(start());
+    expect(room.pub().size).toBe(5);
+    await room.game.handleCommand(backToLobby());
+    expect(room.pub()).toMatchObject({ phase: 'lobby', size: 5 });
   });
 });

@@ -15,12 +15,13 @@ const options: ConformanceOptions = {
     { type: 'alinhamania.lobby.return', actor: 'host', payload: {} },
     { type: 'alinhamania.mode.set', actor: 'participant', payload: { mode: 'bestOf3' } },
     { type: 'alinhamania.match.next', actor: 'host', payload: {} },
+    { type: 'alinhamania.size.set', actor: 'participant', payload: { size: 5 } },
   ],
   invalidCommands: [
     // The client never says who it is, which team moves or the result: only the intention.
     { type: 'alinhamania.side.choose', actor: 'participant', payload: { side: 'Z' } },
     { type: 'alinhamania.side.choose', actor: 'participant', payload: { side: 'X', team: 'O' } },
-    { type: 'alinhamania.move.push', actor: 'participant', payload: { edge: 'left', index: 4 } },
+    { type: 'alinhamania.move.push', actor: 'participant', payload: { edge: 'left', index: 5 } },
     {
       type: 'alinhamania.move.push',
       actor: 'participant',
@@ -35,6 +36,7 @@ const options: ConformanceOptions = {
     { type: 'alinhamania.match.restart', actor: 'host', payload: { first: 'X' } },
     { type: 'alinhamania.mode.set', actor: 'participant', payload: { mode: 'bestOf5' } },
     { type: 'alinhamania.match.next', actor: 'host', payload: { first: 'X' } },
+    { type: 'alinhamania.size.set', actor: 'participant', payload: { size: 6 } },
   ],
 };
 

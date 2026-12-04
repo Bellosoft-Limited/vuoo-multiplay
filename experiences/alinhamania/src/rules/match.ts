@@ -12,6 +12,10 @@ import {
 
 /** The board size of the MVP (GDD 2.1). */
 export const BOARD_SIZE = 4;
+/** The sizes the host can pick in the lobby (GDD 2.1); 4 x 4 is the default. */
+export const BOARD_SIZES = [3, 4, 5] as const;
+export type BoardSize = (typeof BOARD_SIZES)[number];
+export const MAX_BOARD_SIZE = 5;
 /** Time a player has to move before losing the turn (GDD 2.2). */
 export const TURN_MS = 20_000;
 /** How long the result stays on screen before the room goes back to the lobby by itself (GDD, Q10). */

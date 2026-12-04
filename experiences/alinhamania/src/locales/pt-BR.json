@@ -45,5 +45,8 @@
   "alinhamania.game.score": "X {x} × {o} O",
   "alinhamania.game.matchWin": "O time {team} venceu a partida!",
   "alinhamania.game.seriesWin": "O time {team} venceu a série!",
-  "alinhamania.game.nextIn": "Próxima partida em {seconds} s"
+  "alinhamania.game.nextIn": "Próxima partida em {seconds} s",
+  "alinhamania.lobby.size.label": "Tamanho do tabuleiro",
+  "alinhamania.lobby.size.option": "{size} × {size}",
+  "alinhamania.lobby.size.hint": "{length} em linha vencem"
 }

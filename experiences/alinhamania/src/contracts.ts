@@ -3,7 +3,7 @@
 import { z } from 'zod';
 
 import { type Cell, type Edge, type Team } from './rules/board.js';
-import { BOARD_SIZE, type StartRefusal } from './rules/match.js';
+import { MAX_BOARD_SIZE, type BoardSize, type StartRefusal } from './rules/match.js';
 import type { SeriesMode } from './rules/series.js';
 
 /** Experience configuration, flat so the room form can render it. The MVP has no options (4 x 4 board). */
@@ -25,6 +25,8 @@ export const GAME_COMMANDS = {
   setMode: 'alinhamania.mode.set',
   /** Start the next match of a series after a result: the game host or the room host. */
   nextMatch: 'alinhamania.match.next',
+  /** Pick the board size (3, 4 or 5) in the lobby: the game host. */
+  setSize: 'alinhamania.size.set',
 } as const;
 
 export const GAME_EVENTS = {
@@ -41,6 +43,11 @@ const edgeSchema = z.enum(['left', 'right', 'top', 'bottom']);
 /** `alinhamania.mode.set`: single match or best of 3. */
 export const setModePayloadSchema = z.strictObject({ mode: z.enum(['single', 'bestOf3']) });
 
+/** `alinhamania.size.set`: 3 x 3, 4 x 4 or 5 x 5. */
+export const setSizePayloadSchema = z.strictObject({
+  size: z.union([z.literal(3), z.literal(4), z.literal(5)]),
+});
+
 /** `alinhamania.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
 
@@ -50,7 +57,7 @@ export const pushPayloadSchema = z.strictObject({
   index: z
     .int()
     .min(0)
-    .max(BOARD_SIZE - 1),
+    .max(MAX_BOARD_SIZE - 1),
 });
 export type PushPayload = z.infer<typeof pushPayloadSchema>;
 
@@ -64,7 +71,7 @@ export const moveMadePayloadSchema = z.strictObject({
   index: z
     .int()
     .min(0)
-    .max(BOARD_SIZE - 1),
+    .max(MAX_BOARD_SIZE - 1),
   fallen: sideSchema.nullable(),
 });
 export type MoveMadePayload = z.infer<typeof moveMadePayloadSchema>;
@@ -82,7 +89,8 @@ export type Phase = 'lobby' | 'playing' | 'finished';
 /** Public state (`updateState`): every screen receives it. */
 export interface GamePublicState {
   phase: Phase;
-  size: number;
+  /** Board side: the one picked in the lobby, or the one of the match in progress. */
+  size: BoardSize;
   /** Players in seat order; a player's index here is their id on screen. */
   players: PublicPlayer[];
   board: Cell[];
@@ -112,4 +120,4 @@ export interface GamePrivateState {
   host: boolean;
 }
 
-export type { Cell, Edge, SeriesMode, Team, StartRefusal };
+export type { BoardSize, Cell, Edge, SeriesMode, Team, StartRefusal };
