@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { SUPERAUTORAMA_EVENTS, THROTTLE_MAX, WIRE_SCALE } from '../contracts.js';
 import { msToTicks } from './physics.js';
+import { BANANA_LEAD, BOOST_TICKS, createRng, SHIELD_TICKS } from './powerups.js';
 import {
   abortRace,
   connectParticipant,
@@ -16,6 +17,7 @@ import {
   setThrottle,
   startRace,
   stepRace,
+  usePowerUp,
   type Race,
   type RaceEvent,
   type RaceSettings,
@@ -32,10 +34,10 @@ function circle(radius: number): TrackGeometry {
   return buildTrack({ points }, 5);
 }
 
-// Radius 300: the limit is about 407 px/s, so level 5 (375 px/s) is safe and level 8 flies off.
+// Radius 300: the limit is about 407 px/s, so level 20 (375 px/s) is safe and full throttle flies off.
 const TRACK = circle(300);
-const SAFE = 5;
-const SLOWER = 4;
+const SAFE = 20;
+const SLOWER = 16;
 
 const ana = { participantId: 'p-ana', nickname: 'Ana' };
 const bia = { participantId: 'p-bia', nickname: 'Bia' };
@@ -52,6 +54,7 @@ function race(settings: Partial<RaceSettings> = {}, players = [ana, bia]): Race 
       finish: 'first',
       graceMs: 2000,
       throttleMode: 'analog',
+      powerUps: false,
       ...settings,
     },
     TRACK,
@@ -129,7 +132,7 @@ describe('seats and lanes', () => {
     connectParticipant(r, cai);
     expect(privateStateOf(r, 'p-cai')).toMatchObject({ lane: 2, inRace: false, status: null });
     expect(publicStateOf(r).cars.map((car) => car.lane)).toEqual([0, 1]);
-    expect(throttle(r, cai, 8)).toEqual({ refused: expect.any(String) as string });
+    expect(throttle(r, cai, THROTTLE_MAX)).toEqual({ refused: expect.any(String) as string });
   });
 
   it('marks a player who leaves mid-race DNF and frees the lane only when the race ends', () => {
@@ -211,14 +214,14 @@ describe('race flow', () => {
 
   it('refuses throttle in the lobby and the results, and ignores an older seq', () => {
     const r = race();
-    expect(setThrottle(r, 'p-ana', 8, 1)).toHaveProperty('refused');
+    expect(setThrottle(r, 'p-ana', THROTTLE_MAX, 1)).toHaveProperty('refused');
     toGo(r);
     expect(setThrottle(r, 'p-ana', SAFE, 10)).toBe('applied');
     expect(setThrottle(r, 'p-ana', 0, 9)).toBe('ignored');
     expect(setThrottle(r, 'p-ana', 0, 10)).toBe('ignored');
     expect(publicStateOf(r).cars[0]?.throttle).toBe(SAFE);
     until(r, () => r.phase === 'results');
-    expect(setThrottle(r, 'p-ana', 8, 11)).toHaveProperty('refused');
+    expect(setThrottle(r, 'p-ana', THROTTLE_MAX, 11)).toHaveProperty('refused');
   });
 
   it('a disconnect drops the throttle to 0; a reconnected phone may count its seq again', () => {
@@ -495,5 +498,181 @@ describe('room leaderboard', () => {
     board = publicStateOf(r).bestLaps;
     expect(board[0]).toMatchObject({ participantId: '', nickname: '', lane: 0 });
     expect(JSON.stringify(publicStateOf(r))).not.toMatch(/p-ana|Ana/);
+  });
+});
+
+describe('power-ups', () => {
+  const carOf = (target: Race, who: { participantId: string }) => {
+    const car = target.cars.find((candidate) => candidate.participantId === who.participantId);
+    if (!car) throw new Error(`no car for ${who.participantId}`);
+    return car;
+  };
+  const use = (target: Race, who: { participantId: string }) =>
+    usePowerUp(target, who.participantId);
+
+  /** Ana ahead at SAFE, Bia behind at SLOWER, both well into the first lap. */
+  function ahead(settings: Partial<RaceSettings> = {}): Race {
+    const r = race({ powerUps: true, laps: 3, ...settings });
+    toGo(r);
+    throttle(r, ana, SAFE);
+    throttle(r, bia, SLOWER);
+    steps(r, 120);
+    expect(carOf(r, ana).physics.s).toBeGreaterThan(carOf(r, bia).physics.s);
+    return r;
+  }
+
+  it('gives a car holding none a power-up for each lap but the last, and drops it at the finish', () => {
+    const r = race({ powerUps: true, laps: 3 }, [ana]);
+    toGo(r);
+    throttle(r, ana, SAFE);
+    const firstLap = until(r, () => carOf(r, ana).bestLapTicks !== null);
+    const [awarded] = ofType(firstLap, SUPERAUTORAMA_EVENTS.powerUpAwarded);
+    // Alone in the race it is the leader: never a banana.
+    expect(awarded?.payload).toMatchObject({ raceId: 1, participantId: 'p-ana', lane: 0 });
+    expect(['shield', 'boost']).toContain(awarded?.payload.powerUp);
+    expect(publicStateOf(r).cars[0]?.powerUp).toBe(awarded?.payload.powerUp);
+    expect(privateStateOf(r, 'p-ana')?.powerUp).toBe(awarded?.payload.powerUp);
+
+    // Still holding it: the second lap gives nothing, and the last lap never does.
+    const rest = until(r, () => r.phase === 'results');
+    expect(ofType(rest, SUPERAUTORAMA_EVENTS.powerUpAwarded)).toEqual([]);
+    expect(publicStateOf(r).cars[0]?.powerUp).toBeNull();
+  });
+
+  it('gives nothing in a room without power-ups, and refuses the command there', () => {
+    const r = race({ laps: 3 }, [ana]);
+    toGo(r);
+    throttle(r, ana, SAFE);
+    const events = until(r, () => r.phase === 'results');
+    expect(ofType(events, SUPERAUTORAMA_EVENTS.powerUpAwarded)).toEqual([]);
+    expect(use(r, ana)).toHaveProperty('refused');
+  });
+
+  it('refuses outside the race, without a power-up and while off the track', () => {
+    const r = race({ powerUps: true, laps: 3 });
+    expect(use(r, ana)).toHaveProperty('refused');
+    startRace(r);
+    carOf(r, ana).powerUps.held = 'shield';
+    expect(use(r, ana)).toHaveProperty('refused');
+    steps(r, COUNTDOWN_TICKS);
+    expect(use(r, bia)).toHaveProperty('refused');
+    expect(use(r, cai)).toHaveProperty('refused');
+    throttle(r, ana, THROTTLE_MAX);
+    until(r, () => carOf(r, ana).status === 'off');
+    expect(use(r, ana)).toHaveProperty('refused');
+    expect(carOf(r, ana).powerUps.held).toBe('shield');
+  });
+
+  it('a shield runs for its time', () => {
+    const r = ahead();
+    carOf(r, ana).powerUps.held = 'shield';
+    expect(use(r, ana)).toEqual({
+      type: SUPERAUTORAMA_EVENTS.powerUpUsed,
+      payload: { raceId: 1, participantId: 'p-ana', lane: 0, powerUp: 'shield', targetLane: null },
+    });
+    expect(publicStateOf(r).cars[0]).toMatchObject({ powerUp: null, shieldTicks: SHIELD_TICKS });
+    steps(r, 60);
+    expect(privateStateOf(r, 'p-ana')?.shieldTicks).toBe(SHIELD_TICKS - 60);
+  });
+
+  it('a banana lands ahead of the car in front and deslots it when passed too fast', () => {
+    const r = ahead();
+    carOf(r, bia).powerUps.held = 'banana';
+    const target = carOf(r, ana).physics.s;
+    expect(use(r, bia)).toMatchObject({ payload: { powerUp: 'banana', targetLane: 0 } });
+    expect(r.bananas).toEqual([{ lane: 0, s: target + BANANA_LEAD }]);
+    expect(publicStateOf(r).bananas).toEqual([
+      { lane: 0, s: Math.round((target + BANANA_LEAD) * WIRE_SCALE) },
+    ]);
+
+    const events = until(r, () => r.bananas.length === 0);
+    expect(ofType(events, SUPERAUTORAMA_EVENTS.bananaResolved).map((e) => e.payload)).toEqual([
+      { raceId: 1, lane: 0, outcome: 'hit' },
+    ]);
+    expect(ofType(events, SUPERAUTORAMA_EVENTS.carDeslotted).map((e) => e.payload)).toEqual([
+      expect.objectContaining({ participantId: 'p-ana', cause: 'banana' }),
+    ]);
+    expect(privateStateOf(r, 'p-ana')).toMatchObject({ status: 'off', offCause: 'banana' });
+    // Bia's own lane was never touched.
+    expect(carOf(r, bia).status).toBe('run');
+  });
+
+  it('a car that lifts eases over a banana', () => {
+    const r = ahead();
+    carOf(r, bia).powerUps.held = 'banana';
+    use(r, bia);
+    // Level 12 is 225 px/s, below the safe speed; coasting there takes far less than the banana's lead.
+    throttle(r, ana, 12);
+    const events = until(r, () => r.bananas.length === 0);
+    expect(ofType(events, SUPERAUTORAMA_EVENTS.bananaResolved)[0]?.payload.outcome).toBe('eased');
+    expect(ofType(events, SUPERAUTORAMA_EVENTS.carDeslotted)).toEqual([]);
+  });
+
+  it('a shield takes a banana and ends', () => {
+    const r = ahead();
+    carOf(r, ana).powerUps.held = 'shield';
+    use(r, ana);
+    carOf(r, bia).powerUps.held = 'banana';
+    use(r, bia);
+    const events = until(r, () => r.bananas.length === 0);
+    expect(ofType(events, SUPERAUTORAMA_EVENTS.bananaResolved)[0]?.payload.outcome).toBe('blocked');
+    expect(ofType(events, SUPERAUTORAMA_EVENTS.carDeslotted)).toEqual([]);
+    expect(carOf(r, ana).powerUps.shieldTicks).toBe(0);
+  });
+
+  it('refuses a banana with no car ahead still racing, and the car keeps it', () => {
+    const r = ahead();
+    carOf(r, ana).powerUps.held = 'banana';
+    expect(use(r, ana)).toHaveProperty('refused');
+    expect(carOf(r, ana).powerUps.held).toBe('banana');
+    expect(r.bananas).toEqual([]);
+  });
+
+  it('gives cars level on track the same position and throws at either one, never by lane', () => {
+    const lanes = new Set<number | null>();
+    for (let seed = 0; seed < 20; seed += 1) {
+      const r = race({ powerUps: true, laps: 3 }, [ana, bia, cai]);
+      Object.assign(r.rng, createRng(seed));
+      toGo(r);
+      throttle(r, ana, SAFE);
+      throttle(r, bia, SAFE);
+      throttle(r, cai, SLOWER);
+      steps(r, 120);
+      expect(publicStateOf(r).cars.map((car) => car.position)).toEqual([1, 1, 3]);
+      expect(privateStateOf(r, 'p-bia')?.position).toBe(1);
+      // Tied for the lead, Bia has nobody strictly ahead to throw at.
+      carOf(r, bia).powerUps.held = 'banana';
+      expect(use(r, bia)).toHaveProperty('refused');
+      carOf(r, cai).powerUps.held = 'banana';
+      const used = use(r, cai);
+      if ('refused' in used) throw new Error(used.refused);
+      lanes.add((used.payload as { targetLane: number | null }).targetLane);
+    }
+    expect([...lanes].sort()).toEqual([0, 1]);
+  });
+
+  it('a boost keeps the car in the slot at any speed for its time, with no warning tell', () => {
+    const r = race({ powerUps: true, laps: 3 }, [ana]);
+    toGo(r);
+    carOf(r, ana).powerUps.held = 'boost';
+    use(r, ana);
+    throttle(r, ana, THROTTLE_MAX);
+    const boosted = steps(r, BOOST_TICKS - 1);
+    expect(ofType(boosted, SUPERAUTORAMA_EVENTS.carDeslotted)).toEqual([]);
+    expect(publicStateOf(r).cars[0]).toMatchObject({ status: 'run', warn: false });
+    // Full throttle on this circle flies off as soon as the boost is over.
+    const after = steps(r, 2);
+    expect(ofType(after, SUPERAUTORAMA_EVENTS.carDeslotted)[0]?.payload.cause).toBe('curve');
+  });
+
+  it('clears bananas and power-ups when the race is aborted', () => {
+    const r = ahead();
+    carOf(r, bia).powerUps.held = 'banana';
+    use(r, bia);
+    carOf(r, ana).powerUps.held = 'boost';
+    abortRace(r);
+    expect(publicStateOf(r).bananas).toEqual([]);
+    startRace(r);
+    expect(publicStateOf(r).cars.map((car) => car.powerUp)).toEqual([null, null]);
   });
 });

@@ -2,10 +2,16 @@
 // Schemas and types only, no game rules: UIs import from here without pulling in server code.
 import { z } from 'zod';
 
-/** Experience configuration, flat so the room-creation form can render it. The room sets the locale (ADR-0011). */
+/**
+ * Experience configuration, flat so the room-creation form can render it. The room sets the locale (ADR-0011). Its
+ * form texts are catalog keys (`stackles.config.*`, ADR-0018), shown in the admin interface language.
+ */
 export const stacklesConfigurationSchema = z.strictObject({
   /** Stackles on stage at once; the rest of the room waits in the rotation queue. */
-  playersOnStage: z.int().min(2).max(8).default(8),
+  playersOnStage: z.int().min(2).max(8).default(8).meta({
+    title: 'stackles.config.playersOnStage.title',
+    description: 'stackles.config.playersOnStage.description',
+  }),
 });
 export type StacklesConfiguration = z.infer<typeof stacklesConfigurationSchema>;
 

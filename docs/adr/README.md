@@ -23,6 +23,8 @@ The other docs describe how the system **is**; ADRs explain **why** it is that w
 | [0014](0014-continuous-integration.md) | Continuous integration | Accepted |
 | [0015](0015-capacity-testing.md) | Capacity testing with our own script | Accepted |
 | [0016](0016-two-presentation-modes.md) | Two presentation modes: with or without a big screen | Accepted |
+| [0017](0017-experience-configuration-editors.md) | Experiences may supply editors for their configuration fields | Accepted |
+| [0018](0018-localized-configuration-labels.md) | Configuration form labels are keys of the experience catalogs | Accepted |
 
 ## When to write an ADR
 

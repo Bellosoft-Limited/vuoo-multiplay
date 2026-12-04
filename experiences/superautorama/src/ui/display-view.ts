@@ -5,7 +5,7 @@
 import { createJoinQr, type ExperienceUiContext } from '@vuoo/experience-sdk/client';
 import { formatNumber } from '@vuoo/i18n';
 
-import { TICKS_PER_SECOND, type SuperautoramaPublicState } from '../contracts.js';
+import { TICKS_PER_SECOND, WIRE_SCALE, type SuperautoramaPublicState } from '../contracts.js';
 import { buildTrack } from '../rules/track.js';
 import { resolveTrackSpec } from '../rules/tracks/index.js';
 import { createCanvas2dRenderer } from './canvas2d-renderer.js';
@@ -13,6 +13,7 @@ import { laneColor } from './colors.js';
 import { configurationOf } from './configuration.js';
 import { createDisplayModel, isPublicState } from './display-model.js';
 import { el, formatRaceTime, type Translate } from './dom.js';
+import { POWER_UP_ICONS } from './icons.js';
 import type { Renderer } from './renderer.js';
 import {
   buildScene,
@@ -32,7 +33,7 @@ const CSS = `
   font-size: clamp(16px, 3.4vh, 38px); font-weight: 800; white-space: nowrap; }
 .sa-tower { position: absolute; left: 1.6vh; top: 1.6vh; margin: 0; padding: 0.8vh; list-style: none;
   display: flex; flex-direction: column; gap: 0.6vh; min-width: 30vh; }
-.sa-row { display: grid; grid-template-columns: 3.4vh 2.6vh 1fr auto; align-items: center; gap: 1vh;
+.sa-row { display: grid; grid-template-columns: 3.4vh 2.6vh 1fr auto 3vh; align-items: center; gap: 1vh;
   padding: 0.5vh 1vh; border-radius: 10px; font-size: clamp(12px, 2.2vh, 24px); }
 .sa-row[data-status='off'] { background: #ffe1d6; }
 .sa-row[data-status='dnf'] { opacity: 0.55; }
@@ -41,6 +42,7 @@ const CSS = `
   box-shadow: inset 0 0 0 2px rgba(0,0,0,0.25); flex: none; }
 .sa-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22vh; }
 .sa-tag { color: #555b63; font-size: 0.85em; white-space: nowrap; }
+.sa-held { text-align: center; font-size: 1.1em; line-height: 1; }
 .sa-row[data-status='off'] .sa-tag { color: #b3261e; }
 .sa-hud-lights { position: absolute; left: 50%; top: 9vh; transform: translateX(-50%); display: flex;
   gap: 2vh; padding: 1.4vh 2.2vh; border-radius: 3vh; background: rgb(28,30,34); }
@@ -290,11 +292,24 @@ export function mountSuperautoramaDisplay(
                 : t('superautorama.display.carLap', {
                     lap: Math.min(car.lap + 1, state.laps),
                   });
+        // The power-up held (GDD §13): a pictogram, with its name for screen readers and on hover.
+        const held = el(doc, 'span', 'sa-held');
+        if (car.powerUp) {
+          const label = t('superautorama.display.powerUpHeld', {
+            name: t(`superautorama.powerUp.${car.powerUp}`),
+          });
+          held.textContent = POWER_UP_ICONS[car.powerUp];
+          held.title = label;
+          held.setAttribute('role', 'img');
+          held.setAttribute('aria-label', label);
+          held.dataset.powerUp = car.powerUp;
+        }
         row.append(
           el(doc, 'span', 'sa-pos', formatNumber(context.locale, car.position)),
           swatch(car.lane),
           driver(nicknames.get(car.participantId), car.lane),
           el(doc, 'span', 'sa-tag', tag),
+          held,
         );
         return row;
       }),
@@ -434,7 +449,12 @@ export function mountSuperautoramaDisplay(
       frame && (frame.state.phase === 'countdown' || frame.state.phase === 'racing')
         ? countdownLights(frame.state.goTick, frame.tick, TICKS_PER_SECOND)
         : null;
-    renderer.draw(buildScene(statics, { cars, timeMs: now, lights }));
+    // Bananas from the earlier of the two states being blended, so one goes only once the car has reached it.
+    const bananas = (frame?.state.bananas ?? []).map((banana) => ({
+      lane: banana.lane,
+      s: banana.s / WIRE_SCALE,
+    }));
+    renderer.draw(buildScene(statics, { cars, timeMs: now, lights, bananas }));
     const lightsKey =
       statics.lightsAt === null && lights ? `${String(lights.red)}:${String(lights.green)}` : '';
     if (lightsKey !== shownLights) {

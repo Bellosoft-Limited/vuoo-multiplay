@@ -275,6 +275,14 @@ export function buildTrack(spec: TrackSpec, lanes: number): TrackGeometry {
   return sampleTrack(spec, lanes, Infinity);
 }
 
+/**
+ * The sampled geometry without looking for crossings (`crossings` is empty): cheap even for a track that folds onto
+ * itself, so an editor can preview a track that `validateTrack` refuses as too tight or too tangled.
+ */
+export function traceTrack(spec: TrackSpec, lanes: number): TrackGeometry {
+  return sampleTrack(spec, lanes, 0);
+}
+
 function sampleTrack(spec: TrackSpec, lanes: number, stopCrossingsAfter: number): TrackGeometry {
   const points = resample(densePolyline(spec.points));
   const n = points.length;
@@ -360,26 +368,62 @@ export function curvatureAt(track: TrackGeometry, s: number): number {
   return Math.abs(sampleAt(track, s).curvature);
 }
 
-export type TrackIssueCode =
-  | 'POINT_COUNT'
-  | 'OUT_OF_BOUNDS'
-  | 'TOO_TIGHT'
-  | 'OVERLAP'
-  | 'CROSSING_ANGLE'
-  | 'CROSSING_IN_CURVE'
-  | 'CROSSING_NEAR_START'
-  | 'TOO_MANY_CROSSINGS'
-  | 'TOO_SHORT'
-  | 'TOO_LONG';
+/** Every rule `validateTrack` checks, in the order it checks them. */
+export const TRACK_ISSUE_CODES = [
+  'POINT_COUNT',
+  'NOT_FINITE',
+  'TOO_LONG',
+  'TOO_SHORT',
+  'OUT_OF_BOUNDS',
+  'TOO_TIGHT',
+  'TOO_MANY_CROSSINGS',
+  'CROSSING_ANGLE',
+  'CROSSING_IN_CURVE',
+  'CROSSING_NEAR_START',
+  'OVERLAP',
+] as const;
+export type TrackIssueCode = (typeof TRACK_ISSUE_CODES)[number];
 
-export interface TrackIssue {
-  readonly code: TrackIssueCode;
-  /**
-   * English diagnostics for developers and tests. The platform answers an invalid configuration with the field path
-   * only (`track`), so these messages do not reach the room-creation form.
-   */
-  readonly message: string;
+/**
+ * The numbers each issue quotes, rounded: distances and radii in virtual pixels, angles in degrees. An interface
+ * phrases the issue in its own language from the code and these (the track editor, GDD §6).
+ */
+export interface TrackIssueParams {
+  POINT_COUNT: { count: number; min: number; max: number };
+  NOT_FINITE: Record<string, never>;
+  TOO_LONG: { length: number; max: number };
+  TOO_SHORT: { length: number; min: number };
+  /** `margin`: the least distance from the centre line to every edge for this many lanes. */
+  OUT_OF_BOUNDS: { margin: number };
+  TOO_TIGHT: { radius: number; min: number };
+  TOO_MANY_CROSSINGS: { max: number };
+  CROSSING_ANGLE: { angle: number; min: number };
+  /** `radius`: the least radius around the crossover; `reach`: how far on each side it applies. */
+  CROSSING_IN_CURVE: { radius: number; reach: number };
+  CROSSING_NEAR_START: { clearance: number };
+  /** `distance`: between the two centre lines; `min`: what they need. */
+  OVERLAP: { distance: number; min: number };
 }
+
+/** A place on the track, in virtual pixels (rounded). */
+export interface TrackPlace {
+  readonly x: number;
+  readonly y: number;
+}
+
+export type TrackIssue = {
+  [C in TrackIssueCode]: {
+    readonly code: C;
+    /**
+     * English diagnostics for developers and tests. The platform answers an invalid configuration with the field
+     * path only (`track`); the track editor phrases the issue from `code` and `params` instead.
+     */
+    readonly message: string;
+    readonly params: Readonly<TrackIssueParams[C]>;
+    /** Where the problem is: none, one place, or two for `OVERLAP`. */
+    readonly places: readonly TrackPlace[];
+  };
+}[TrackIssueCode];
 
 /** The limits `validateTrack` applies (GDD §6, "Validation"). Distances in virtual pixels. */
 export const TRACK_LIMITS = {
@@ -411,6 +455,7 @@ export const TRACK_LIMITS = {
 
 const round = (value: number): number => Math.round(value);
 const near = (p: { x: number; y: number }): string => `near (${round(p.x)}, ${round(p.y)})`;
+const place = (p: { x: number; y: number }): TrackPlace => ({ x: round(p.x), y: round(p.y) });
 const degrees = (radians: number): number => Math.round((radians * 180) / Math.PI);
 
 /** Half the length of the bridge along one pass: the part of it that lies over the other pass's asphalt. */
@@ -430,11 +475,20 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
       {
         code: 'POINT_COUNT',
         message: `The track needs ${L.minPoints} to ${L.maxPoints} points; it has ${count}.`,
+        params: { count, min: L.minPoints, max: L.maxPoints },
+        places: [],
       },
     ];
   }
   if (!spec.points.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))) {
-    return [{ code: 'OUT_OF_BOUNDS', message: 'Every point needs two finite numbers, [x, y].' }];
+    return [
+      {
+        code: 'NOT_FINITE',
+        message: 'Every point needs two finite numbers, [x, y].',
+        params: {},
+        places: [],
+      },
+    ];
   }
 
   let polygon = 0;
@@ -448,6 +502,8 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
       {
         code: 'TOO_LONG',
         message: `The points are about ${round(polygon)} px apart in total, around the loop; at most ${L.maxLength} px.`,
+        params: { length: round(polygon), max: L.maxLength },
+        places: [],
       },
     ];
   }
@@ -461,6 +517,8 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
     issues.push({
       code: 'TOO_SHORT',
       message: `The lap is about ${round(length)} px long; it must be at least ${L.minLength} px. Spread the points further apart.`,
+      params: { length: round(length), min: L.minLength },
+      places: [],
     });
     // On a degenerate track (points on top of each other) the other measures mean nothing.
     if (!(length >= 8 * SAMPLE_STEP)) return issues;
@@ -477,6 +535,8 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
       message:
         `The track goes too close to the edge of the ${TRACK_SPACE.width} × ${TRACK_SPACE.height} space ${near(outside)}: ` +
         `with ${lanes} lanes its centre line must stay at least ${round(room)} px from every edge.`,
+      params: { margin: round(room) },
+      places: [place(outside)],
     });
   }
 
@@ -496,6 +556,8 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
       message:
         `The curve ${near(tightest)} is too tight for ${lanes} lanes: its radius is about ${round(1 / Math.abs(tightest.curvature))} px ` +
         `and must be at least ${round(minRadius)} px. Move the points around it further apart.`,
+      params: { radius: round(1 / Math.abs(tightest.curvature)), min: round(minRadius) },
+      places: [place(tightest)],
     });
     // A track that folds back on itself (at worst, back and forth along one line) makes the crossing and overlap
     // searches slow and their answers meaningless, so stop here.
@@ -509,6 +571,8 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
     issues.push({
       code: 'TOO_MANY_CROSSINGS',
       message: `The track crosses itself more than ${L.maxCrossings} times; at most ${L.maxCrossings} crossovers are allowed.`,
+      params: { max: L.maxCrossings },
+      places: [],
     });
     // A tangle: the finer crossover and overlap checks would only repeat it (and get slow), so stop here.
     return issues;
@@ -520,6 +584,8 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
       message:
         `The track crosses itself ${near(shallow)} at about ${degrees(shallow.angle)}°; ` +
         `a crossover needs at least ${degrees(L.minCrossingAngle)}°.`,
+      params: { angle: degrees(shallow.angle), min: degrees(L.minCrossingAngle) },
+      places: [place(shallow)],
     });
   }
   const step = length / samples.length;
@@ -539,6 +605,8 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
       message:
         `The crossover ${near(curved)} is on a curve: both passes must be nearly straight (radius at least ` +
         `${L.crossingMinRadius} px) for about ${round(reach)} px on each side of it.`,
+      params: { radius: L.crossingMinRadius, reach: round(reach) },
+      places: [place(curved)],
     });
   }
   const early = crossings.find(
@@ -552,6 +620,8 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
       message:
         `The crossover ${near(early)} is too close to the start/finish line (the first point): ` +
         `keep it at least ${L.crossingStartClearance} px away along the track, on both passes.`,
+      params: { clearance: L.crossingStartClearance },
+      places: [place(early)],
     });
   }
 
@@ -563,6 +633,8 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
         `Two parts of the track are too close ${near(overlap.a)} and ${near(overlap.b)}: their centre lines are ` +
         `${round(overlap.distance)} px apart and need at least ${round(overlap.limit)} px with ${lanes} lanes. ` +
         'Move them apart, or make them cross.',
+      params: { distance: round(overlap.distance), min: round(overlap.limit) },
+      places: [place(overlap.a), place(overlap.b)],
     });
   }
 

@@ -24,6 +24,7 @@ function publicState(overrides: Partial<SuperautoramaPublicState> = {}): Superau
     seats: [{ participantId: ME.participantId, nickname: ME.nickname, lane: 1, online: true }],
     waiting: [],
     cars: [],
+    bananas: [],
     results: null,
     bestLaps: [],
     ...overrides,
@@ -44,6 +45,10 @@ function privateState(
     position: null,
     status: null,
     penaltyTicks: 0,
+    offCause: null,
+    powerUp: null,
+    shieldTicks: 0,
+    boostTicks: 0,
     result: null,
     ...overrides,
   };
@@ -166,7 +171,7 @@ describe('phone screen', () => {
     if (trigger) pointer(trigger, 'pointerdown');
     expect(game.sendCommand).toHaveBeenCalledWith(
       'superautorama.throttle.set',
-      expect.objectContaining({ level: 8 }),
+      expect.objectContaining({ level: 32 }),
     );
   });
 
@@ -188,7 +193,7 @@ describe('phone screen', () => {
     const levels = game.sendCommand.mock.calls.map(
       ([, payload]) => (payload as { level: number }).level,
     );
-    expect(levels).toEqual([8, 0]);
+    expect(levels).toEqual([32, 0]);
   });
 
   it('releases the throttle when the pointer capture is lost or cancelled', () => {
@@ -206,7 +211,7 @@ describe('phone screen', () => {
     expect(trigger.dataset.down).toBe('false');
   });
 
-  it('racing (analog): an 8-step slider that springs back to 0', () => {
+  it('racing (analog): a 32-step slider that springs back to 0', () => {
     const game = harness(RACING.priv, RACING.pub, { configuration: { throttleMode: 'analog' } });
     mountSuperautoramaController(document.body, game.context);
     expect(q('superautorama-trigger')).toBeNull();
@@ -215,10 +220,10 @@ describe('phone screen', () => {
     slider.getBoundingClientRect = () =>
       ({ top: 0, bottom: 800, height: 800, left: 0, right: 100, width: 100 }) as DOMRect;
     pointer(slider, 'pointerdown', 1, 500);
-    expect(slider.dataset.level).toBe('3');
+    expect(slider.dataset.level).toBe('12');
     vi.advanceTimersByTime(200);
     pointer(slider, 'pointermove', 1, 100);
-    expect(slider.dataset.level).toBe('7');
+    expect(slider.dataset.level).toBe('28');
     vi.advanceTimersByTime(200);
     pointer(slider, 'pointerup', 1, 100);
     expect(slider.dataset.level).toBe('0');
@@ -226,7 +231,7 @@ describe('phone screen', () => {
     const levels = game.sendCommand.mock.calls.map(
       ([, payload]) => (payload as { level: number }).level,
     );
-    expect(levels).toEqual([3, 7, 0]);
+    expect(levels).toEqual([12, 28, 0]);
   });
 
   it('off the track: the penalty counts down and the phone vibrates on entry', () => {
@@ -245,6 +250,106 @@ describe('phone screen', () => {
     expect(document.querySelector('.sa-big')?.textContent).toBe('1');
     // The trigger stays live: throttle during the penalty is stored by the server.
     expect(visible(q('superautorama-trigger'))).toBe(true);
+  });
+
+  it('off the track (analog): the slider keeps its size and the level set for coming back', () => {
+    const game = harness(RACING.priv, RACING.pub, {
+      configuration: { throttleMode: 'analog', powerUps: true },
+    });
+    mountSuperautoramaController(document.body, game.context);
+    const slider = q('superautorama-slider');
+    if (!slider) throw new Error('no slider');
+    slider.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 800, height: 800, left: 0, right: 100, width: 100 }) as DOMRect;
+    const box = slider.parentElement;
+    pointer(slider, 'pointerdown', 1, 100);
+    game.update({ ...RACING.priv, status: 'off', penaltyTicks: 120 });
+    // Dimmed only: the trigger's smaller size off the track applies to `hold` alone.
+    expect(box?.dataset).toMatchObject({ dim: 'true', mode: 'analog' });
+    expect(visible(slider)).toBe(true);
+    expect(visible(q('superautorama-powerup'))).toBe(false);
+    // The player picks the level to come back with while the penalty runs, and keeps it on the track.
+    vi.advanceTimersByTime(200);
+    pointer(slider, 'pointermove', 1, 500);
+    expect(slider.dataset.level).toBe('12');
+    vi.advanceTimersByTime(200);
+    game.update(RACING.priv);
+    expect(box?.dataset.dim).toBe('false');
+    expect(slider.dataset.level).toBe('12');
+    expect(visible(q('superautorama-powerup'))).toBe(true);
+    const levels = game.sendCommand.mock.calls.map(
+      ([, payload]) => (payload as { level: number }).level,
+    );
+    expect(levels).toEqual([28, 12]);
+  });
+
+  describe('power-ups', () => {
+    const POWER = { configuration: { powerUps: true } };
+    const button = () => q('superautorama-powerup') as HTMLButtonElement | null;
+
+    it('has no power-up button in a room without power-ups', () => {
+      mountSuperautoramaController(document.body, harness(RACING.priv, RACING.pub).context);
+      expect(visible(button())).toBe(false);
+    });
+
+    it('shows the power-up held and spends it with one tap', async () => {
+      const game = harness({ ...RACING.priv, powerUp: 'boost' }, RACING.pub, POWER);
+      mountSuperautoramaController(document.body, game.context);
+      const power = button();
+      if (!power) throw new Error('no power-up button');
+      expect(visible(power)).toBe(true);
+      expect(power.disabled).toBe(false);
+      expect(power.textContent).toContain('Boost');
+      expect(power.getAttribute('aria-label')).toBe('Use power-up: Boost');
+      power.click();
+      power.click();
+      expect(game.sendCommand).toHaveBeenCalledTimes(1);
+      expect(game.sendCommand).toHaveBeenCalledWith('superautorama.powerup.use', {});
+      await vi.runAllTimersAsync();
+      game.update({ ...RACING.priv, powerUp: null, boostTicks: 150 });
+      expect(power.disabled).toBe(true);
+      expect(power.textContent).toContain('Finish a lap to get a power-up');
+      expect(text()).toContain('Boost: 3 seconds');
+    });
+
+    it('waits with a banana while nobody is ahead, and on the track only', () => {
+      const game = harness({ ...RACING.priv, powerUp: 'banana', position: 1 }, RACING.pub, POWER);
+      mountSuperautoramaController(document.body, game.context);
+      expect(button()?.disabled).toBe(true);
+      expect(button()?.textContent).toContain('No car ahead to throw it at');
+      game.update({
+        ...RACING.priv,
+        powerUp: 'banana',
+        position: 2,
+        status: 'off',
+        penaltyTicks: 60,
+      });
+      expect(button()?.disabled).toBe(true);
+      game.update({ ...RACING.priv, powerUp: 'banana', position: 2 });
+      expect(button()?.disabled).toBe(false);
+    });
+
+    it('says so when a banana put the car off the track', () => {
+      const game = harness(RACING.priv, RACING.pub, POWER);
+      mountSuperautoramaController(document.body, game.context);
+      game.update({ ...RACING.priv, status: 'off', penaltyTicks: 120, offCause: 'banana' });
+      expect(text()).toContain('Banana!');
+      expect(text()).toContain('Tip: lift when a banana is on your lane');
+    });
+
+    it('speaks pt-BR', () => {
+      mountSuperautoramaController(
+        document.body,
+        harness({ ...RACING.priv, powerUp: 'shield', shieldTicks: 0 }, RACING.pub, {
+          ...POWER,
+          locale: 'pt-BR',
+        }).context,
+      );
+      expect(button()?.textContent).toContain('Escudo');
+      expect(button()?.textContent).toContain(
+        catalogs['pt-BR']['superautorama.controller.powerUpHint.shield'],
+      );
+    });
   });
 
   it('does not vibrate when the phone reloads into a penalty', () => {
@@ -326,6 +431,6 @@ describe('phone screen', () => {
     const levels = game.sendCommand.mock.calls.map(
       ([, payload]) => (payload as { level: number }).level,
     );
-    expect(levels).toEqual([8, 0]);
+    expect(levels).toEqual([32, 0]);
   });
 });

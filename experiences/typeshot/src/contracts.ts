@@ -2,12 +2,21 @@
 // Schemas and types only, no game rules: UIs import from here without pulling in server code.
 import { z } from 'zod';
 
-/** Experience configuration, flat so the Admin form can render it. */
+/**
+ * Experience configuration, flat so the Admin form can render it. Its form texts are catalog keys
+ * (`typeshot.config.*`, ADR-0018), shown in the admin interface language.
+ */
 export const typeshotConfigurationSchema = z.strictObject({
   /** Words per round. */
-  wordsPerGame: z.int().min(5).max(40).default(20),
+  wordsPerGame: z.int().min(5).max(40).default(20).meta({
+    title: 'typeshot.config.wordsPerGame.title',
+    description: 'typeshot.config.wordsPerGame.description',
+  }),
   /** How far back (ms) a keystroke may be timestamped relative to server time. */
-  lateToleranceMs: z.int().min(500).max(10_000).default(3000),
+  lateToleranceMs: z.int().min(500).max(10_000).default(3000).meta({
+    title: 'typeshot.config.lateToleranceMs.title',
+    description: 'typeshot.config.lateToleranceMs.description',
+  }),
 });
 export type TypeshotConfiguration = z.infer<typeof typeshotConfigurationSchema>;
 

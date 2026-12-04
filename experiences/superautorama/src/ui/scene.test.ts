@@ -6,6 +6,7 @@ import { TRACK_PRESETS } from '../rules/tracks/index.js';
 import { laneColor } from './colors.js';
 import {
   arcDistance,
+  BRIDGE_SHADOW,
   COLORS,
   SHADOWS,
   buildScene,
@@ -15,6 +16,7 @@ import {
   resolveCar,
   type GroupShape,
   type Layer,
+  type PolylineShape,
   type SceneCar,
   type Shape,
 } from './scene.js';
@@ -104,13 +106,65 @@ describe('static scene', () => {
     expect(colours).not.toContain('rgba(0,0,0,0.16)');
   });
 
-  it('raises the bridge with a larger, softer shadow than the track', () => {
-    const deck = buildStaticScene(buildTrack(FIGURE_EIGHT, 5)).bridges.shapes.find(
-      (shape) => shape.kind === 'polyline' && shape.shadow,
+  it('drops the bridge shadow on the road below, further than the track shadow, and not on its approaches', () => {
+    expect(BRIDGE_SHADOW.dy).toBeGreaterThan(SHADOWS.track.dy);
+    const shapes = buildStaticScene(buildTrack(FIGURE_EIGHT, 5)).bridges.shapes;
+    const bands = shapes.filter(
+      (shape): shape is PolylineShape =>
+        shape.kind === 'polyline' && shape.fill === BRIDGE_SHADOW.color,
     );
-    expect(deck).toMatchObject({ shadow: SHADOWS.bridge });
-    expect(SHADOWS.bridge.blur).toBeGreaterThan(SHADOWS.track.blur);
-    expect(SHADOWS.bridge.dy).toBeGreaterThan(SHADOWS.track.dy);
+    const deck = shapes.findIndex(
+      (shape) => shape.kind === 'polyline' && shape.stroke?.color === COLORS.border,
+    );
+    expect(bands).toHaveLength(BRIDGE_SHADOW.bands);
+    // Drawn before the deck, which covers the part under itself.
+    for (const band of bands) expect(shapes.indexOf(band)).toBeLessThan(deck);
+    const [outer] = bands;
+    const inner = bands.at(-1);
+    if (!outer || !inner) throw new Error('no bridge shadow');
+    const point = (band: PolylineShape, i: number) => [
+      band.points[i] ?? 0,
+      band.points[i + 1] ?? 0,
+    ];
+    // At the deck ends, where it meets the ground, every band sits exactly under the deck: nothing spills over.
+    const last = outer.points.length - 2;
+    for (const i of [0, last]) {
+      const [ox = 0, oy = 0] = point(outer, i);
+      const [ix = 0, iy = 0] = point(inner, i);
+      expect(Math.hypot(ox - ix, oy - iy)).toBeLessThan(1e-6);
+    }
+    // Over the road below, the outer band reaches the full offset along the light.
+    const middle = Math.round(outer.points.length / 8) * 2;
+    const [ox = 0, oy = 0] = point(outer, middle);
+    const [ix = 0, iy = 0] = point(inner, middle);
+    const reach = 1 - 1 / BRIDGE_SHADOW.bands;
+    expect(ox - ix).toBeCloseTo(BRIDGE_SHADOW.dx * reach);
+    expect(oy - iy).toBeCloseTo(BRIDGE_SHADOW.dy * reach);
+  });
+
+  it('keeps kerb stripes the same length on the inside and the outside of a hairpin', () => {
+    const road = buildStaticScene(buildTrack(TRACK_PRESETS.hairpins, 5)).road.shapes;
+    const stripes = road.filter((shape) => shape.kind === 'polyline' && shape.fill === COLORS.kerb);
+    expect(stripes.length).toBeGreaterThan(10);
+    const pathLength = (points: readonly number[]) => {
+      let total = 0;
+      for (let i = 2; i < points.length; i += 2) {
+        total += Math.hypot(
+          (points[i] ?? 0) - (points[i - 2] ?? 0),
+          (points[i + 1] ?? 0) - (points[i - 1] ?? 0),
+        );
+      }
+      return total;
+    };
+    for (const stripe of stripes) {
+      if (stripe.kind !== 'polyline') continue;
+      // Near edge, then far edge reversed: the band's middle length is their mean.
+      const half = stripe.points.length / 2;
+      const middle =
+        (pathLength(stripe.points.slice(0, half)) + pathLength(stripe.points.slice(half))) / 2;
+      expect(middle).toBeGreaterThan(10);
+      expect(middle).toBeLessThan(18);
+    }
   });
 
   it('marks the track layers static, so a renderer can cache them', () => {
@@ -240,6 +294,83 @@ describe('scene', () => {
     expect(Math.abs(arcDistance(eight, crossing.sOver + 400, crossing.sUnder))).toBeGreaterThan(
       100,
     );
+  });
+
+  describe('power-ups', () => {
+    /** The groups of a layer whose first child is a filled polyline in banana yellow. */
+    const bananas = (shapes: readonly Shape[]) =>
+      shapes.filter(
+        (shape): shape is GroupShape =>
+          shape.kind === 'group' &&
+          shape.children[0]?.kind === 'polyline' &&
+          shape.children[0].fill === COLORS.banana,
+      );
+    const circles = (shapes: readonly Shape[], fill: string) =>
+      shapes.filter((shape) => shape.kind === 'circle' && shape.fill === fill);
+
+    it('lays a banana across its lane, facing the direction of travel', () => {
+      const scene = buildScene(statics, {
+        cars: [],
+        timeMs: 0,
+        lights: null,
+        bananas: [{ lane: 2, s: 700 + track.length }],
+      });
+      const [banana] = bananas(layer(scene.layers, 'cars').shapes);
+      const pose = poseAt(track, 700, 2);
+      expect(banana?.x).toBeCloseTo(pose.x);
+      expect(banana?.y).toBeCloseTo(pose.y);
+      expect(banana?.angle).toBeCloseTo(pose.heading);
+    });
+
+    it('puts a banana on the under pass below the bridge', () => {
+      const eight = buildTrack(FIGURE_EIGHT, 5);
+      const crossing = eight.crossings[0];
+      if (!crossing) throw new Error('no crossing');
+      const scene = buildScene(buildStaticScene(eight), {
+        cars: [],
+        timeMs: 0,
+        lights: null,
+        bananas: [{ lane: 0, s: crossing.sUnder }],
+      });
+      expect(bananas(layer(scene.layers, 'carsUnder').shapes)).toHaveLength(1);
+      expect(bananas(layer(scene.layers, 'cars').shapes)).toHaveLength(0);
+    });
+
+    it('rings a shielded car and gives a boosted one a glow and a trail, on the track only', () => {
+      const plain = layer(
+        buildScene(statics, { cars: [car(0, 800)], timeMs: 0, lights: null }).layers,
+        'cars',
+      );
+      const both = layer(
+        buildScene(statics, {
+          cars: [car(0, 800, { shielded: true, boosted: true })],
+          timeMs: 0,
+          lights: null,
+        }).layers,
+        'cars',
+      );
+      expect(circles(plain.shapes, COLORS.shieldFill)).toHaveLength(0);
+      expect(circles(both.shapes, COLORS.shieldFill)).toHaveLength(1);
+      expect(circles(both.shapes, COLORS.boostGlow)).toHaveLength(1);
+      expect(
+        both.shapes.filter(
+          (shape) => shape.kind === 'polyline' && shape.stroke?.color === COLORS.boostTrail,
+        ),
+      ).toHaveLength(1);
+      // Effects are drawn below the car body.
+      const body = both.shapes.indexOf(carBodies(both.shapes)[0] as Shape);
+      expect(body).toBe(both.shapes.length - 1);
+
+      const off = layer(
+        buildScene(statics, {
+          cars: [car(0, 800, { shielded: true, boosted: true, status: 'off', offElapsedMs: 10 })],
+          timeMs: 0,
+          lights: null,
+        }).layers,
+        'cars',
+      );
+      expect(circles(off.shapes, COLORS.shieldFill)).toHaveLength(0);
+    });
   });
 
   it('dims a DNF car', () => {

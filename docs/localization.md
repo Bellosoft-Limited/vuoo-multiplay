@@ -122,8 +122,17 @@ interface calls `context.t('<game>.<key>', params)`. Server code that needs text
 its own translator (`createTranslator(locale, catalogs)`). Experiences import only `@vuoo/experience-sdk` and
 `@vuoo/i18n`.
 
+Configuration editors (the optional `editors` entrypoint, [experience-sdk.md](experience-sdk.md) §11.1) export
+`catalogs` the same way and get the same merged translator as `context.t`, but for the creator's UI locale: they run in
+the room creation form, before any room locale exists.
+
 The package exports its catalogs from `index.ts` as `catalogs`; the manifest's `catalog.title` and
 `catalog.description` are keys of these files ([experience-sdk.md](experience-sdk.md) §4).
+
+The settings of the room creation form are keys of these files too (ADR-0018, [experience-sdk.md](experience-sdk.md)
+§11): each configuration field's `title` and `description` in `.meta()`, and an enum field's option labels in
+`x-vuoo-option-labels`, conventionally `<game>.config.<field>.title`, `.description` and `.option.<value>`. The admin
+app resolves them with the game's catalogs only, in its interface language, as it does for the menu.
 
 ## 5. Resolving text
 

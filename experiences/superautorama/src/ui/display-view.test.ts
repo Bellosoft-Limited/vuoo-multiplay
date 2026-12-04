@@ -29,6 +29,9 @@ function car(overrides: Partial<CarWire>): CarWire {
     warn: false,
     penaltyTicks: 0,
     throttle: 0,
+    powerUp: null,
+    shieldTicks: 0,
+    boostTicks: 0,
     ...overrides,
   };
 }
@@ -48,6 +51,7 @@ function publicState(overrides: Partial<SuperautoramaPublicState> = {}): Superau
     ],
     waiting: [{ participantId: 'p-cai', nickname: 'Cai' }],
     cars: [],
+    bananas: [],
     results: null,
     bestLaps: [{ participantId: 'p-ana', nickname: 'Ana', lane: 0, lapMs: 9876 }],
     ...overrides,
@@ -170,6 +174,21 @@ describe('display', () => {
     expect(rows[1]?.dataset.status).toBe('off');
     expect(visible(q('superautorama-join'))).toBe(false);
     expect(visible(q('superautorama-join-mini'))).toBe(true);
+  });
+
+  it('shows the power-up each car holds in the tower, named in the room locale', () => {
+    const state = {
+      ...RACING,
+      cars: [
+        car({ lane: 1, participantId: 'p-bia', position: 1, lap: 1, powerUp: 'banana' as const }),
+        car({ lane: 0, participantId: 'p-ana', position: 2, lap: 1 }),
+      ],
+    };
+    mount(document.body, harness(state, { locale: 'pt-BR' }).context);
+    const held = [...document.querySelectorAll<HTMLElement>('.sa-tower .sa-held')];
+    expect(held.map((node) => node.dataset.powerUp ?? null)).toEqual(['banana', null]);
+    expect(held[0]?.getAttribute('aria-label')).toBe('Tem: Banana');
+    expect(held[1]?.textContent).toBe('');
   });
 
   it('shows the colour name for a car whose player left (no nickname)', () => {

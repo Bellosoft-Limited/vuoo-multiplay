@@ -1,5 +1,5 @@
 /** Version of the SDK contract (docs/experience-sdk.md §14). Experiences declare `sdkVersion` in the manifest. */
-export const SDK_VERSION = '1.5';
+export const SDK_VERSION = '1.6';
 
 /**
  * Compatible when the major version is equal and the declared minor does not exceed the offered one.

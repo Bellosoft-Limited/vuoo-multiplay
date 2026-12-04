@@ -51,6 +51,8 @@ interface Car {
   readonly penaltyTicks: number;
   readonly throttle: number;
   readonly offSpeed: number;
+  readonly shielded: boolean;
+  readonly boosted: boolean;
 }
 
 interface Entry {
@@ -118,6 +120,8 @@ export function createDisplayModel(options: DisplayModelOptions): DisplayModel {
         penaltyTicks: wire.penaltyTicks,
         throttle: wire.throttle,
         offSpeed,
+        shielded: wire.shieldTicks > 0,
+        boosted: wire.boostTicks > 0,
       });
     }
     return { tick: state.tick, state, cars };
@@ -139,6 +143,8 @@ export function createDisplayModel(options: DisplayModelOptions): DisplayModel {
       warn: car.warn,
       throttle: car.throttle,
       offSpeed: car.offSpeed,
+      shielded: car.shielded,
+      boosted: car.boosted,
       offElapsedMs: null,
       penaltyLeftMs: 0,
       ...overrides,
