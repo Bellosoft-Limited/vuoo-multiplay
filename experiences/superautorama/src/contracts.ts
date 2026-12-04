@@ -1,11 +1,13 @@
 // Super Autorama contracts under the `superautorama.*` namespace (GDD §9, §10): configuration, commands, events
 // and the public/private state on the wire. Schemas and types only: UIs import from here without server code.
+import { CONFIG_EDITOR_META_KEY, CONFIG_OPTION_LABELS_META_KEY } from '@vuoo/experience-sdk';
 import { z } from 'zod';
 
 // ---------------------------------------------------------------------------------------------------------------
-// Configuration (GDD §9). Flat, so the room-creation form renders it; labels come from `.meta()` and are English
-// (the platform does not localize them). This schema checks structure only; the track geometry (`validateTrack`)
-// is checked where the experience is defined (`index.ts`), so screens can parse the configuration cheaply.
+// Configuration (GDD §9). Flat, so the room-creation form renders it; its labels, help and option labels are keys of
+// the catalogs (`superautorama.config.*`, ADR-0018), which the admin app shows in its interface language. This schema checks structure only; the track geometry (`validateTrack`)
+// is checked where the experience is defined (`index.ts`), so screens can parse the configuration cheaply. The
+// `track` field names the game's `track` editor (`ui/editors.ts`), which the form mounts in place of a JSON input.
 
 /** The virtual space every track lives in (GDD §6); screens scale it to fit. */
 export const TRACK_SPACE = { width: 1600, height: 900 } as const;
@@ -31,46 +33,44 @@ export const trackSpecSchema = z.strictObject({
     .max(64),
 });
 
+/** The form texts of a configuration field: catalog keys (ADR-0018). */
+const formText = (field: string) => ({
+  title: `superautorama.config.${field}.title`,
+  description: `superautorama.config.${field}.description`,
+});
+
+/** The catalog key of the label of each option of an enum field. */
+const optionLabels = (field: string, options: readonly string[]) => ({
+  [CONFIG_OPTION_LABELS_META_KEY]: Object.fromEntries(
+    options.map((option) => [option, `superautorama.config.${field}.option.${option}`]),
+  ),
+});
+
 export const superautoramaConfigurationSchema = z
   .strictObject({
-    trackPreset: z.enum(TRACK_PRESETS_AND_CUSTOM).default('classic').meta({
-      title: 'Track',
-      description: 'A built-in track, or "custom" to paste your own in the Custom track field.',
-    }),
-    track: trackSpecSchema.optional().meta({
-      title: 'Custom track',
-      description:
-        'Only with Track = custom: {"points": [[x, y], ...]}, 4 to 64 points in a 1600 × 900 space, in race order.',
-    }),
-    lanes: z.int().min(1).max(MAX_LANES).default(MAX_LANES).meta({
-      title: 'Lanes',
-      description: 'Lanes on the track, one car each (1 to 5).',
-    }),
-    laps: z.int().min(1).max(20).default(7).meta({
-      title: 'Laps',
-      description: 'Laps in a race.',
-    }),
-    difficulty: z.number().min(0.5).max(2).default(1).meta({
-      title: 'Difficulty',
-      description: 'Multiplies how strict the curves are: above 1 a car flies off at lower speed.',
-    }),
-    deslotPenaltyMs: z.int().min(0).max(10_000).default(2000).meta({
-      title: 'Off-track penalty (ms)',
-      description: 'How long a car that flew off waits before it goes back on the track.',
-    }),
-    throttleMode: z.enum(THROTTLE_MODES).default('hold').meta({
-      title: 'Throttle',
-      description: '"hold": press to accelerate. "analog": a slider with 8 levels.',
-    }),
-    finish: z.enum(FINISH_RULES).default('grace').meta({
-      title: 'End of race',
-      description:
-        '"first": ends when the first car finishes. "grace": the others have the grace time to finish. "all": waits for every car.',
-    }),
-    graceMs: z.int().min(1000).max(120_000).default(15_000).meta({
-      title: 'Grace time (ms)',
-      description: 'With End of race = grace: time the others have after the first car finishes.',
-    }),
+    trackPreset: z
+      .enum(TRACK_PRESETS_AND_CUSTOM)
+      .default('classic')
+      .meta({
+        ...formText('trackPreset'),
+        ...optionLabels('trackPreset', TRACK_PRESETS_AND_CUSTOM),
+      }),
+    track: trackSpecSchema
+      .optional()
+      .meta({ ...formText('track'), [CONFIG_EDITOR_META_KEY]: 'track' }),
+    lanes: z.int().min(1).max(MAX_LANES).default(MAX_LANES).meta(formText('lanes')),
+    laps: z.int().min(1).max(20).default(7).meta(formText('laps')),
+    difficulty: z.number().min(0.5).max(2).default(1).meta(formText('difficulty')),
+    deslotPenaltyMs: z.int().min(0).max(10_000).default(2000).meta(formText('deslotPenaltyMs')),
+    throttleMode: z
+      .enum(THROTTLE_MODES)
+      .default('hold')
+      .meta({ ...formText('throttleMode'), ...optionLabels('throttleMode', THROTTLE_MODES) }),
+    finish: z
+      .enum(FINISH_RULES)
+      .default('grace')
+      .meta({ ...formText('finish'), ...optionLabels('finish', FINISH_RULES) }),
+    graceMs: z.int().min(1000).max(120_000).default(15_000).meta(formText('graceMs')),
   })
   .superRefine((config, ctx) => {
     if (config.trackPreset === 'custom' && !config.track) {

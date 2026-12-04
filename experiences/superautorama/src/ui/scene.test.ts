@@ -6,6 +6,7 @@ import { TRACK_PRESETS } from '../rules/tracks/index.js';
 import { laneColor } from './colors.js';
 import {
   arcDistance,
+  BRIDGE_SHADOW,
   COLORS,
   SHADOWS,
   buildScene,
@@ -15,6 +16,7 @@ import {
   resolveCar,
   type GroupShape,
   type Layer,
+  type PolylineShape,
   type SceneCar,
   type Shape,
 } from './scene.js';
@@ -104,13 +106,65 @@ describe('static scene', () => {
     expect(colours).not.toContain('rgba(0,0,0,0.16)');
   });
 
-  it('raises the bridge with a larger, softer shadow than the track', () => {
-    const deck = buildStaticScene(buildTrack(FIGURE_EIGHT, 5)).bridges.shapes.find(
-      (shape) => shape.kind === 'polyline' && shape.shadow,
+  it('drops the bridge shadow on the road below, further than the track shadow, and not on its approaches', () => {
+    expect(BRIDGE_SHADOW.dy).toBeGreaterThan(SHADOWS.track.dy);
+    const shapes = buildStaticScene(buildTrack(FIGURE_EIGHT, 5)).bridges.shapes;
+    const bands = shapes.filter(
+      (shape): shape is PolylineShape =>
+        shape.kind === 'polyline' && shape.fill === BRIDGE_SHADOW.color,
     );
-    expect(deck).toMatchObject({ shadow: SHADOWS.bridge });
-    expect(SHADOWS.bridge.blur).toBeGreaterThan(SHADOWS.track.blur);
-    expect(SHADOWS.bridge.dy).toBeGreaterThan(SHADOWS.track.dy);
+    const deck = shapes.findIndex(
+      (shape) => shape.kind === 'polyline' && shape.stroke?.color === COLORS.border,
+    );
+    expect(bands).toHaveLength(BRIDGE_SHADOW.bands);
+    // Drawn before the deck, which covers the part under itself.
+    for (const band of bands) expect(shapes.indexOf(band)).toBeLessThan(deck);
+    const [outer] = bands;
+    const inner = bands.at(-1);
+    if (!outer || !inner) throw new Error('no bridge shadow');
+    const point = (band: PolylineShape, i: number) => [
+      band.points[i] ?? 0,
+      band.points[i + 1] ?? 0,
+    ];
+    // At the deck ends, where it meets the ground, every band sits exactly under the deck: nothing spills over.
+    const last = outer.points.length - 2;
+    for (const i of [0, last]) {
+      const [ox = 0, oy = 0] = point(outer, i);
+      const [ix = 0, iy = 0] = point(inner, i);
+      expect(Math.hypot(ox - ix, oy - iy)).toBeLessThan(1e-6);
+    }
+    // Over the road below, the outer band reaches the full offset along the light.
+    const middle = Math.round(outer.points.length / 8) * 2;
+    const [ox = 0, oy = 0] = point(outer, middle);
+    const [ix = 0, iy = 0] = point(inner, middle);
+    const reach = 1 - 1 / BRIDGE_SHADOW.bands;
+    expect(ox - ix).toBeCloseTo(BRIDGE_SHADOW.dx * reach);
+    expect(oy - iy).toBeCloseTo(BRIDGE_SHADOW.dy * reach);
+  });
+
+  it('keeps kerb stripes the same length on the inside and the outside of a hairpin', () => {
+    const road = buildStaticScene(buildTrack(TRACK_PRESETS.hairpins, 5)).road.shapes;
+    const stripes = road.filter((shape) => shape.kind === 'polyline' && shape.fill === COLORS.kerb);
+    expect(stripes.length).toBeGreaterThan(10);
+    const pathLength = (points: readonly number[]) => {
+      let total = 0;
+      for (let i = 2; i < points.length; i += 2) {
+        total += Math.hypot(
+          (points[i] ?? 0) - (points[i - 2] ?? 0),
+          (points[i + 1] ?? 0) - (points[i - 1] ?? 0),
+        );
+      }
+      return total;
+    };
+    for (const stripe of stripes) {
+      if (stripe.kind !== 'polyline') continue;
+      // Near edge, then far edge reversed: the band's middle length is their mean.
+      const half = stripe.points.length / 2;
+      const middle =
+        (pathLength(stripe.points.slice(0, half)) + pathLength(stripe.points.slice(half))) / 2;
+      expect(middle).toBeGreaterThan(10);
+      expect(middle).toBeLessThan(18);
+    }
   });
 
   it('marks the track layers static, so a renderer can cache them', () => {

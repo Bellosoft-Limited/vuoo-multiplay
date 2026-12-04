@@ -152,6 +152,16 @@ describe('validateTrack', () => {
     const issues = validateTrack(circle(300, 800, 350), 5);
     expect(issues.map((issue) => issue.code)).toEqual(['OUT_OF_BOUNDS']);
     expect(issues[0]?.message).toMatch(/near \(\d+, \d+\)/);
+    // The same place and numbers, for an interface to phrase in its own language.
+    const [x, y] =
+      /near \((\d+), (\d+)\)/
+        .exec(issues[0]?.message ?? '')
+        ?.slice(1)
+        .map(Number) ?? [];
+    expect(issues[0]?.places).toEqual([{ x, y }]);
+    expect(issues[0]?.params).toEqual({
+      margin: Math.round(halfWidthFor(5) + TRACK_LIMITS.boundsMargin),
+    });
     // The same circle fits one lane, which needs less room.
     expect(validateTrack(circle(300, 800, 350), 1)).toEqual([]);
   });
@@ -175,6 +185,8 @@ describe('validateTrack', () => {
       450 + (250 + 200 * Math.cos(2 * t)) * Math.sin(t),
     ]);
     expect(codes(peanut, 5)).toEqual(['OVERLAP']);
+    // Both parts are marked.
+    expect(validateTrack(peanut, 5)[0]?.places).toHaveLength(2);
     // One lane is narrow enough for that gap.
     expect(validateTrack(peanut, 1)).toEqual([]);
   });
@@ -184,10 +196,11 @@ describe('validateTrack', () => {
     const issues = validateTrack(flat, 1);
     expect(issues.map((issue) => issue.code)).toEqual(['CROSSING_ANGLE']);
     expect(issues[0]?.message).toContain('26°');
+    expect(issues[0]?.params).toEqual({ angle: 26, min: 30 });
   });
 
   it('refuses a crossover on a curve', () => {
-    // A limaçon: its inner loop crosses the outer one where both are still turning.
+    // A limacon: its inner loop crosses the outer one where both are still turning.
     const limacon = curve(32, (t) => {
       const r = 130 * (1 + 2 * Math.cos(t));
       return [650 + r * Math.cos(t), 450 + r * Math.sin(t)];
@@ -239,6 +252,35 @@ describe('validateTrack', () => {
         1,
       ),
     ).toEqual(['TOO_SHORT']);
+  });
+
+  it('gives every issue whole-number params and places', () => {
+    const specs: [TrackSpec, number][] = [
+      [{ points: [[100, 100]] }, 1],
+      [circle(300, 800, 350), 5],
+      [curve(16, (t) => [800 + (t === 0 ? 420 : 250) * Math.cos(t), 450 + 250 * Math.sin(t)]), 5],
+      [
+        curve(32, (t) => [
+          800 + 500 * Math.cos(t),
+          450 + (250 + 200 * Math.cos(2 * t)) * Math.sin(t),
+        ]),
+        5,
+      ],
+      [curve(24, (t) => [800 + 600 * Math.cos(t), 450 + 70 * Math.sin(2 * t)]), 1],
+      [curve(48, (t) => [800 + 650 * Math.cos(t), 450 + 90 * Math.sin(4 * t)]), 1],
+      [circle(200, 800, 450, 12), 1],
+    ];
+    const seen = new Set<TrackIssueCode>();
+    for (const [spec, lanes] of specs) {
+      for (const issue of validateTrack(spec, lanes)) {
+        seen.add(issue.code);
+        for (const value of Object.values(issue.params)) expect(Number.isInteger(value)).toBe(true);
+        for (const { x, y } of issue.places) {
+          expect(Number.isInteger(x) && Number.isInteger(y), issue.code).toBe(true);
+        }
+      }
+    }
+    expect(seen.size).toBeGreaterThanOrEqual(6);
   });
 
   it('reports at most one issue per code', () => {

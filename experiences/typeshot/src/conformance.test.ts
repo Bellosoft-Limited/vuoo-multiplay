@@ -1,8 +1,8 @@
 import { validateExperienceConfig } from '@vuoo/experience-sdk';
-import { runExperienceConformance } from '@vuoo/experience-sdk/testing';
+import { configLabelProblems, runExperienceConformance } from '@vuoo/experience-sdk/testing';
 import { describe, expect, it } from 'vitest';
 
-import { typeshotExperience } from './index.js';
+import { catalogs, typeshotExperience } from './index.js';
 
 const sixteenKeys = Array.from({ length: 16 }, (_, index) => ({ key: 'a', at: index * 100 }));
 
@@ -56,6 +56,10 @@ runExperienceConformance(typeshotExperience, {
 });
 
 describe('TypeShot configuration', () => {
+  it('labels every setting of the room-creation form with its own keys, in every locale', () => {
+    expect(configLabelProblems(typeshotExperience, catalogs)).toEqual([]);
+  });
+
   it('defaults to pt-BR, 20 words and 3 s of late tolerance', () => {
     expect(validateExperienceConfig(typeshotExperience, {})).toEqual({
       ok: true,

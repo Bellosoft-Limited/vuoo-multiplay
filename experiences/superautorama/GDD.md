@@ -170,7 +170,10 @@ Lane `i` is offset from the centre line by `(i − (lanes − 1) / 2) × LANE_SP
   before anything is built), so a crafted track cannot make validation expensive.
 
 The platform answers an invalid configuration with the field path only, so the form marks `track` as invalid
-without saying which rule failed; the messages of `validateTrack` are diagnostics for developers.
+without saying which rule failed. The track editor says why while the track is drawn: each issue of
+`validateTrack` has a stable `code`, the numbers it quotes (`params`) and the places it concerns (`places`), and the
+editor phrases it in the creator's language and marks those places on the preview. The English `message` of an
+issue is a diagnostic for developers.
 
 **Crossovers.** A track may cross itself (a bridge). Crossings are detected from the geometry; the segment that
 comes later in point order goes over. The bridge is drawn on top with a shadow. There is no collision and no flat
@@ -190,7 +193,8 @@ screen draws the same scenery. None of it is configured.
 | `hairpins`          | Technical: tight hairpins and short straights; the hardest | No     |
 | `grandprix`         | Long and varied: fast sweepers, a chicane, one crossover   | 1      |
 
-**Custom tracks.** With `trackPreset: 'custom'`, the `track` field is required:
+**Custom tracks.** With `trackPreset: 'custom'`, the `track` field is required. Researchers draw it in the track
+editor of the room-creation form; its value, which the form also shows as JSON, is:
 
 ```json
 {
@@ -222,6 +226,34 @@ screen draws the same scenery. None of it is configured.
 
 These are the `classic` preset's points (`src/rules/tracks/classic.ts`): the sketch's circuit scaled into
 1600 × 900, with the tight bends widened for five lanes; lap length about 3,600 px.
+
+**Track editor** (`ui/track-editor.ts`, the `track` editor of the `editors` entrypoint; SDK configuration field
+editors, ADR-0017). The form mounts it in place of the JSON input of `track`; a toggle of the form still shows the raw
+JSON, to paste a value. It only helps to fill the field: the server validates the configuration as above.
+
+- **Preview.** The real look (grass, asphalt, kerbs, bridges, scenery) drawn by `buildStaticScene` and the canvas
+  renderer, 16:9, as wide as the form, for the form's `lanes`. Point 1 is the start/finish line (a dark handle) and
+  arrows show the race direction. A track too tight or too tangled to measure crossings is drawn without bridges;
+  with fewer than four points, or points too far apart, only the control polygon is drawn.
+- **Points.** Click or tap empty ground to add the next point: it always goes after the last one, so the race runs
+  from point 1 in the order the points were added and the loop closes from the last point back to point 1. Drag a
+  numbered handle to move it. A selected handle moves with the arrow keys (Shift: 10 px) and Delete or Backspace removes it. Points stay
+  inside the 1600 × 900 space as whole numbers; at most 64.
+- **Toolbar.** Start from a preset (a copy of its points to modify), Clear, Delete point, Reverse direction (same
+  start point, opposite way).
+- **Checks.** `validateTrack` runs on every change; the editor lists the issues or says the track is valid, and
+  notes that the drawing is used only while Track is set to Custom (it cannot change that field).
+- **Suggestions** (`ui/track-editor-suggest.ts`). While the track is invalid (from four points on), the editor looks
+  for the smallest single change that makes it valid: moving one point (near the marked places, or any point when
+  the issue has no place) by up to 260 px, or adding one point beside a side next to them. Candidates are tried
+  nearest first and checked with `validateTrack`, in slices between frames, starting 250 ms after the last edit and
+  dropped by any edit or drag. A change that makes the track valid wins; otherwise the one that brings it closest
+  (validation gets further through the rules, else the first failing rule is less far off, else fewer rules fail),
+  and applying it leads to the next suggestion. The suggestion is drawn as a green mark with dashed lines from the
+  point or its neighbours, described in the status, and applied only with **Apply suggestion**. With no single
+  change that helps, the editor says so.
+- **Value.** Every edit sets the field to `{ "points": [[x, y], …] }` (a drag sets it when it ends); with no points
+  the field is empty.
 
 ## 7. Screens
 
@@ -262,14 +294,15 @@ Every string goes through `context.t()`.
 ## 9. Configuration
 
 One flat `configurationSchema` (strict Zod object) in `src/contracts.ts`, so the room-creation form can render it.
-Empty fields take the defaults. Each field has a label and help text through Zod `.meta({ title, description })`;
-without them the form shows the raw field name. These labels are not localized by the platform, so they are
-written in English.
+Empty fields take the defaults. Each field's label and help (`.meta({ title, description })`) and each option's label
+(`x-vuoo-option-labels`) are keys of the game catalogs, `superautorama.config.<field>.title`, `.description` and
+`.option.<value>` (ADR-0018); the form shows them in the creator's language, and the conformance test checks that
+every one exists in both locales.
 
 | Field             | Form input | Default    | Range / values                                                                   |
 | ----------------- | ---------- | ---------- | -------------------------------------------------------------------------------- |
 | `trackPreset`     | enum       | `classic`  | `classic`, `oval`, `figure8`, `hairpins`, `grandprix`, `custom`                  |
-| `track`           | JSON       | —          | `{ "points": [[x, y], …] }`; required if, and only if, `trackPreset` is `custom` |
+| `track`           | track editor (§6), JSON as fallback | — | `{ "points": [[x, y], …] }`; required if, and only if, `trackPreset` is `custom` |
 | `lanes`           | integer    | 5          | 1–5                                                                              |
 | `laps`            | integer    | 7 (see O1) | 1–20                                                                             |
 | `difficulty`      | number     | 1.0        | 0.5–2.0                                                                          |
@@ -278,7 +311,8 @@ written in English.
 | `finish`          | enum       | `grace`    | `first`, `grace`, `all`                                                          |
 | `graceMs`         | integer    | 15000      | 1000–120000; used only with `grace`                                              |
 
-`track` with any preset other than `custom` is refused, so a pasted track is never silently ignored.
+`track` with any preset other than `custom` is refused, so a drawn or pasted track is never silently ignored. The
+field names the game's `track` editor with `.meta({ [CONFIG_EDITOR_META_KEY]: 'track' })`.
 
 ## 10. Commands, events and state
 
@@ -319,7 +353,7 @@ Copied from `experiences/template` and renamed (`template` → `superautorama`, 
 experiences/superautorama/src/
 ├── index.ts                 # manifest (§2), commands, events, create()
 ├── contracts.ts             # configuration schema (§9), command/event schemas (§10), wire state
-├── catalogs.ts, locales/    # pt-BR, en-GB
+├── catalogs.ts, locales/    # pt-BR, en-GB (UI and track editor)
 ├── assets/icon.svg
 ├── rules/                   # pure: no timers, DOM or I/O
 │   ├── track.ts             # spline, arc-length table, curvature, crossings, validation
@@ -333,13 +367,16 @@ experiences/superautorama/src/
 │   ├── renderer.ts          # Renderer interface
 │   ├── canvas2d-renderer.ts # the only Renderer for now
 │   ├── controller.ts        # mount(); phone screens (§7)
-│   └── input-sender.ts      # coalesced throttle sending (§4)
+│   ├── input-sender.ts      # coalesced throttle sending (§4)
+│   ├── editors.ts           # `editors` entrypoint: the `track` editor of the room-creation form (§6)
+│   ├── track-editor.ts      # the editor's DOM, pointer and keyboard input, preview
+│   └── track-editor-model.ts # pure: point edits, value parsing, issue messages
 └── conformance.test.ts
 ```
 
 - The server loop follows Stackles: `setInterval` behind an injected `Scheduler`, a fixed-step accumulator with
   bounded catch-up, and timers cleared in `stop()` and `dispose()`. Tests drive it with a fake clock.
-- Registration: `apps/server/src/experiences.ts`, `apps/web/src/experiences.ts` (controller and display),
+- Registration: `apps/server/src/experiences.ts`, `apps/web/src/experiences.ts` (controller, display and editors),
   `apps/web/src/experience-catalogs.ts`, `apps/display/src/experiences.ts`; and `@vuoo/superautorama` as a
   `workspace:*` dependency of `apps/server`, `apps/web`, `apps/e2e` and `apps/display`.
 
@@ -367,8 +404,6 @@ Replacing the engine means writing one new `Renderer`; adding p5.js or another l
   How they are picked up and triggered is open. The rules should leave room for a per-car "deslot immune" flag
   and per-lane hazards.
 
-- **Track editor**: a small standalone page to draw a track by clicking, using `rules/track.ts` for validation and
-  `scene.ts` for the preview; it outputs the `track` JSON to paste.
 - **Analog tuning**: a finer slider, or pressure input where the phone supports it.
 
 ## 14. Open questions
@@ -378,10 +413,12 @@ Replacing the engine means writing one new `Renderer`; adding p5.js or another l
   minutes raise `laps` (up to 20) or `difficulty`. Check in playtests.
 - **O2 — physics constants.** All values in §5 are starting points.
 - **O3 — power-up details** (§13).
-- **O4 — form labels.** The configuration labels and help (`.meta()`) are English for every locale, because the
-  platform does not localize them yet; CIATEC was asked whether a PR may propose a way to translate them.
-- **O5 — why a track is invalid.** The form does not show `validateTrack`'s reason (see §6); the track editor
-  (§13) is the planned answer.
+- **O4 — form labels.** Closed: the configuration labels, help and option labels are catalog keys (§9, ADR-0018),
+  shown in the creator's language; the track editor names the Track field and its Custom option as the form shows
+  them.
+- **O5 — why a track is invalid.** Closed: the track editor (§6) lists `validateTrack`'s issues in the creator's
+  language and marks where they are. A configuration sent without the editor (raw JSON) is still refused with the
+  field path only.
 
 ## 15. MVP acceptance checklist
 
@@ -396,6 +433,9 @@ Replacing the engine means writing one new `Renderer`; adding p5.js or another l
 - [ ] Results and the room leaderboard show colour, nickname and times.
 - [ ] All five presets render, including bridges on `figure8` and `grandprix`; an invalid `custom` track is refused
       at room creation.
+- [ ] The track editor draws a custom track in the room-creation form (add, drag, delete, start from a preset,
+      reverse) with points in the order they were added, shows why a track is invalid in both locales, suggests a
+      change towards a valid track that **Apply suggestion** carries out, and the room races on the drawn track.
 - [ ] `throttleMode: 'analog'` shows the slider and drives the car proportionally.
 - [ ] Conformance suite (`runExperienceConformance`), `rules/` unit tests, server tests with a fake clock, and an
       E2E in both locales pass.

@@ -87,6 +87,9 @@ and a `host` example for every command that allows the host.
 | QA-S09 | Handling of timeout, exceptions and shutdown; the other rooms continue |
 | QA-S10 | Compatibility with the declared SDK version |
 
+A game with configuration editors ([experience-sdk.md](experience-sdk.md) §11.1) also checks that
+`missingConfigEditors(definition, module)` is empty: every editor its schema names is exported by `./editors`.
+
 ### 6.3. Isolation and authorization
 
 Origin: [architecture.md](architecture.md) §8.

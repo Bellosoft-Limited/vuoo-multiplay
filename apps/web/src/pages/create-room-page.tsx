@@ -23,17 +23,23 @@ import {
 import { useEffect, useMemo, useState, type SyntheticEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
+import { createTranslator, type Catalogs } from '@vuoo/i18n';
+
 import { describeApiError } from '../api.js';
 import { useAuth } from '../auth.js';
 import {
   buildConfig,
   configFieldsFrom,
   initialConfigValues,
+  localizeConfigFields,
   type ConfigField,
   type ConfigValues,
 } from '../config-form.js';
+import { loadExperienceCatalogs } from '../experience-catalogs.js';
+import { experienceConfigEditors } from '../experiences.js';
 import { useT, useUiLocale, type AdminTranslator } from '../i18n.js';
 import { localeName } from '../ui-locale.js';
+import { ConfigEditorInput, type ConfigEditorInputProps } from './config-editor-input.js';
 
 /** Participant limit applied by the contract when the field is empty. */
 const DEFAULT_MAX_PARTICIPANTS = createRoomRequestSchema.parse({
@@ -90,6 +96,37 @@ export function CreateRoomPage() {
   useEffect(() => {
     setConfigValues(initialConfigValues(configFields));
   }, [configFields]);
+
+  // The labels of the settings are keys of the experience catalogs (ADR-0018): they are shown once the catalogs
+  // are loaded, in the interface language. Without catalogs (none registered, or the download failed) the texts show
+  // as the schema gives them.
+  const [loadedCatalogs, setLoadedCatalogs] = useState<{
+    key: string;
+    catalogs: Catalogs | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!experienceKey) return;
+    let active = true;
+    void loadExperienceCatalogs([experienceKey]).then((loaded) => {
+      if (active)
+        setLoadedCatalogs({
+          key: experienceKey,
+          catalogs: loaded[experienceKey]?.catalogs ?? null,
+        });
+    });
+    return () => {
+      active = false;
+    };
+  }, [experienceKey]);
+  const catalogsReady = loadedCatalogs?.key === experienceKey;
+  const shownFields = useMemo(() => {
+    const catalogs = catalogsReady ? loadedCatalogs.catalogs : null;
+    // Only the experience's own catalogs: a label cannot name a platform message.
+    const translate = catalogs ? createTranslator(uiLocale, catalogs) : null;
+    return localizeConfigFields(configFields, (text) =>
+      translate?.has(text) ? translate(text) : text,
+    );
+  }, [configFields, catalogsReady, loadedCatalogs, uiLocale]);
 
   // The room can only use a locale its experience supports: keep the UI default when possible, else the first one.
   useEffect(() => {
@@ -266,18 +303,34 @@ export function CreateRoomPage() {
               <legend className="px-1 text-sm font-medium">
                 {t('admin.createRoom.config.legend')}
               </legend>
-              {configFields.map((field) => (
-                <ConfigInput
-                  key={field.name}
-                  field={field}
-                  value={configValues[field.name]}
-                  error={fieldErrors[`config.${field.name}`]}
-                  t={t}
-                  onChange={(value) => {
-                    setConfigValues((current) => ({ ...current, [field.name]: value }));
-                  }}
-                />
-              ))}
+              {!catalogsReady && (
+                <p className="text-sm text-muted-foreground">{t('common.status.loading')}</p>
+              )}
+              {catalogsReady &&
+                shownFields.map((field) => (
+                  <ConfigInput
+                    key={`${experienceKey}:${field.name}`}
+                    field={field}
+                    value={configValues[field.name]}
+                    error={fieldErrors[`config.${field.name}`]}
+                    t={t}
+                    editor={
+                      field.editor && Object.hasOwn(experienceConfigEditors, experienceKey)
+                        ? {
+                            registry: experienceConfigEditors,
+                            experienceKey,
+                            editor: field.editor,
+                            fields: configFields,
+                            values: configValues,
+                            locale: uiLocale,
+                          }
+                        : undefined
+                    }
+                    onChange={(value) => {
+                      setConfigValues((current) => ({ ...current, [field.name]: value }));
+                    }}
+                  />
+                ))}
             </fieldset>
           )}
 
@@ -328,17 +381,26 @@ function Field({
   );
 }
 
+/** What a field with an experience editor (ADR-0017) needs besides its own value. */
+type ConfigEditorTarget = Pick<
+  ConfigEditorInputProps,
+  'registry' | 'experienceKey' | 'editor' | 'fields' | 'values' | 'locale'
+>;
+
 function ConfigInput({
   field,
   value,
   error,
   t,
+  editor,
   onChange,
 }: {
   t: AdminTranslator;
   field: ConfigField;
   value: string | boolean | undefined;
   error: string | undefined;
+  /** Set when the experience supplies an editor for this JSON field. */
+  editor: ConfigEditorTarget | undefined;
   onChange: (value: string | boolean) => void;
 }) {
   const id = `config-${field.name}`;
@@ -368,6 +430,17 @@ function ConfigInput({
   }
 
   const text = typeof value === 'string' ? value : '';
+  const json = (
+    <textarea
+      id={id}
+      className="min-h-20 rounded-md border border-input bg-background px-3 py-2 font-mono text-sm"
+      value={text}
+      aria-invalid={invalid}
+      onChange={(event) => {
+        onChange(event.target.value);
+      }}
+    />
+  );
   return (
     <Field id={id} label={label} error={error}>
       {field.kind === 'enum' ? (
@@ -383,20 +456,18 @@ function ConfigInput({
           <option value="">{t('admin.createRoom.choose')}</option>
           {field.options?.map((option) => (
             <option key={option} value={option}>
-              {option}
+              {field.optionLabels?.[option] ?? option}
             </option>
           ))}
         </select>
       ) : field.kind === 'json' ? (
-        <textarea
-          id={id}
-          className="min-h-20 rounded-md border border-input bg-background px-3 py-2 font-mono text-sm"
-          value={text}
-          aria-invalid={invalid}
-          onChange={(event) => {
-            onChange(event.target.value);
-          }}
-        />
+        editor ? (
+          <ConfigEditorInput {...editor} field={field} t={t} onChange={onChange}>
+            {json}
+          </ConfigEditorInput>
+        ) : (
+          json
+        )
       ) : (
         <Input
           id={id}

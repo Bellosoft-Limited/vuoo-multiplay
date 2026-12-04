@@ -1,0 +1,353 @@
+// @vitest-environment happy-dom
+import type { ConfigEditorContext, ConfigEditorValues } from '@vuoo/experience-sdk/client';
+import { createTestTranslator } from '@vuoo/experience-sdk/testing';
+import type { Locale } from '@vuoo/i18n';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { catalogs } from '../catalogs.js';
+import { validateTrack } from '../rules/track.js';
+import { TRACK_PRESETS } from '../rules/tracks/index.js';
+import { editors } from './editors.js';
+import type { Renderer } from './renderer.js';
+import type { Scene } from './scene.js';
+import { mountTrackEditor } from './track-editor.js';
+
+function harness(options: { value?: unknown; values?: ConfigEditorValues; locale?: Locale } = {}) {
+  const locale = options.locale ?? 'en-GB';
+  let values: ConfigEditorValues = options.values ?? { trackPreset: 'custom', lanes: 3 };
+  const listeners = new Set<() => void>();
+  const changes: unknown[] = [];
+  const context: ConfigEditorContext = {
+    locale,
+    t: createTestTranslator(locale, catalogs),
+    field: 'track',
+    value: options.value,
+    onChange: (value) => changes.push(value),
+    getValues: () => values,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+  return {
+    context,
+    changes,
+    listeners,
+    setValues(next: ConfigEditorValues) {
+      values = next;
+      listeners.forEach((listener) => {
+        listener();
+      });
+    },
+  };
+}
+
+function fakeRenderer() {
+  const scenes: Scene[] = [];
+  const calls: string[] = [];
+  const renderer: Renderer = {
+    mount: () => calls.push('mount'),
+    draw: (scene) => scenes.push(scene),
+    resize: () => calls.push('resize'),
+    destroy: () => calls.push('destroy'),
+  };
+  return { renderer, scenes, calls };
+}
+
+const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+const q = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const handles = () => [...document.querySelectorAll<HTMLButtonElement>('.sa-ed-handle')];
+const issueCodes = () =>
+  [...document.querySelectorAll<HTMLElement>('.sa-ed-issues li')].map((li) => li.dataset.code);
+
+/** Gives the stage a 16:9 box of 800 × 450 px at the origin, so 1 px on screen is 2 virtual px. */
+function sizeStage(): HTMLElement {
+  const stage = q('superautorama-editor-stage');
+  if (!stage) throw new Error('no stage');
+  stage.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, width: 800, height: 450, right: 800, bottom: 450, x: 0, y: 0 }) as DOMRect;
+  return stage;
+}
+
+function pointer(target: Element, type: string, x: number, y: number) {
+  target.dispatchEvent(
+    new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 1, button: 0 }),
+  );
+}
+
+const ELLIPSE = {
+  points: Array.from({ length: 16 }, (_, i): [number, number] => {
+    const angle = (i / 16) * 2 * Math.PI;
+    return [Math.round(800 + 600 * Math.cos(angle)), Math.round(450 + 300 * Math.sin(angle))];
+  }),
+};
+
+describe('track editor', () => {
+  let unmount: (() => void) | null = null;
+  afterEach(() => {
+    unmount?.();
+    unmount = null;
+    document.body.replaceChildren();
+  });
+
+  function mount(h: ReturnType<typeof harness>, renderer = fakeRenderer().renderer) {
+    const element = document.createElement('div');
+    document.body.append(element);
+    unmount = mountTrackEditor(element, h.context, () => renderer);
+    return element;
+  }
+
+  it('is the `track` editor of the editors entrypoint', () => {
+    expect(typeof editors.track).toBe('function');
+  });
+
+  it('starts from the field value and draws the real track with its scenery', async () => {
+    const h = harness({ value: ELLIPSE });
+    const fake = fakeRenderer();
+    mount(h, fake.renderer);
+    expect(handles()).toHaveLength(16);
+    expect(handles()[0]?.dataset.start).toBe('true');
+    expect(handles()[0]?.getAttribute('aria-label')).toBe(
+      'Point 1, start/finish line: x 1,400, y 450',
+    );
+    expect(handles()[0]?.textContent).toBe('1');
+    await frame();
+    const layers = fake.scenes.at(-1)?.layers.map((layer) => layer.name);
+    expect(layers).toEqual(['grass', 'track', 'bridges', 'scenery', 'overlays']);
+    expect(q('superautorama-editor-status')?.dataset.valid).toBe('true');
+    expect(q('superautorama-editor-status')?.textContent).toMatch(
+      /^Valid track: a lap is about [\d,]+ px\.$/,
+    );
+    expect(q('superautorama-editor-notice')?.hidden).toBe(true);
+    expect(h.changes).toEqual([]);
+  });
+
+  it('ignores a field value that is not a track', async () => {
+    const h = harness({ value: { points: [[1, 'x']] } });
+    const fake = fakeRenderer();
+    mount(h, fake.renderer);
+    expect(handles()).toHaveLength(0);
+    await frame();
+    // Grass and marks only, and the reason in the form's language.
+    expect(fake.scenes.at(-1)?.layers.map((layer) => layer.name)).toEqual(['grass', 'overlays']);
+    expect(issueCodes()).toEqual(['POINT_COUNT']);
+    expect(q('superautorama-editor-status')?.textContent).toContain(
+      'Add at least 4 points: the track has none yet.',
+    );
+  });
+
+  it('adds points by clicking empty ground and emits integer points', async () => {
+    const h = harness();
+    const fake = fakeRenderer();
+    mount(h, fake.renderer);
+    const stage = sizeStage();
+    stage.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 100.3, clientY: 50 }));
+    stage.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 700, clientY: 50 }));
+    stage.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 700, clientY: 400 }));
+    expect(h.changes.at(-1)).toEqual({
+      points: [
+        [201, 100],
+        [1400, 100],
+        [1400, 800],
+      ],
+    });
+    expect(handles()).toHaveLength(3);
+    await frame();
+    // Fewer than four points: the control polygon and the issue, without crashing.
+    expect(fake.scenes.at(-1)?.layers.map((layer) => layer.name)).toEqual(['grass', 'overlays']);
+    expect(fake.scenes.at(-1)?.layers.at(-1)?.shapes.length).toBeGreaterThan(0);
+    expect(issueCodes()).toEqual(['POINT_COUNT']);
+    expect(document.querySelector('.sa-ed-count')?.textContent).toBe('3 points');
+  });
+
+  it('adds every new point after the last one, in click order, even beside a side of the loop', () => {
+    const h = harness({
+      value: {
+        points: [
+          [400, 200],
+          [1200, 200],
+          [1200, 700],
+          [400, 700],
+        ],
+      },
+    });
+    mount(h);
+    const stage = sizeStage();
+    // Right beside the side from point 2 to point 3 (1200, 200 → 1200, 700): still becomes point 5.
+    stage.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 625, clientY: 225 }));
+    expect(h.changes.at(-1)).toEqual({
+      points: [
+        [400, 200],
+        [1200, 200],
+        [1200, 700],
+        [400, 700],
+        [1250, 450],
+      ],
+    });
+    expect(handles().at(-1)?.textContent).toBe('5');
+  });
+
+  it('suggests a change that makes an invalid track valid, and applies it', async () => {
+    const points = TRACK_PRESETS.classic.points.map(([x, y], i) =>
+      i === 3 ? [x + 140, y + 90] : [x, y],
+    );
+    const h = harness({ value: { points }, values: { trackPreset: 'custom', lanes: 5 } });
+    const fake = fakeRenderer();
+    mount(h, fake.renderer);
+    await frame();
+    expect(issueCodes()).toEqual(['TOO_TIGHT']);
+    expect(q('superautorama-editor-suggestion')?.textContent).toContain('Looking for a change');
+    await vi.waitFor(
+      () => {
+        expect(q('superautorama-editor-suggestion')?.dataset.state).toBe('found');
+      },
+      { timeout: 5000, interval: 20 },
+    );
+    expect(q('superautorama-editor-suggestion')?.textContent).toMatch(
+      /^Suggestion: move point \d+ to the green mark\. That makes the track valid\./,
+    );
+    // The green mark is drawn over the preview.
+    await frame();
+    const overlay = JSON.stringify(fake.scenes.at(-1)?.layers.at(-1)?.shapes);
+    expect(overlay).toContain('rgb(46,204,113)');
+
+    q('superautorama-editor-apply')?.click();
+    const applied = h.changes.at(-1) as { points: [number, number][] };
+    expect(validateTrack(applied, 5)).toEqual([]);
+    await frame();
+    expect(q('superautorama-editor-status')?.dataset.valid).toBe('true');
+    expect(q('superautorama-editor-suggestion')).toBeNull();
+  });
+
+  it('drags a point and emits once, when the drag ends', () => {
+    const h = harness({ value: ELLIPSE });
+    mount(h);
+    sizeStage();
+    const handle = handles()[4];
+    if (!handle) throw new Error('no handle');
+    pointer(handle, 'pointerdown', 400, 225);
+    pointer(handle, 'pointermove', 410, 230);
+    pointer(handle, 'pointermove', 420, 240);
+    expect(h.changes).toEqual([]);
+    expect(handle.dataset.selected).toBe('true');
+    pointer(handle, 'pointerup', 420, 240);
+    expect(h.changes).toHaveLength(1);
+    expect((h.changes[0] as { points: number[][] }).points[4]).toEqual([840, 480]);
+    // Clicking a handle never adds a point.
+    handle.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 420, clientY: 240 }));
+    expect(handles()).toHaveLength(16);
+  });
+
+  it('moves the selected point with the arrow keys and deletes it', () => {
+    const h = harness({ value: ELLIPSE });
+    mount(h);
+    const handle = handles()[2];
+    if (!handle) throw new Error('no handle');
+    handle.focus();
+    handle.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowLeft' }));
+    handle.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown', shiftKey: true }),
+    );
+    const moved = h.changes.at(-1) as { points: number[][] };
+    const [x, y] = ELLIPSE.points[2] ?? [0, 0];
+    expect(moved.points[2]).toEqual([x - 1, y + 10]);
+    expect((q('superautorama-editor-delete') as HTMLButtonElement | null)?.disabled).toBe(false);
+    handle.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Delete' }));
+    expect((h.changes.at(-1) as { points: number[][] }).points).toHaveLength(15);
+    expect(handles()).toHaveLength(15);
+    // The previous point is selected, so deleting can go on.
+    expect(handles()[1]?.dataset.selected).toBe('true');
+    q('superautorama-editor-delete')?.click();
+    expect(handles()).toHaveLength(14);
+  });
+
+  it('starts from a preset, reverses it and clears it', () => {
+    const h = harness();
+    mount(h);
+    const select = q('superautorama-editor-preset') as HTMLSelectElement | null;
+    if (!select) throw new Error('no select');
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      'Choose a track…',
+      'Classic',
+      'Oval',
+      'Figure eight',
+      'Hairpins',
+      'Grand Prix',
+    ]);
+    select.value = 'oval';
+    select.dispatchEvent(new Event('change'));
+    expect(h.changes.at(-1)).toEqual({ points: TRACK_PRESETS.oval.points });
+    expect(select.value).toBe('');
+    q('superautorama-editor-reverse')?.click();
+    const reversed = (h.changes.at(-1) as { points: number[][] }).points;
+    expect(reversed[0]).toEqual(TRACK_PRESETS.oval.points[0]);
+    expect(reversed[1]).toEqual(TRACK_PRESETS.oval.points.at(-1));
+    q('superautorama-editor-clear')?.click();
+    expect(h.changes.at(-1)).toBeUndefined();
+    expect(h.changes).toHaveLength(3);
+    expect(handles()).toHaveLength(0);
+  });
+
+  it('says when the drawn track is not used and follows the other fields', async () => {
+    const h = harness({ value: ELLIPSE, values: { trackPreset: 'oval', lanes: 5 } });
+    const fake = fakeRenderer();
+    mount(h, fake.renderer);
+    const notice = q('superautorama-editor-notice');
+    expect(notice?.hidden).toBe(false);
+    expect(notice?.textContent).toContain('“Custom”');
+    await frame();
+    const drawn = fake.scenes.length;
+    const widthAt5 = fake.scenes.at(-1)?.layers[1]?.shapes;
+    h.setValues({ trackPreset: 'custom', lanes: 1 });
+    expect(notice?.hidden).toBe(true);
+    await frame();
+    expect(fake.scenes.length).toBeGreaterThan(drawn);
+    // One lane: a narrower road, built again.
+    expect(fake.scenes.at(-1)?.layers[1]?.shapes).not.toBe(widthAt5);
+  });
+
+  it('lists the issues in the form language and marks where they are', async () => {
+    // A circle too close to the top edge for five lanes.
+    const close = {
+      points: Array.from({ length: 16 }, (_, i) => {
+        const angle = (i / 16) * 2 * Math.PI;
+        return [Math.round(800 + 300 * Math.cos(angle)), Math.round(350 + 300 * Math.sin(angle))];
+      }),
+    };
+    const h = harness({
+      value: close,
+      values: { trackPreset: 'custom', lanes: 5 },
+      locale: 'pt-BR',
+    });
+    const fake = fakeRenderer();
+    mount(h, fake.renderer);
+    await frame();
+    expect(issueCodes()).toEqual(['OUT_OF_BOUNDS']);
+    expect(q('superautorama-editor-status')?.textContent).toContain(
+      'A pista está perto demais da borda',
+    );
+    const marks = fake.scenes
+      .at(-1)
+      ?.layers.at(-1)
+      ?.shapes.filter((shape) => shape.kind === 'circle');
+    expect(marks?.length).toBe(2);
+  });
+
+  it('removes everything it created on unmount', async () => {
+    const h = harness({ value: ELLIPSE });
+    const fake = fakeRenderer();
+    const element = mount(h, fake.renderer);
+    expect(element.children.length).toBeGreaterThan(0);
+    expect(h.listeners.size).toBe(1);
+    unmount?.();
+    unmount = null;
+    expect(element.childNodes).toHaveLength(0);
+    expect(h.listeners.size).toBe(0);
+    expect(fake.calls).toContain('destroy');
+    const drawn = fake.scenes.length;
+    await frame();
+    expect(fake.scenes.length).toBe(drawn);
+  });
+});

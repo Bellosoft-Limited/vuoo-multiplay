@@ -26,5 +26,7 @@
   "stackles.admin.reset": "Restart level",
   "stackles.admin.resetConfirmTitle": "Restart the level?",
   "stackles.admin.resetConfirmBody": "Everyone goes back to the start screen and the level can be started again.",
-  "stackles.admin.resetConfirmAction": "Restart"
+  "stackles.admin.resetConfirmAction": "Restart",
+  "stackles.config.playersOnStage.title": "Players on stage",
+  "stackles.config.playersOnStage.description": "How many players are on stage at once (2 to 8); the others wait in the queue."
 }

@@ -26,5 +26,7 @@
   "stackles.admin.reset": "Reiniciar fase",
   "stackles.admin.resetConfirmTitle": "Reiniciar a fase?",
   "stackles.admin.resetConfirmBody": "Todos voltam para a tela inicial e a fase pode ser iniciada de novo.",
-  "stackles.admin.resetConfirmAction": "Reiniciar"
+  "stackles.admin.resetConfirmAction": "Reiniciar",
+  "stackles.config.playersOnStage.title": "Jogadores na fase",
+  "stackles.config.playersOnStage.description": "Quantos jogadores ficam na fase ao mesmo tempo (de 2 a 8); os outros esperam na fila."
 }

@@ -76,5 +76,9 @@
   "typeshot.patterns.CVV": "consonant + two vowels (pai)",
   "typeshot.patterns.CVVC": "consonant + two vowels + consonant (quar-to)",
   "typeshot.patterns.CCVV": "consonant cluster + two vowels (prai-a)",
-  "typeshot.patterns.VVC": "two vowels + consonant"
+  "typeshot.patterns.VVC": "two vowels + consonant",
+  "typeshot.config.wordsPerGame.title": "Words per round",
+  "typeshot.config.wordsPerGame.description": "How many words fall in a round (5 to 40).",
+  "typeshot.config.lateToleranceMs.title": "Late keystroke tolerance (ms)",
+  "typeshot.config.lateToleranceMs.description": "How far back a keystroke still counts, to make up for slow connections."
 }
