@@ -4,6 +4,15 @@ import { el } from '../dom.js';
 
 export const URGENT_SECONDS = 6;
 
+/**
+ * When the countdown of a move turns urgent. Normal turns use `URGENT_SECONDS`; fast turns turn red in the last 3 s,
+ * and never when the whole move lasts 3 s or less (it would be red from the start).
+ */
+export function urgentAt(turnSeconds: number | null, fastUrgent: number): number {
+  if (turnSeconds === null) return URGENT_SECONDS;
+  return turnSeconds <= fastUrgent ? -1 : fastUrgent;
+}
+
 export const TIMER_CSS = `
 .vm-timer { font-size: 1.75rem; font-weight: 500; margin: 0; padding: .25rem 1.25rem; border-radius: 999px;
   background: var(--vm-raised); box-shadow: 0 0 0 2px var(--vm-border); font-variant-numeric: tabular-nums;

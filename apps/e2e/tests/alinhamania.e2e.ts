@@ -496,3 +496,25 @@ test('move limit: the host sets 6 moves, the counter runs down and equal marks e
     await expect(screen.getByText(rt('alinhamania.game.draw'))).toBeVisible();
   }
 });
+
+test('fast turns: the host picks 5 seconds, everyone sees it and the countdown follows the new time', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'fast');
+  await ana.getByRole('button', { name: rt('alinhamania.lobby.time.fast'), exact: true }).click();
+  await ana
+    .getByRole('button', { name: rt('alinhamania.lobby.time.seconds.option', { seconds: 5 }) })
+    .click();
+  await expect(bia.locator('.vm-summary')).toContainText(
+    rt('alinhamania.lobby.time.summary', { seconds: 5 }),
+  );
+  await hostStart(page, name, t);
+
+  // The whole move lasts at most 5 seconds, against the 20 of a normal turn.
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByRole('timer')).toHaveText(new RegExp(`\\b[1-5]\\b`));
+  }
+});

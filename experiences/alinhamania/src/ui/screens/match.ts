@@ -5,10 +5,11 @@ import { createBoard, type Board } from '../components/board.js';
 import { createMovesLeft } from '../components/moves-left.js';
 import { createScoreboard } from '../components/scoreboard.js';
 import { createToggle } from '../components/toggle.js';
-import { createTimer, type Timer } from '../components/timer.js';
+import { createTimer, urgentAt, type Timer } from '../components/timer.js';
 import type { Selection } from '../controller-model.js';
 import { el } from '../dom.js';
 import { winLengthFor } from '../../rules/board.js';
+import { FAST_URGENT_SECONDS } from '../../rules/match.js';
 import type { Actions, Translate } from '../types.js';
 
 export const MATCH_CSS = `
@@ -73,7 +74,11 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
   if (state.movesLeft) nodes.push(createMovesLeft(doc, state.movesLeft, t));
   let timer: Timer | null = null;
   if (state.phase === 'playing' && state.turnEndsInMs !== null) {
-    timer = createTimer(doc, (seconds) => t('alinhamania.game.timeLeft', { seconds }));
+    timer = createTimer(
+      doc,
+      (seconds) => t('alinhamania.game.timeLeft', { seconds }),
+      urgentAt(state.turnSeconds, FAST_URGENT_SECONDS),
+    );
     nodes.push(timer.node);
   } else if (state.phase === 'finished' && state.turnEndsInMs !== null) {
     // Between two matches of a series: the next one starts by itself when this countdown ends.

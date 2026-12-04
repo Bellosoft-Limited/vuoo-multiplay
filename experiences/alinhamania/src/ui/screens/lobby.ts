@@ -9,7 +9,9 @@ import type { PushStyle, SeriesMode } from '../../contracts.js';
 import { winLengthFor } from '../../rules/board.js';
 import {
   BOARD_SIZES,
+  DEFAULT_FAST_TURN_SECONDS,
   DEFAULT_MOVE_LIMIT,
+  FAST_TURN_SECONDS,
   MOVE_LIMIT_MAX,
   MOVE_LIMIT_MIN,
   MOVE_LIMIT_STEP,
@@ -82,6 +84,48 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
 
 const MODES: readonly SeriesMode[] = ['single', 'bestOf3'];
 const PUSH_STYLES: readonly PushStyle[] = ['classic', 'sliding'];
+
+type TimeChoice = 'normal' | 'fast';
+
+/** The time per move: normal, or fast with the seconds the game host picks among the presets. */
+function timeSetting(doc: Document, options: LobbyOptions): HTMLElement[] {
+  const { state, t } = options;
+  const seconds = state.turnSeconds;
+  const group = createChoiceGroup<TimeChoice>(doc, {
+    label: t('alinhamania.lobby.time.label'),
+    options: [
+      {
+        value: 'normal',
+        label: t('alinhamania.lobby.time.normal'),
+        description: t('alinhamania.lobby.time.normal.description'),
+      },
+      {
+        value: 'fast',
+        label: options.isHost
+          ? t('alinhamania.lobby.time.fast')
+          : t('alinhamania.lobby.time.fastValue', { seconds: seconds ?? 0 }),
+        description: t('alinhamania.lobby.time.fast.description', { seconds: seconds ?? 0 }),
+      },
+    ],
+    selected: seconds === null ? 'normal' : 'fast',
+    editable: options.isHost,
+    onPick: (choice) => {
+      options.actions.chooseTurnTime(choice === 'normal' ? null : DEFAULT_FAST_TURN_SECONDS);
+    },
+  });
+  if (!options.isHost || seconds === null) return [group];
+  const presets = createChoiceGroup<number>(doc, {
+    label: t('alinhamania.lobby.time.seconds.label'),
+    options: FAST_TURN_SECONDS.map((value) => ({
+      value,
+      label: t('alinhamania.lobby.time.seconds.option', { seconds: value }),
+    })),
+    selected: seconds,
+    editable: true,
+    onPick: options.actions.chooseTurnTime,
+  });
+  return [group, presets];
+}
 
 type LimitChoice = 'none' | 'limit';
 
@@ -162,6 +206,7 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
       editable: options.isHost,
       onPick: options.actions.choosePushStyle,
     }),
+    ...timeSetting(doc, options),
     ...limitSetting(doc, options),
   ];
 }
@@ -173,6 +218,9 @@ function summary(doc: Document, options: LobbyOptions): HTMLElement {
     t(`alinhamania.lobby.mode.${state.mode}`),
     t('alinhamania.lobby.size.option', { size: state.size }),
     t(`alinhamania.lobby.push.${state.pushStyle}`),
+    ...(state.turnSeconds === null
+      ? []
+      : [t('alinhamania.lobby.time.summary', { seconds: state.turnSeconds })]),
     ...(state.moveLimit === null
       ? []
       : [t('alinhamania.lobby.limit.summary', { limit: state.moveLimit })]),

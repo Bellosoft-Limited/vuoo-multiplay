@@ -76,5 +76,14 @@
   "alinhamania.game.limitWin": "Team {team} wins on marks!",
   "alinhamania.game.draw": "It is a draw!",
   "alinhamania.game.matchDraw": "Draw! This match is played again.",
-  "alinhamania.game.seriesDraw": "The series ends in a draw!"
+  "alinhamania.game.seriesDraw": "The series ends in a draw!",
+  "alinhamania.lobby.time.label": "Time per move",
+  "alinhamania.lobby.time.normal": "Normal",
+  "alinhamania.lobby.time.fast": "Fast",
+  "alinhamania.lobby.time.fastValue": "Fast, {seconds} s",
+  "alinhamania.lobby.time.normal.description": "Each move has 20 seconds.",
+  "alinhamania.lobby.time.fast.description": "Each move has {seconds} seconds. A turn that runs out is lost, and three lost in a row end the match.",
+  "alinhamania.lobby.time.seconds.label": "Seconds per move",
+  "alinhamania.lobby.time.seconds.option": "{seconds} s",
+  "alinhamania.lobby.time.summary": "{seconds} s per move"
 }

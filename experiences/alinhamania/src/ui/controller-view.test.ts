@@ -25,6 +25,7 @@ const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   mode: 'single',
   pushStyle: 'classic',
   series: null,
+  turnSeconds: null,
   moveLimit: null,
   movesLeft: null,
   draw: false,
@@ -1259,5 +1260,69 @@ describe('move limit', () => {
     );
     expect(text()).toContain('The series ends in a draw!');
     expect(button('Next match')).toBeUndefined();
+  });
+});
+
+describe('fast turns', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
+  const guest = { participantId: 'p-bia', isHost: false };
+  const text = () => document.body.textContent;
+  const timerNode = () => document.querySelector('[role="timer"]');
+
+  it('lets the game host pick fast turns, then 3, 5 or 8 seconds', () => {
+    const { context, sendCommand, update } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(button('Normal')?.getAttribute('aria-pressed')).toBe('true');
+    expect(button('5 s')).toBeUndefined();
+    button('Fast')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.time.set', { seconds: 8 });
+    update({ publicState: lobby({ turnSeconds: 8 }) });
+    expect(button('Fast')?.getAttribute('aria-pressed')).toBe('true');
+    expect(button('8 s')?.getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain('Each move has 8 seconds');
+    expect(document.querySelector('.vm-summary')?.textContent).toContain('8 s per move');
+    button('3 s')?.click();
+    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.time.set', { seconds: 3 });
+    button('Normal')?.click();
+    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.time.set', { seconds: null });
+  });
+
+  it('shows the pick to the others without controls', () => {
+    const { context } = harness(guest, lobby({ turnSeconds: 5 }), guestPrivate);
+    mountGameController(document.body, context);
+    expect(text()).toContain('Fast, 5 s');
+    expect(button('Fast')).toBeUndefined();
+    expect(button('3 s')).toBeUndefined();
+  });
+
+  it('turns red in the last 3 seconds of a fast move', () => {
+    const at = (turnSeconds: number | null, turnEndsInMs: number) => {
+      document.body.replaceChildren();
+      const { context } = harness(player, playing({ turnSeconds, turnEndsInMs }), hostPrivate);
+      mountGameController(document.body, context);
+      return timerNode()?.classList.contains('vm-timer-urgent');
+    };
+    expect(at(8, 6_000)).toBe(false);
+    expect(at(8, 3_000)).toBe(true);
+    expect(at(8, 2_100)).toBe(true);
+    expect(at(5, 4_000)).toBe(false);
+    expect(at(5, 3_000)).toBe(true);
+  });
+
+  it('never turns red when the whole move lasts 3 seconds', () => {
+    const { context } = harness(
+      player,
+      playing({ turnSeconds: 3, turnEndsInMs: 1_000 }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(timerNode()?.classList.contains('vm-timer-urgent')).toBe(false);
+  });
+
+  it('keeps the red at 6 seconds for normal turns', () => {
+    const { context } = harness(player, playing({ turnEndsInMs: 6_000 }), hostPrivate);
+    mountGameController(document.body, context);
+    expect(timerNode()?.classList.contains('vm-timer-urgent')).toBe(true);
   });
 });
