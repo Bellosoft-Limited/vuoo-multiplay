@@ -58,6 +58,8 @@ export interface BoardOptions {
   animate: boolean;
   /** The entry selected before a redraw, so the selection survives a new state. */
   selection: Selection | null;
+  /** Whether the preview of the move (faded marks and the highlighted line) is drawn. */
+  preview: boolean;
   t: Translate;
   onPush: (edge: Edge, index: number) => void;
 }
@@ -65,6 +67,8 @@ export interface BoardOptions {
 export interface Board {
   node: HTMLElement;
   selection(): Selection | null;
+  /** Turns the preview on or off in place, keeping the selected entry. */
+  setPreview(on: boolean): void;
   /** Handles a key press; returns true when the board used it. */
   handleKey(event: KeyboardEvent): boolean;
 }
@@ -75,6 +79,7 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
   const { state, canMove, mySide, t } = options;
   const { size } = state;
   let selection = canMove ? options.selection : null;
+  let preview = options.preview;
   const entries = new Map<string, HTMLButtonElement>();
   const cells: HTMLElement[] = [];
 
@@ -83,10 +88,12 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     lineCells(entry, size)[entry.edge === 'left' || entry.edge === 'top' ? 0 : size - 1] ?? -1;
 
   function paintSelection(): void {
-    const lit = new Set(selection && canMove ? lineCells(selection, size) : []);
+    const lit = new Set(selection && canMove && preview ? lineCells(selection, size) : []);
     // The preview is the rule itself applied to the board: every cell the push changes shows its new mark faded.
     const after =
-      selection && canMove && mySide ? push(state.board, size, mySide, selection).board : null;
+      selection && canMove && preview && mySide
+        ? push(state.board, size, mySide, selection).board
+        : null;
     const selectedKey = selection ? entryKey(selection.edge, selection.index) : null;
     for (const [key, entry] of entries) {
       const on = canMove && key === selectedKey;
@@ -183,6 +190,10 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
   return {
     node,
     selection: () => selection,
+    setPreview(on) {
+      preview = on;
+      paintSelection();
+    },
     handleKey(event) {
       if (!canMove || event.ctrlKey || event.metaKey || event.altKey) return false;
       if (event.key === 'Enter' || event.key === ' ') {

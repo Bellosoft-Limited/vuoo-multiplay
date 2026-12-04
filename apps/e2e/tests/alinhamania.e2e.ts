@@ -385,3 +385,39 @@ test('board size: the host picks 3 x 3, everyone sees it and three in a row win'
     await expect(screen.getByText(rt('alinhamania.game.win', { team }))).toBeVisible();
   }
 });
+
+test('move preview: each player turns their own preview off without affecting the other', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { mover, other } = await startMatch({ page, newContext, t, rt }, 'preview');
+  const entry = rt('alinhamania.game.edge.left', { number: 2 });
+  const preview = '[class*="vm-preview-"]';
+
+  // On by default: choosing an entry shows the faded mark where the piece will land.
+  await mover.getByRole('button', { name: entry }).hover();
+  await expect(mover.locator(preview)).toHaveCount(1);
+
+  // Off for the mover only: the faded mark and the line highlight go.
+  const switchName = rt('alinhamania.game.preview');
+  await mover.getByRole('switch', { name: switchName }).click();
+  await expect(mover.getByRole('switch', { name: switchName })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
+  await expect(mover.locator(preview)).toHaveCount(0);
+  await expect(mover.locator('.vm-line')).toHaveCount(0);
+  // Choosing an entry again highlights it, with no faded mark and no line highlight.
+  await mover.getByRole('button', { name: entry }).hover();
+  await expect(mover.getByRole('button', { name: entry })).toHaveClass(/vm-selected/);
+  await expect(mover.locator(preview)).toHaveCount(0);
+  await expect(mover.locator('.vm-line')).toHaveCount(0);
+
+  // The other player still has it on.
+  await expect(other.getByRole('switch', { name: switchName })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+});

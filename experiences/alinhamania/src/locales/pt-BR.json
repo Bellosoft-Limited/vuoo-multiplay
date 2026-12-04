@@ -49,5 +49,6 @@
   "alinhamania.lobby.size.label": "Tamanho do tabuleiro",
   "alinhamania.lobby.size.option": "{size} × {size}",
   "alinhamania.lobby.size.hint": "{length} em linha vencem",
-  "alinhamania.game.winLength": "{length} em linha vencem"
+  "alinhamania.game.winLength": "{length} em linha vencem",
+  "alinhamania.game.preview": "Prévia da jogada"
 }

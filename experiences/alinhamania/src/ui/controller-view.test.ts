@@ -92,6 +92,7 @@ const edgeButtons = () => [...document.querySelectorAll<HTMLButtonElement>('butt
 
 afterEach(() => {
   document.body.replaceChildren();
+  localStorage.clear();
 });
 
 describe('lobby', () => {
@@ -914,5 +915,95 @@ describe('how many in a row win', () => {
     const { context } = harness(player, finished, hostPrivate);
     mountGameController(document.body, context);
     expect(document.querySelector('.vm-win-length')?.textContent).toBe('4 in a row wins');
+  });
+});
+
+describe('preview toggle', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const toggle = () => document.querySelector<HTMLElement>('[role="switch"]');
+  const entry = (edge: string, index: number) =>
+    edgeButtons().find(
+      (node) => node.dataset['edge'] === edge && node.dataset['index'] === String(index),
+    );
+  const cell = (at: number) => document.querySelector<HTMLElement>(`[data-cell="${String(at)}"]`);
+  const board = () => {
+    const marks = [...EMPTY_BOARD] as GamePublicState['board'];
+    marks[4] = 'O';
+    return marks;
+  };
+  const select = () => entry('left', 1)?.dispatchEvent(new Event('pointerenter'));
+
+  it('is on by default, under the board, for the players', () => {
+    const { context } = harness(player, playing({ board: board() }), hostPrivate);
+    mountGameController(document.body, context);
+    expect(toggle()?.textContent).toBe('Move preview');
+    expect(toggle()?.getAttribute('aria-checked')).toBe('true');
+    select();
+    expect(cell(4)?.textContent).toBe('X');
+    expect(document.querySelectorAll('.vm-line')).toHaveLength(4);
+  });
+
+  it('off hides the faded marks and the line highlight but keeps the selected entry', () => {
+    const { context } = harness(player, playing({ board: board() }), hostPrivate);
+    mountGameController(document.body, context);
+    select();
+    toggle()?.click();
+    expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+    expect(document.querySelectorAll('[class*="vm-preview"]')).toHaveLength(0);
+    expect(document.querySelectorAll('.vm-line')).toHaveLength(0);
+    expect(cell(4)?.textContent).toBe('O');
+    expect(entry('left', 1)?.classList.contains('vm-selected')).toBe(true);
+    expect(entry('left', 1)?.textContent).toBe('X');
+    // Moving the selection with the preview off still changes only the entry.
+    entry('left', 2)?.dispatchEvent(new Event('pointerenter'));
+    expect(entry('left', 2)?.classList.contains('vm-selected')).toBe(true);
+    expect(document.querySelectorAll('.vm-line')).toHaveLength(0);
+  });
+
+  it('on again brings the preview back for the selected entry', () => {
+    const { context } = harness(player, playing({ board: board() }), hostPrivate);
+    mountGameController(document.body, context);
+    select();
+    toggle()?.click();
+    toggle()?.click();
+    expect(cell(4)?.textContent).toBe('X');
+    expect(cell(5)?.textContent).toBe('O');
+  });
+
+  it('is remembered in this browser, also on the next match screen', () => {
+    const first = harness(player, playing({ board: board() }), hostPrivate);
+    const unmount = mountGameController(document.body, first.context);
+    toggle()?.click();
+    expect(localStorage.getItem('alinhamania.preview')).toBe('false');
+    unmount();
+    const second = harness(player, playing({ board: board() }), hostPrivate);
+    mountGameController(document.body, second.context);
+    expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+    select();
+    expect(document.querySelectorAll('[class*="vm-preview"]')).toHaveLength(0);
+    second.update({ publicState: playing({ board: board(), turn: 1 }) });
+    second.update({ publicState: playing({ board: board(), turn: 0 }) });
+    expect(toggle()?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('Space on the focused switch flips it and does not push a mark', () => {
+    const { context, sendCommand } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    select();
+    toggle()?.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('is not sent to the server', () => {
+    const { context, sendCommand } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    toggle()?.click();
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('is not offered to the room host who is not playing', () => {
+    const { context } = harness({ participantId: null, isHost: true }, playing(), null);
+    mountGameController(document.body, context);
+    expect(toggle()).toBeNull();
   });
 });

@@ -15,6 +15,7 @@ import { confirmDialog } from './components/confirm-dialog.js';
 import type { Board } from './components/board.js';
 import type { Timer } from './components/timer.js';
 import { el } from './dom.js';
+import { previewPreference } from './preferences.js';
 import { renderLobby } from './screens/lobby.js';
 import { renderMatch } from './screens/match.js';
 import { CSS } from './styles.js';
@@ -71,6 +72,10 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     },
   };
 
+  // The preview is a choice of this player only: kept in this browser, never sent to the server.
+  const previewSetting = previewPreference(doc);
+  let previewOn = previewSetting.get();
+
   // The server publishes the time left at the moment of each state; the screen counts down from when it received it.
   let anchorState: GamePublicState | null = null;
   let anchorAt = 0;
@@ -86,6 +91,9 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
+    // Space or Enter on a focused switch flips the switch: it must not also push a mark.
+    if (event.target instanceof HTMLElement && event.target.getAttribute('role') === 'switch')
+      return;
     board?.handleKey(event);
   };
   doc.defaultView?.addEventListener('keydown', onKeyDown);
@@ -117,6 +125,14 @@ export function mountGameController(element: HTMLElement, context: Context): () 
           isHost,
           animate,
           selection: previousSelection,
+          preview: {
+            enabled: previewOn,
+            onChange: (enabled) => {
+              previewOn = enabled;
+              previewSetting.set(enabled);
+              board?.setPreview(enabled);
+            },
+          },
           t,
           actions,
         });

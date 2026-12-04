@@ -3,6 +3,7 @@ import type { GamePublicState } from '../../contracts.js';
 import { button } from '../components/button.js';
 import { createBoard, type Board } from '../components/board.js';
 import { createScoreboard } from '../components/scoreboard.js';
+import { createToggle } from '../components/toggle.js';
 import { createTimer, type Timer } from '../components/timer.js';
 import type { Selection } from '../controller-model.js';
 import { el } from '../dom.js';
@@ -21,6 +22,8 @@ export interface MatchOptions {
   isHost: boolean;
   animate: boolean;
   selection: Selection | null;
+  /** The player's own preview preference, and what to do when they change it. */
+  preview: { enabled: boolean; onChange: (enabled: boolean) => void };
   t: Translate;
   actions: Actions;
 }
@@ -78,10 +81,20 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
     mySide: me?.side ?? null,
     animate: options.animate,
     selection: options.selection,
+    preview: options.preview.enabled,
     t,
     onPush: options.actions.push,
   });
   nodes.push(board.node);
+  if (options.isPlayer) {
+    nodes.push(
+      createToggle(doc, {
+        label: t('alinhamania.game.preview'),
+        checked: options.preview.enabled,
+        onChange: options.preview.onChange,
+      }).node,
+    );
+  }
   if (options.isHost) {
     const controls = el(doc, 'div', 'vm-host-controls');
     if (state.phase === 'finished' && state.series && !state.series.champion) {
