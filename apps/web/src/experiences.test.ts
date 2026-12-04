@@ -1,9 +1,29 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
 import { loadExperienceUi } from '@vuoo/experience-sdk/client';
 import { describe, expect, it } from 'vitest';
 
 import { experienceDisplayUis, experienceUis } from './experiences.js';
 
 // ADR-0008 — the admin loads each experience's `controller` entrypoint (host mode) on demand via import() (ADR-0009).
+
+/**
+ * Experiences the repository ships: every `experiences/<game>` package except the unregistered `template`, with the
+ * key `vuoo.<game>` and whether the package exports a `display` entrypoint. Derived from the packages, so adding or
+ * removing a game never means editing this test.
+ */
+function shippedExperiences(): { key: string; hasDisplay: boolean }[] {
+  const root = fileURLToPath(new URL('../../../experiences/', import.meta.url));
+  return readdirSync(root, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && entry.name !== 'template')
+    .map((entry) => {
+      const manifest = JSON.parse(readFileSync(`${root}${entry.name}/package.json`, 'utf8')) as {
+        exports?: Record<string, unknown>;
+      };
+      return { key: `vuoo.${entry.name}`, hasDisplay: Boolean(manifest.exports?.['./display']) };
+    });
+}
 
 describe('admin interface registry', () => {
   it.each(Object.keys(experienceUis))('%s exports mount', async (key) => {
@@ -14,16 +34,14 @@ describe('admin interface registry', () => {
     await expect(loadExperienceUi(experienceDisplayUis, key)).resolves.toBeTypeOf('function');
   });
 
-  it('includes every experience the repository ships (ADR-0008)', () => {
-    expect(Object.keys(experienceUis)).toEqual([
-      'vuoo.typeshot',
-      'vuoo.stackles',
-      'vuoo.superautorama',
-    ]);
-    expect(Object.keys(experienceDisplayUis)).toEqual([
-      'vuoo.typeshot',
-      'vuoo.stackles',
-      'vuoo.superautorama',
-    ]);
+  it('registers every experience the repository ships, and a display only for those that export one (ADR-0008)', () => {
+    const shipped = shippedExperiences();
+    expect(Object.keys(experienceUis).sort()).toEqual(shipped.map((e) => e.key).sort());
+    expect(Object.keys(experienceDisplayUis).sort()).toEqual(
+      shipped
+        .filter((e) => e.hasDisplay)
+        .map((e) => e.key)
+        .sort(),
+    );
   });
 });

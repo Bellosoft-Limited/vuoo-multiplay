@@ -1,0 +1,163 @@
+// The player screen (ADR-0008): player mode when the connection has a seat, host mode when it has host rights,
+// both when the owner also plays. Every rule stays on the server: the screen only sends intentions (pick a side,
+// push through an edge) and renders what it receives. This file only wires the pieces: state, commands, the
+// countdown anchor and the keyboard. The pieces live in `components/` (button, timer, board, confirm dialog),
+// `screens/` (lobby, match) and `theme/` (palette, base styles); each owns its own CSS.
+import type { ExperienceUiContext } from '@vuoo/experience-sdk/client';
+
+import {
+  GAME_COMMANDS,
+  type Edge,
+  type GamePrivateState,
+  type GamePublicState,
+} from '../contracts.js';
+import { confirmDialog } from './components/confirm-dialog.js';
+import type { Board } from './components/board.js';
+import type { Timer } from './components/timer.js';
+import { el } from './dom.js';
+import { previewPreference } from './preferences.js';
+import { renderLobby } from './screens/lobby.js';
+import { renderMatch } from './screens/match.js';
+import { CSS } from './styles.js';
+import type { Actions } from './types.js';
+
+type Context = ExperienceUiContext<GamePublicState, GamePrivateState>;
+
+export function mountGameController(element: HTMLElement, context: Context): () => void {
+  const doc = element.ownerDocument;
+  const { t, viewer } = context;
+  const isPlayer = viewer.participantId !== null;
+
+  const unmounted = new AbortController();
+  const style = el(doc, 'style');
+  style.textContent = CSS;
+  const root = el(doc, 'div', 'vm-root');
+  root.dataset.testid = 'alinhamania-controller';
+  element.append(style, root);
+
+  const actions: Actions = {
+    chooseSide: (side) => {
+      void context.sendCommand(GAME_COMMANDS.chooseSide, { side });
+    },
+    push: (edge: Edge, index: number) => {
+      void context.sendCommand(GAME_COMMANDS.push, { edge, index });
+    },
+    startMatch: () => {
+      void context.sendCommand(GAME_COMMANDS.start, {});
+    },
+    chooseMode: (mode) => {
+      void context.sendCommand(GAME_COMMANDS.setMode, { mode });
+    },
+    chooseSize: (size) => {
+      void context.sendCommand(GAME_COMMANDS.setSize, { size });
+    },
+    nextMatch: () => {
+      void context.sendCommand(GAME_COMMANDS.nextMatch, {});
+    },
+    confirmHostAction: (action) => {
+      void confirmDialog(
+        element,
+        {
+          title: t(`alinhamania.host.${action}ConfirmTitle`),
+          body: t(`alinhamania.host.${action}ConfirmBody`),
+          confirmLabel: t(`alinhamania.host.${action}Confirm`),
+          cancelLabel: t('alinhamania.dialog.cancel'),
+        },
+        unmounted.signal,
+      ).then((confirmed) => {
+        if (!confirmed) return;
+        const command = action === 'restart' ? GAME_COMMANDS.restart : GAME_COMMANDS.backToLobby;
+        void context.sendCommand(command, {});
+      });
+    },
+  };
+
+  // The preview is a choice of this player only: kept in this browser, never sent to the server.
+  const previewSetting = previewPreference(doc);
+  let previewOn = previewSetting.get();
+
+  // The server publishes the time left at the moment of each state; the screen counts down from when it received it.
+  let anchorState: GamePublicState | null = null;
+  let anchorAt = 0;
+  let timer: Timer | null = null;
+  let board: Board | null = null;
+  // The last move already drawn: a move slides its line once, not again on every later state or on the first render.
+  let drawnMove: string | null | undefined;
+
+  function paintTimer(): void {
+    if (!timer || !anchorState) return;
+    const left = (anchorState.turnEndsInMs ?? 0) - (Date.now() - anchorAt);
+    timer.paint(Math.ceil(Math.max(0, left) / 1000));
+  }
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    // Space or Enter on a focused switch flips the switch: it must not also push a mark.
+    if (event.target instanceof HTMLElement && event.target.getAttribute('role') === 'switch')
+      return;
+    board?.handleKey(event);
+  };
+  doc.defaultView?.addEventListener('keydown', onKeyDown);
+
+  const render = () => {
+    const snapshot = context.getSnapshot();
+    const state = snapshot.publicState;
+    const nodes: HTMLElement[] = [];
+    const previousSelection = board?.selection() ?? null;
+    timer = null;
+    board = null;
+    if (state !== anchorState) {
+      anchorState = state;
+      anchorAt = Date.now();
+    }
+    if (state) {
+      const myIndex = snapshot.privateState?.index ?? -1;
+      const isHost = snapshot.privateState?.host === true;
+      if (state.phase === 'lobby') {
+        nodes.push(renderLobby(doc, { state, myIndex, isPlayer, isHost, t, actions }));
+      } else {
+        const moveKey = state.lastMove ? JSON.stringify(state.lastMove) : null;
+        const animate = drawnMove !== undefined && moveKey !== drawnMove;
+        drawnMove = moveKey;
+        const match = renderMatch(doc, {
+          state,
+          myIndex,
+          isPlayer,
+          isHost,
+          animate,
+          selection: previousSelection,
+          preview: {
+            enabled: previewOn,
+            onChange: (enabled) => {
+              previewOn = enabled;
+              previewSetting.set(enabled);
+              board?.setPreview(enabled);
+            },
+          },
+          t,
+          actions,
+        });
+        ({ board, timer } = match);
+        nodes.push(...match.nodes);
+        paintTimer();
+      }
+    }
+    if (!isPlayer && viewer.isHost) {
+      nodes.push(el(doc, 'p', 'vm-muted', t('alinhamania.game.hostOnly')));
+    }
+    const mine = snapshot.privateState?.side ?? null;
+    root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}`;
+    root.replaceChildren(...nodes);
+  };
+  const unsubscribe = context.subscribe(render);
+  render();
+  const tick = setInterval(paintTimer, 250);
+
+  return () => {
+    unmounted.abort();
+    clearInterval(tick);
+    doc.defaultView?.removeEventListener('keydown', onKeyDown);
+    unsubscribe();
+    style.remove();
+    root.remove();
+  };
+}

@@ -10,6 +10,7 @@
   "dependencies": {
     "@vuoo/i18n": "workspace:*",
     "@vuoo/stackles": "workspace:*",
+    "@vuoo/alinhamania": "workspace:*",
     "@vuoo/superautorama": "workspace:*",
     "@vuoo/typeshot": "workspace:*"
   },

@@ -1,0 +1,52 @@
+// Pure helpers of the player screen, kept apart from the DOM so they can be tested alone: which entry the keys
+// select next and which cells a move pushes.
+import type { Edge } from '../rules/board.js';
+
+/** An entry of the board: an edge and a row (`left`, `right`) or column (`top`, `bottom`). */
+export interface Selection {
+  edge: Edge;
+  index: number;
+}
+
+export type NavigationKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
+
+/**
+ * Every entry once, clockwise from the top left: the top edge left to right, the right edge top to bottom, the
+ * bottom edge right to left and the left edge bottom to top.
+ */
+export function entryRing(size: number): Selection[] {
+  const indexes = Array.from({ length: size }, (_, index) => index);
+  return [
+    ...indexes.map((index) => ({ edge: 'top' as const, index })),
+    ...indexes.map((index) => ({ edge: 'right' as const, index })),
+    ...[...indexes].reverse().map((index) => ({ edge: 'bottom' as const, index })),
+    ...[...indexes].reverse().map((index) => ({ edge: 'left' as const, index })),
+  ];
+}
+
+/**
+ * The entry the arrow key moves the mark to: right and down go to the next entry of the ring, left and up to the
+ * previous one. With nothing selected the first entry is chosen.
+ */
+export function moveSelection(
+  current: Selection | null,
+  key: NavigationKey,
+  size: number,
+): Selection {
+  const ring = entryRing(size);
+  const first = ring[0] as Selection;
+  if (!current) return first;
+  const at = ring.findIndex(
+    (entry) => entry.edge === current.edge && entry.index === current.index,
+  );
+  if (at < 0) return first;
+  const step = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1;
+  return ring[(at + step + ring.length) % ring.length] as Selection;
+}
+
+/** Indexes of the board cells the entry pushes: its row or its column, in board order. */
+export function lineCells({ edge, index }: Selection, size: number): number[] {
+  return Array.from({ length: size }, (_, step) =>
+    edge === 'left' || edge === 'right' ? index * size + step : step * size + index,
+  );
+}

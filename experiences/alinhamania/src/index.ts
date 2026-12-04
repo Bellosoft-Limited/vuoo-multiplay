@@ -1,0 +1,98 @@
+// Alinha Mania: tic-tac-toe where every move pushes the whole line (docs/guides/adding-a-game.md). Players join a
+// lobby, pick a side and take turns pushing their mark in from the edges of a 4 x 4 board; four in a row wins.
+import { defineExperience, SDK_VERSION, type PresentationDisplay } from '@vuoo/experience-sdk';
+
+import {
+  chooseSidePayloadSchema,
+  emptyPayloadSchema,
+  GAME_COMMANDS,
+  GAME_EVENTS,
+  gameConfigurationSchema,
+  matchStartedPayloadSchema,
+  moveMadePayloadSchema,
+  pushPayloadSchema,
+  setModePayloadSchema,
+  setSizePayloadSchema,
+  type GameConfiguration,
+} from './contracts.js';
+import { createGame, type GameOptions } from './server/game.js';
+
+export * from './contracts.js';
+export * from './rules/board.js';
+export * from './rules/match.js';
+export * from './rules/series.js';
+export { createGame, type GameOptions } from './server/game.js';
+export { catalogs, type GameKey } from './catalogs.js';
+
+/**
+ * Whether the game has a big screen (ADR-0008, ADR-0016): `none`. Every player has the whole game on their own
+ * screen, with mouse or keyboard, and the creator opens the same screen in host mode.
+ */
+export const DISPLAY = 'none' as PresentationDisplay;
+
+export function defineGame(options: GameOptions = {}) {
+  return defineExperience<GameConfiguration>({
+    manifest: {
+      key: 'vuoo.alinhamania',
+      name: 'Alinha Mania',
+      version: '0.1.0',
+      sdkVersion: SDK_VERSION,
+      locales: ['pt-BR', 'en-GB'],
+      catalog: {
+        title: 'alinhamania.catalog.title',
+        description: 'alinhamania.catalog.description',
+        icon: 'assets/icon.svg',
+        players: { min: 2, max: 4 },
+        order: 100,
+        visibility: 'listed',
+      },
+      description: 'Tic-tac-toe where every move pushes the whole line. Four in a row wins.',
+      presentation: { display: DISPLAY },
+      hostActions: [
+        { command: GAME_COMMANDS.start, label: 'alinhamania.host.start' },
+        { command: GAME_COMMANDS.nextMatch, label: 'alinhamania.host.nextMatch' },
+        {
+          command: GAME_COMMANDS.restart,
+          label: 'alinhamania.host.restart',
+          confirm: {
+            title: 'alinhamania.host.restartConfirmTitle',
+            description: 'alinhamania.host.restartConfirmBody',
+            action: 'alinhamania.host.restartConfirm',
+          },
+        },
+        {
+          command: GAME_COMMANDS.backToLobby,
+          label: 'alinhamania.host.backToLobby',
+          confirm: {
+            title: 'alinhamania.host.backToLobbyConfirmTitle',
+            description: 'alinhamania.host.backToLobbyConfirmBody',
+            action: 'alinhamania.host.backToLobbyConfirm',
+          },
+        },
+      ],
+      capabilities: ['multiplayer', 'controller'],
+      entrypoints: { server: 'server', controller: 'controller' },
+    },
+    configurationSchema: gameConfigurationSchema,
+    // The Runtime refuses a disallowed role and a payload outside the schema before the game sees it. Match control
+    // (start, restart, back to the lobby) is open to the room host of the settings and to participants, but the game
+    // lets only the game host, the first seat, through. A connection that has both rights acts as a participant.
+    commands: {
+      [GAME_COMMANDS.chooseSide]: { actors: ['participant'], payload: chooseSidePayloadSchema },
+      [GAME_COMMANDS.push]: { actors: ['participant'], payload: pushPayloadSchema },
+      [GAME_COMMANDS.start]: { actors: ['host', 'participant'], payload: emptyPayloadSchema },
+      [GAME_COMMANDS.setMode]: { actors: ['participant'], payload: setModePayloadSchema },
+      [GAME_COMMANDS.setSize]: { actors: ['participant'], payload: setSizePayloadSchema },
+      [GAME_COMMANDS.nextMatch]: { actors: ['host', 'participant'], payload: emptyPayloadSchema },
+      [GAME_COMMANDS.restart]: { actors: ['host', 'participant'], payload: emptyPayloadSchema },
+      [GAME_COMMANDS.backToLobby]: { actors: ['host', 'participant'], payload: emptyPayloadSchema },
+    },
+    events: {
+      [GAME_EVENTS.matchStarted]: { payload: matchStartedPayloadSchema },
+      [GAME_EVENTS.moveMade]: { payload: moveMadePayloadSchema },
+    },
+    create: () => createGame(options),
+  });
+}
+
+export const alinhamaniaExperience = defineGame();
