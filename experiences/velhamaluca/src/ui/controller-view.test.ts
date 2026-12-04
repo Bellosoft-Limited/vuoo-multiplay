@@ -22,6 +22,8 @@ const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   board: EMPTY_BOARD,
   turn: null,
   winner: null,
+  mode: 'single',
+  series: null,
   lastMove: null,
   startRefusal: 'NOT_ENOUGH_PLAYERS',
   notice: null,

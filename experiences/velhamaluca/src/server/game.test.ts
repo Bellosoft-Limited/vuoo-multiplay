@@ -36,6 +36,13 @@ const host = (type: string): ExperienceCommand => ({
 const start = () => host('velhamaluca.match.start');
 const backToLobby = () => host('velhamaluca.lobby.return');
 const restart = () => host('velhamaluca.match.restart');
+const nextMatch = () => host('velhamaluca.match.next');
+const setMode = (participantId: string, mode: 'single' | 'bestOf3'): ExperienceCommand => ({
+  type: 'velhamaluca.mode.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { mode },
+});
 /** The same command sent as a participant: only the first seat (the game host) may. */
 const asPlayer = (participantId: string, type: string): ExperienceCommand => ({
   type,
@@ -553,5 +560,166 @@ describe('restarting the match', () => {
     await game.handleCommand(restart());
     expect(pub().phase).toBe('playing');
     expect(pub().players[2]).toMatchObject({ nickname: 'Caio', side: null });
+  });
+});
+
+describe('best of 3', () => {
+  /** Ana on X and Bia on O in a best of 3. With `draw` 0 the series opens with X, Ana. */
+  async function series(draw = 0) {
+    const room = await opened(draw);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setMode(ANA.participantId, 'bestOf3'));
+    await room.game.handleCommand(start());
+    return room;
+  }
+
+  /** The winner fills row 0; the loser pushes marks that never line up. Whoever opens moves first. */
+  async function winMatch(
+    room: Awaited<ReturnType<typeof opened>>,
+    winner: string,
+    loser: string,
+    winnerOpens: boolean,
+  ) {
+    const losing = [
+      ['left', 3],
+      ['right', 3],
+      ['bottom', 1],
+      ['right', 2],
+    ] as const;
+    let won = 0;
+    let lost = 0;
+    let winnerTurn = winnerOpens;
+    while (won < 4) {
+      if (winnerTurn) {
+        await room.game.handleCommand(push(winner, 'left', 0));
+        won += 1;
+      } else {
+        const [edge, index] = losing[lost] as (typeof losing)[number];
+        await room.game.handleCommand(push(loser, edge, index));
+        lost += 1;
+      }
+      winnerTurn = !winnerTurn;
+    }
+  }
+
+  it('lets the game host pick the mode in the lobby only, and publishes it', async () => {
+    const { game, pub } = await opened();
+    expect(pub().mode).toBe('single');
+    await game.handleCommand(setMode(ANA.participantId, 'bestOf3'));
+    expect(pub().mode).toBe('bestOf3');
+    await expect(game.handleCommand(setMode(BIA.participantId, 'single'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    await game.handleCommand(choose(BIA.participantId, 'O'));
+    await game.handleCommand(start());
+    await expect(game.handleCommand(setMode(ANA.participantId, 'single'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('starts a series at 0 x 0, and a single match has none', async () => {
+    const room = await series();
+    expect(room.pub().series).toEqual({ wins: { X: 0, O: 0 }, played: 0, champion: null });
+    const single = await playing();
+    expect(single.pub().series).toBeNull();
+  });
+
+  it('scores a win, waits for the next match and the other team opens it', async () => {
+    const room = await series();
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    expect(room.pub()).toMatchObject({
+      phase: 'finished',
+      winner: { team: 'X' },
+      series: { wins: { X: 1, O: 0 }, played: 1, champion: null },
+      turnEndsInMs: 10_000,
+    });
+    expect(room.timers.active().at(-1)?.ms).toBe(10_000);
+    await room.game.handleCommand(nextMatch());
+    expect(room.pub()).toMatchObject({
+      phase: 'playing',
+      winner: null,
+      lastMove: null,
+      turn: 1,
+      series: { wins: { X: 1, O: 0 }, played: 1 },
+    });
+    expect(room.pub().board.every((cell) => cell === null)).toBe(true);
+    expect(room.pub().players.map((player) => player.side)).toEqual(['X', 'O']);
+  });
+
+  it('starts the next match by itself when the host does not', async () => {
+    const room = await series();
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    await room.timers.fire();
+    expect(room.pub()).toMatchObject({ phase: 'playing', turn: 1 });
+  });
+
+  it('alternates the opener: the third match is opened by the first team again', async () => {
+    const room = await series();
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    await room.game.handleCommand(nextMatch());
+    await winMatch(room, BIA.participantId, ANA.participantId, true);
+    expect(room.pub().series).toEqual({ wins: { X: 1, O: 1 }, played: 2, champion: null });
+    await room.game.handleCommand(nextMatch());
+    expect(room.pub().turn).toBe(0);
+  });
+
+  it('ends the series at two wins, then returns to the lobby after the result time', async () => {
+    const room = await series();
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    await room.game.handleCommand(nextMatch());
+    await winMatch(room, ANA.participantId, BIA.participantId, false);
+    expect(room.pub().series).toEqual({ wins: { X: 2, O: 0 }, played: 2, champion: 'X' });
+    expect(room.pub().turnEndsInMs).toBeNull();
+    expect(room.timers.active().at(-1)?.ms).toBe(30_000);
+    await expect(room.game.handleCommand(nextMatch())).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await room.timers.fire();
+    expect(room.pub()).toMatchObject({ phase: 'lobby', series: null });
+  });
+
+  it('refuses the next match outside a result, and to a player who is not the game host', async () => {
+    const room = await series();
+    await expect(room.game.handleCommand(nextMatch())).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    await expect(
+      room.game.handleCommand(asPlayer(BIA.participantId, 'velhamaluca.match.next')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await room.game.handleCommand(asPlayer(ANA.participantId, 'velhamaluca.match.next'));
+    expect(room.pub().phase).toBe('playing');
+  });
+
+  it('ends the whole series when a match is abandoned for inactivity', async () => {
+    const room = await series();
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    await room.game.handleCommand(nextMatch());
+    for (let at = 0; at < 3; at += 1) await room.timers.fire();
+    expect(room.pub()).toMatchObject({ phase: 'lobby', series: null, notice: 'INACTIVITY' });
+  });
+
+  it('ends the series when a player leaves, and back to the lobby drops it too', async () => {
+    const left = await series();
+    await winMatch(left, ANA.participantId, BIA.participantId, true);
+    await left.game.participantLeft?.(BIA.participantId);
+    expect(left.pub()).toMatchObject({ phase: 'lobby', series: null });
+
+    const back = await series();
+    await winMatch(back, ANA.participantId, BIA.participantId, true);
+    await back.game.handleCommand(backToLobby());
+    expect(back.pub()).toMatchObject({ phase: 'lobby', series: null });
+  });
+
+  it('restarting during a series starts a fresh one', async () => {
+    const room = await series();
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    await room.game.handleCommand(restart());
+    expect(room.pub()).toMatchObject({
+      phase: 'playing',
+      series: { wins: { X: 0, O: 0 }, played: 0 },
+    });
   });
 });

@@ -37,5 +37,13 @@
   "velhamaluca.host.restartConfirmBody": "The board is cleared and a new match starts with the same sides.",
   "velhamaluca.host.restartConfirm": "Restart match",
   "velhamaluca.lobby.start": "Start match",
-  "velhamaluca.lobby.host": "(host)"
+  "velhamaluca.lobby.host": "(host)",
+  "velhamaluca.host.nextMatch": "Next match",
+  "velhamaluca.lobby.mode.label": "Game type",
+  "velhamaluca.lobby.mode.single": "Single match",
+  "velhamaluca.lobby.mode.bestOf3": "Best of 3",
+  "velhamaluca.game.score": "X {x} × {o} O",
+  "velhamaluca.game.matchWin": "Team {team} wins the match!",
+  "velhamaluca.game.seriesWin": "Team {team} wins the series!",
+  "velhamaluca.game.nextIn": "Next match in {seconds} s"
 }

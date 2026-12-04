@@ -19,6 +19,15 @@ import {
 } from '../contracts.js';
 import { emptyBoard, type Team } from '../rules/board.js';
 import {
+  champion,
+  nextMatch,
+  NEXT_MATCH_MS,
+  recordWin,
+  startSeries,
+  type Series,
+  type SeriesMode,
+} from '../rules/series.js';
+import {
   applyMove,
   BOARD_SIZE,
   RESULT_MS,
@@ -82,6 +91,10 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   const players = new Map<string, Player>();
   /** The match in progress or just finished; `null` in the lobby. */
   let match: Match | null = null;
+  /** Single match or best of 3, picked in the lobby by the game host. */
+  let mode: SeriesMode = 'single';
+  /** The best-of-3 in progress; `null` for single matches and in the lobby. */
+  let series: Series | null = null;
   let lastMove: MoveMadePayload | null = null;
   let notice: GamePublicState['notice'] = null;
   /** Server clock instant the player of the turn must move by; `null` outside a match. */
@@ -151,6 +164,10 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       board: match ? [...match.board] : [...emptyBoard(BOARD_SIZE)],
       turn: mover ? playerIds.indexOf(mover.id) : null,
       winner: match?.winner ? { team: match.winner.winner, cells: match.winner.cells } : null,
+      mode,
+      series: series
+        ? { wins: { ...series.wins }, played: series.played, champion: champion(series) }
+        : null,
       lastMove,
       startRefusal: match ? null : startRefusal(sides),
       notice,
@@ -178,8 +195,29 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     if (id !== timerId || !running || match?.status !== 'finished') return;
     disarmTimer();
     match = null;
+    series = null;
     lastMove = null;
     await publishAll();
+  }
+
+  /** Between two matches of a series: the next one starts by itself if the host does not. */
+  function armNextTimer(): void {
+    disarmTimer();
+    const id = timerId;
+    deadline = now() + NEXT_MATCH_MS;
+    cancelTimer = scheduler.after(NEXT_MATCH_MS, () => {
+      void nextMatchElapsed(id).catch(() => undefined);
+    });
+  }
+
+  async function nextMatchElapsed(id: number): Promise<void> {
+    if (id !== timerId || !running || !awaitingNextMatch()) return;
+    await beginNextMatch();
+  }
+
+  /** A match of an open series just ended and the next one has not started. */
+  function awaitingNextMatch(): boolean {
+    return match?.status === 'finished' && series !== null && champion(series) === null;
   }
 
   /** Gives the player of the turn a fresh `TURN_MS`, replacing the timer in force. */
@@ -200,6 +238,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     if (result.abandoned) {
       disarmTimer();
       match = null;
+      series = null;
       lastMove = null;
       notice = 'INACTIVITY';
       await publishAll();
@@ -242,11 +281,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await publishAll();
   }
 
-  /** Draws who opens and starts a match with the sides picked; the caller has checked the phase. */
-  async function beginMatch(): Promise<void> {
-    const refusal = startRefusal(lobbySeats().map((seatOf) => seatOf.team));
-    if (refusal) throw new ExperienceError('COMMAND_NOT_ALLOWED', refusal);
-    const first: Team = random() < 0.5 ? 'X' : 'O';
+  /** Starts the match: a single one draws who opens; a series draws it for the first match only. */
+  async function beginMatch(first: Team): Promise<void> {
     match = startMatch(lobbySeats(), first);
     lastMove = null;
     notice = null;
@@ -255,16 +291,47 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await publishAll();
   }
 
+  /** Draws who opens and starts a match or a new series with the sides picked; the caller has checked the phase. */
+  async function beginFresh(): Promise<void> {
+    const refusal = startRefusal(lobbySeats().map((seatOf) => seatOf.team));
+    if (refusal) throw new ExperienceError('COMMAND_NOT_ALLOWED', refusal);
+    const first: Team = random() < 0.5 ? 'X' : 'O';
+    series = mode === 'bestOf3' ? startSeries(first) : null;
+    await beginMatch(first);
+  }
+
+  /** The next match of an open series: the same seats, the other team opens. */
+  async function beginNextMatch(): Promise<void> {
+    if (!series) return;
+    series = nextMatch(series);
+    await beginMatch(series.opener);
+  }
+
   async function startMatchNow(command: ExperienceCommand): Promise<void> {
     requireMatchControl(command);
     if (match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'a match is already running');
-    await beginMatch();
+    await beginFresh();
   }
 
   async function restartMatch(command: ExperienceCommand): Promise<void> {
     requireMatchControl(command);
     if (!match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'no match to restart');
-    await beginMatch();
+    await beginFresh();
+  }
+
+  async function setMode(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the mode is picked in the lobby');
+    mode = (command.payload as { mode: SeriesMode }).mode;
+    await publishAll();
+  }
+
+  async function nextMatchNow(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (!awaitingNextMatch()) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'no series waiting for its next match');
+    }
+    await beginNextMatch();
   }
 
   async function pushMark(command: ExperienceCommand): Promise<void> {
@@ -276,8 +343,13 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     const team = match.order[match.turn]?.team as Team;
     match = result.match;
     lastMove = { team, edge: entry.edge, index: entry.index, fallen: result.fallen };
-    if (match.status === 'playing') armTimer();
-    else armResultTimer();
+    if (match.status === 'playing') {
+      armTimer();
+    } else {
+      if (series && match.winner) series = recordWin(series, match.winner.winner);
+      if (series && champion(series) === null) armNextTimer();
+      else armResultTimer();
+    }
     await current().emit({ type: GAME_EVENTS.moveMade, payload: lastMove });
     await publish();
   }
@@ -287,6 +359,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     if (!match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'already in the lobby');
     disarmTimer();
     match = null;
+    series = null;
     lastMove = null;
     notice = null;
     await publishAll();
@@ -319,6 +392,10 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return returnToLobby(command);
         case GAME_COMMANDS.restart:
           return restartMatch(command);
+        case GAME_COMMANDS.setMode:
+          return setMode(command);
+        case GAME_COMMANDS.nextMatch:
+          return nextMatchNow(command);
         default:
           throw new ExperienceError('INVALID_COMMAND', `unknown command ${command.type}`);
       }
@@ -337,6 +414,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       if (wasPlaying) {
         disarmTimer();
         match = null;
+        series = null;
         lastMove = null;
         notice = null;
       }

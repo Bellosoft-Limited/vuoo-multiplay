@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { type Cell, type Edge, type Team } from './rules/board.js';
 import { BOARD_SIZE, type StartRefusal } from './rules/match.js';
+import type { SeriesMode } from './rules/series.js';
 
 /** Experience configuration, flat so the room form can render it. The MVP has no options (4 x 4 board). */
 export const gameConfigurationSchema = z.strictObject({});
@@ -20,6 +21,10 @@ export const GAME_COMMANDS = {
   backToLobby: 'velhamaluca.lobby.return',
   /** Start a new match at once with the same sides: the game host or the room host. */
   restart: 'velhamaluca.match.restart',
+  /** Pick single match or best of 3 in the lobby: the game host. */
+  setMode: 'velhamaluca.mode.set',
+  /** Start the next match of a series after a result: the game host or the room host. */
+  nextMatch: 'velhamaluca.match.next',
 } as const;
 
 export const GAME_EVENTS = {
@@ -32,6 +37,9 @@ export const emptyPayloadSchema = z.strictObject({});
 
 const sideSchema = z.enum(['X', 'O']);
 const edgeSchema = z.enum(['left', 'right', 'top', 'bottom']);
+
+/** `velhamaluca.mode.set`: single match or best of 3. */
+export const setModePayloadSchema = z.strictObject({ mode: z.enum(['single', 'bestOf3']) });
 
 /** `velhamaluca.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
@@ -82,6 +90,10 @@ export interface GamePublicState {
   turn: number | null;
   /** The winning team and cells once the match ended. */
   winner: { team: Team; cells: number[] } | null;
+  /** The kind of game the host picked in the lobby. */
+  mode: SeriesMode;
+  /** The score of the best-of-3 in progress; `null` in single matches and in the lobby. */
+  series: { wins: Record<Team, number>; played: number; champion: Team | null } | null;
   /** The last move applied in the current match. */
   lastMove: MoveMadePayload | null;
   /** In the lobby, why the match cannot start yet; `null` when it can. */
@@ -100,4 +112,4 @@ export interface GamePrivateState {
   host: boolean;
 }
 
-export type { Cell, Edge, Team, StartRefusal };
+export type { Cell, Edge, SeriesMode, Team, StartRefusal };

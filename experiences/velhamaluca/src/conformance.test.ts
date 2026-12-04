@@ -13,6 +13,8 @@ const options: ConformanceOptions = {
     { type: 'velhamaluca.match.start', actor: 'host', payload: {} },
     { type: 'velhamaluca.match.restart', actor: 'host', payload: {} },
     { type: 'velhamaluca.lobby.return', actor: 'host', payload: {} },
+    { type: 'velhamaluca.mode.set', actor: 'participant', payload: { mode: 'bestOf3' } },
+    { type: 'velhamaluca.match.next', actor: 'host', payload: {} },
   ],
   invalidCommands: [
     // The client never says who it is, which team moves or the result: only the intention.
@@ -31,6 +33,8 @@ const options: ConformanceOptions = {
     },
     { type: 'velhamaluca.match.start', actor: 'host', payload: { first: 'X' } },
     { type: 'velhamaluca.match.restart', actor: 'host', payload: { first: 'X' } },
+    { type: 'velhamaluca.mode.set', actor: 'participant', payload: { mode: 'bestOf5' } },
+    { type: 'velhamaluca.match.next', actor: 'host', payload: { first: 'X' } },
   ],
 };
 

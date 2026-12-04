@@ -11,6 +11,7 @@ import {
   matchStartedPayloadSchema,
   moveMadePayloadSchema,
   pushPayloadSchema,
+  setModePayloadSchema,
   type GameConfiguration,
 } from './contracts.js';
 import { createGame, type GameOptions } from './server/game.js';
@@ -18,6 +19,7 @@ import { createGame, type GameOptions } from './server/game.js';
 export * from './contracts.js';
 export * from './rules/board.js';
 export * from './rules/match.js';
+export * from './rules/series.js';
 export { createGame, type GameOptions } from './server/game.js';
 export { catalogs, type GameKey } from './catalogs.js';
 
@@ -47,6 +49,7 @@ export function defineGame(options: GameOptions = {}) {
       presentation: { display: DISPLAY },
       hostActions: [
         { command: GAME_COMMANDS.start, label: 'velhamaluca.host.start' },
+        { command: GAME_COMMANDS.nextMatch, label: 'velhamaluca.host.nextMatch' },
         {
           command: GAME_COMMANDS.restart,
           label: 'velhamaluca.host.restart',
@@ -77,6 +80,8 @@ export function defineGame(options: GameOptions = {}) {
       [GAME_COMMANDS.chooseSide]: { actors: ['participant'], payload: chooseSidePayloadSchema },
       [GAME_COMMANDS.push]: { actors: ['participant'], payload: pushPayloadSchema },
       [GAME_COMMANDS.start]: { actors: ['host', 'participant'], payload: emptyPayloadSchema },
+      [GAME_COMMANDS.setMode]: { actors: ['participant'], payload: setModePayloadSchema },
+      [GAME_COMMANDS.nextMatch]: { actors: ['host', 'participant'], payload: emptyPayloadSchema },
       [GAME_COMMANDS.restart]: { actors: ['host', 'participant'], payload: emptyPayloadSchema },
       [GAME_COMMANDS.backToLobby]: { actors: ['host', 'participant'], payload: emptyPayloadSchema },
     },

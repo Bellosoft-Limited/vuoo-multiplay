@@ -37,5 +37,13 @@
   "velhamaluca.host.restartConfirmBody": "O tabuleiro é limpo e uma nova partida começa com os mesmos lados.",
   "velhamaluca.host.restartConfirm": "Recomeçar partida",
   "velhamaluca.lobby.start": "Começar partida",
-  "velhamaluca.lobby.host": "(anfitrião)"
+  "velhamaluca.lobby.host": "(anfitrião)",
+  "velhamaluca.host.nextMatch": "Próxima partida",
+  "velhamaluca.lobby.mode.label": "Tipo de jogo",
+  "velhamaluca.lobby.mode.single": "Partida única",
+  "velhamaluca.lobby.mode.bestOf3": "Melhor de 3",
+  "velhamaluca.game.score": "X {x} × {o} O",
+  "velhamaluca.game.matchWin": "O time {team} venceu a partida!",
+  "velhamaluca.game.seriesWin": "O time {team} venceu a série!",
+  "velhamaluca.game.nextIn": "Próxima partida em {seconds} s"
 }
