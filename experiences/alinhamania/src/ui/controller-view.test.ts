@@ -886,3 +886,33 @@ describe('board size', () => {
     });
   });
 });
+
+describe('how many in a row win', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  it.each([
+    [3, 3],
+    [4, 4],
+    [5, 5],
+  ] as const)('tells on the match screen that %i x %i boards need %i in a row', (size, length) => {
+    const { context } = harness(
+      player,
+      playing({ size, board: Array.from({ length: size * size }, () => null) }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-win-length')?.textContent).toBe(
+      `${String(length)} in a row wins`,
+    );
+  });
+
+  it('keeps showing it on the result screen', () => {
+    const finished = playing({
+      phase: 'finished',
+      turn: null,
+      winner: { team: 'X', cells: [0, 1, 2, 3] },
+    });
+    const { context } = harness(player, finished, hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-win-length')?.textContent).toBe('4 in a row wins');
+  });
+});

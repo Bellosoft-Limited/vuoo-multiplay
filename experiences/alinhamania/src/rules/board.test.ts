@@ -170,7 +170,7 @@ describe('winLengthFor', () => {
   it.each([
     [3, 3],
     [4, 4],
-    [5, 4],
+    [5, 5],
   ])('uses a line of %i x %i boards with length %i', (size, length) => {
     expect(winLengthFor(size)).toBe(length);
   });
@@ -199,15 +199,26 @@ describe('findLines', () => {
     expect(findLines(up.board, up.size, 4)).toEqual([{ team: 'O', cells: [3, 6, 9, 12] }]);
   });
 
-  it('finds a line of 4 inside a longer row on a 5 x 5 board', () => {
+  it('finds a line of 5 that fills a row of a 5 x 5 board', () => {
     const { board, size } = boardOf(
-      '. X X X X',
+      'X X X X X',
       '. . . . .',
       '. . . . .',
       '. . . . .',
       '. . . . .',
     );
-    expect(findLines(board, size, 4)).toEqual([{ team: 'X', cells: [1, 2, 3, 4] }]);
+    expect(findLines(board, size, 5)).toEqual([{ team: 'X', cells: [0, 1, 2, 3, 4] }]);
+  });
+
+  it('finds a line of 5 on the diagonal of a 5 x 5 board', () => {
+    const { board, size } = boardOf(
+      'O . . . .',
+      '. O . . .',
+      '. . O . .',
+      '. . . O .',
+      '. . . . O',
+    );
+    expect(findLines(board, size, 5)).toEqual([{ team: 'O', cells: [0, 6, 12, 18, 24] }]);
   });
 
   it('finds a line of 3 on a 3 x 3 board', () => {
@@ -252,6 +263,14 @@ describe('resolveWinner', () => {
     expect(resolveWinner(three.board, three.size, 'X')?.winner).toBe('O');
     const five = boardOf('X X X . .', '. . . . .', '. . . . .', '. . . . .', '. . . . .');
     expect(resolveWinner(five.board, five.size, 'X')).toBeNull();
+    // Four in a row is not enough on a 5 x 5 board: only a whole line wins.
+    const four = boardOf('X X X X .', '. . . . .', '. . . . .', '. . . . .', '. . . . .');
+    expect(resolveWinner(four.board, four.size, 'X')).toBeNull();
+    const full = boardOf('X X X X X', '. . . . .', '. . . . .', '. . . . .', '. . . . .');
+    expect(resolveWinner(full.board, full.size, 'O')).toEqual({
+      winner: 'X',
+      cells: [0, 1, 2, 3, 4],
+    });
   });
 });
 

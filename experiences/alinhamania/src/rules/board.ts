@@ -52,10 +52,10 @@ export function entriesFor(size: number): Entry[] {
   return EDGES.flatMap((edge) => Array.from({ length: size }, (_, index) => ({ edge, index })));
 }
 
-/** Length of the winning line: 3 on a 3 x 3 board, 4 on 4 x 4 and 5 x 5 (GDD 2.4). */
+/** Length of the winning line: 3 on a 3 x 3 board, 4 on 4 x 4 and 5 on 5 x 5, a whole row (GDD 2.4). */
 export function winLengthFor(size: number): number {
   assertSize(size);
-  return size === 3 ? 3 : 4;
+  return size === 3 ? 3 : size === 4 ? 4 : 5;
 }
 
 /** Indexes of the cells of the entry's line, ordered from the cell next to the edge to the far end. */

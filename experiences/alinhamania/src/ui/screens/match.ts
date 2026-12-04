@@ -6,9 +6,11 @@ import { createScoreboard } from '../components/scoreboard.js';
 import { createTimer, type Timer } from '../components/timer.js';
 import type { Selection } from '../controller-model.js';
 import { el } from '../dom.js';
+import { winLengthFor } from '../../rules/board.js';
 import type { Actions, Translate } from '../types.js';
 
 export const MATCH_CSS = `
+.vm-win-length { margin: 0; color: var(--vm-text-muted); font-size: .95rem; }
 .vm-host-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; }
 `;
 
@@ -52,6 +54,14 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
   const myTurn = state.phase === 'playing' && myIndex >= 0 && state.turn === myIndex;
   const nodes: HTMLElement[] = [el(doc, 'p', 'vm-headline', headline(options))];
   if (me?.side) nodes.push(el(doc, 'p', 'vm-muted', t('alinhamania.game.team', { team: me.side })));
+  nodes.push(
+    el(
+      doc,
+      'p',
+      'vm-win-length',
+      t('alinhamania.game.winLength', { length: winLengthFor(state.size) }),
+    ),
+  );
   if (state.series) nodes.push(createScoreboard(doc, state.series, t));
   let timer: Timer | null = null;
   if (state.phase === 'playing' && state.turnEndsInMs !== null) {

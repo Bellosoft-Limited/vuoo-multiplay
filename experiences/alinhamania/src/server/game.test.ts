@@ -792,6 +792,28 @@ describe('board size', () => {
     });
   });
 
+  it('needs five in a row on a 5 x 5 board: four is not enough', async () => {
+    const room = await sized(5);
+    await room.game.handleCommand(start());
+    const answers = [
+      ['left', 4],
+      ['right', 4],
+      ['bottom', 1],
+      ['right', 3],
+    ] as const;
+    for (const [edge, index] of answers) {
+      await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+      await room.game.handleCommand(push(BIA.participantId, edge, index));
+    }
+    // Row 1 holds four X: the match goes on.
+    expect(room.pub().phase).toBe('playing');
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub()).toMatchObject({
+      phase: 'finished',
+      winner: { team: 'X', cells: [0, 1, 2, 3, 4] },
+    });
+  });
+
   it('keeps the size for the whole series and after going back to the lobby', async () => {
     const room = await sized(5);
     await room.game.handleCommand(setMode(ANA.participantId, 'bestOf3'));

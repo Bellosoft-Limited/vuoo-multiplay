@@ -48,5 +48,6 @@
   "alinhamania.game.nextIn": "Next match in {seconds} s",
   "alinhamania.lobby.size.label": "Board size",
   "alinhamania.lobby.size.option": "{size} × {size}",
-  "alinhamania.lobby.size.hint": "{length} in a row wins"
+  "alinhamania.lobby.size.hint": "{length} in a row wins",
+  "alinhamania.game.winLength": "{length} in a row wins"
 }
