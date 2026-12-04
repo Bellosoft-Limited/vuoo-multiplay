@@ -17,6 +17,7 @@ const options: ConformanceOptions = {
     { type: 'alinhamania.match.next', actor: 'host', payload: {} },
     { type: 'alinhamania.size.set', actor: 'participant', payload: { size: 5 } },
     { type: 'alinhamania.push.set', actor: 'participant', payload: { style: 'sliding' } },
+    { type: 'alinhamania.limit.set', actor: 'participant', payload: { limit: 10 } },
   ],
   invalidCommands: [
     // The client never says who it is, which team moves or the result: only the intention.
@@ -39,6 +40,7 @@ const options: ConformanceOptions = {
     { type: 'alinhamania.match.next', actor: 'host', payload: { first: 'X' } },
     { type: 'alinhamania.size.set', actor: 'participant', payload: { size: 6 } },
     { type: 'alinhamania.push.set', actor: 'participant', payload: { style: 'fast' } },
+    { type: 'alinhamania.limit.set', actor: 'participant', payload: { limit: 7 } },
   ],
 };
 

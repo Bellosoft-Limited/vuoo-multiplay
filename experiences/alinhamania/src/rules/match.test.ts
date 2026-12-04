@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { type Team } from './board.js';
+import { emptyBoard, type Board, type Cell, type Team } from './board.js';
 import {
   applyMove,
   BOARD_SIZE,
+  DEFAULT_MOVE_LIMIT,
+  isValidMoveLimit,
   MAX_MISSED_TURNS,
   skipTurn,
   startMatch,
@@ -186,5 +188,128 @@ describe('skipTurn (the player ran out of time)', () => {
     const result = skipTurn(match);
     expect(result.match).toBe(match);
     expect(result.abandoned).toBe(false);
+  });
+});
+
+describe('limit of moves', () => {
+  const rows = (...lines: string[]): Board =>
+    lines
+      .flatMap((line) => line.trim().split(/\s+/))
+      .map((cell): Cell => (cell === '.' ? null : (cell as Cell)));
+  const withBoard = (
+    board: Board,
+    movesLeft: { X: number; O: number } | null,
+    turn: number,
+    limit: number | null = 6,
+  ) => ({ ...startMatch([ANA, BIA], 'X', BOARD_SIZE, 'classic', limit), board, movesLeft, turn });
+  const play = (
+    match: ReturnType<typeof withBoard>,
+    id: string,
+    edge: 'left' | 'top',
+    index: number,
+  ) => {
+    const result = applyMove(match, id, { edge, index });
+    if (!result.ok) throw new Error('expected the move to be accepted');
+    return result.match;
+  };
+
+  it('accepts only even limits from 6 to 30, 10 by default', () => {
+    expect([6, 10, 30].every(isValidMoveLimit)).toBe(true);
+    expect([0, 4, 5, 7, 8.5, 32, -6].some(isValidMoveLimit)).toBe(false);
+    expect(isValidMoveLimit(DEFAULT_MOVE_LIMIT)).toBe(true);
+    expect(DEFAULT_MOVE_LIMIT).toBe(10);
+  });
+
+  it('gives each team the whole limit, and no counter without one', () => {
+    expect(startMatch([ANA, BIA], 'X', BOARD_SIZE, 'classic', 8).movesLeft).toEqual({ X: 8, O: 8 });
+    expect(startMatch([ANA, BIA], 'X').movesLeft).toBeNull();
+    expect(startMatch([ANA, CAIO, BIA, DUDA], 'X', BOARD_SIZE, 'classic', 8).movesLeft).toEqual({
+      X: 8,
+      O: 8,
+    });
+  });
+
+  it('counts a move against the team that made it', () => {
+    const match = startMatch([ANA, BIA], 'X', BOARD_SIZE, 'classic', 6);
+    const next = play(match, 'ana', 'left', 0);
+    expect(next.movesLeft).toEqual({ X: 5, O: 6 });
+    expect(play(next, 'bia', 'left', 1).movesLeft).toEqual({ X: 5, O: 5 });
+  });
+
+  it('does not count a lost turn', () => {
+    const match = startMatch([ANA, BIA], 'X', BOARD_SIZE, 'classic', 6);
+    expect(skipTurn(match).match.movesLeft).toEqual({ X: 6, O: 6 });
+  });
+
+  it('ends when the last team uses its last move; more marks on the board wins', () => {
+    const board = rows('X X . .', 'X O . .', 'O . . .', '. . . .');
+    const match = withBoard(board, { X: 0, O: 1 }, 1);
+    // O pushes into the empty row 3: 3 marks each... X has 3, O has 2 + 1 = 3 would draw, so give X one more.
+    const moreX = withBoard(rows('X X . .', 'X O . .', 'X . . .', 'O . . .'), { X: 0, O: 1 }, 1);
+    const finished = play(moreX, 'bia', 'left', 1);
+    expect(finished).toMatchObject({
+      status: 'finished',
+      endedBy: 'limit',
+      draw: false,
+      winner: { winner: 'X', cells: [] },
+    });
+    const drawn = play(match, 'bia', 'left', 3);
+    expect(drawn).toMatchObject({ status: 'finished', endedBy: 'limit', draw: true, winner: null });
+  });
+
+  it('lets marks that fell off the board count: the push can change who leads', () => {
+    // Full row 0 of X X X O pushed by O: the O at the far end falls and an O enters: still 1 O, 3 X.
+    const board = rows('X X X O', '. . . .', '. . . .', '. . . .');
+    const finished = play(withBoard(board, { X: 0, O: 1 }, 1), 'bia', 'left', 0);
+    expect(finished.status).toBe('finished');
+    expect(finished.board.filter((cell) => cell === 'O')).toHaveLength(1);
+    expect(finished.winner?.winner).toBe('X');
+  });
+
+  it('keeps playing while any team has moves left', () => {
+    const next = play(startMatch([ANA, BIA], 'X', BOARD_SIZE, 'classic', 6), 'ana', 'left', 0);
+    expect(next.status).toBe('playing');
+  });
+
+  it('a line completed before the limit wins at once', () => {
+    const board = rows('X X X .', 'O O . .', '. . . .', '. . . .');
+    const finished = play(withBoard(board, { X: 3, O: 3 }, 0), 'ana', 'left', 3 - 3);
+    expect(finished).toMatchObject({
+      status: 'finished',
+      endedBy: 'line',
+      winner: { winner: 'X' },
+    });
+  });
+
+  it('a team without moves is skipped while the other still has some', () => {
+    const board = emptyBoard(4);
+    const one = withBoard(board, { X: 0, O: 2 }, 1);
+    const next = play(one, 'bia', 'left', 0);
+    expect(next.movesLeft).toEqual({ X: 0, O: 1 });
+    expect(next.turn).toBe(1);
+    expect(skipTurn(next).match.turn).toBe(1);
+  });
+
+  describe('a push that aligns both teams', () => {
+    const board = rows('X O O O', 'O X X X', '. . . .', '. . . .');
+    const bothAligned = (movesLeft: { X: number; O: number }) =>
+      play(withBoard(board, movesLeft, 1), 'bia', 'top', 0);
+
+    it('goes to the team with more moves left', () => {
+      expect(bothAligned({ X: 5, O: 4 })).toMatchObject({
+        endedBy: 'line',
+        winner: { winner: 'X', cells: [4, 5, 6, 7] },
+      });
+      expect(bothAligned({ X: 2, O: 4 }).winner?.winner).toBe('O');
+    });
+
+    it('goes to the team that pushed when the moves left are equal', () => {
+      expect(bothAligned({ X: 3, O: 4 }).winner?.winner).toBe('O');
+    });
+
+    it('keeps the classic rule without a limit: the team that pushed wins', () => {
+      const result = play(withBoard(board, null, 1, null), 'bia', 'top', 0);
+      expect(result.winner?.winner).toBe('O');
+    });
   });
 });

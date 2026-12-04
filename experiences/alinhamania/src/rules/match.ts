@@ -24,6 +24,21 @@ export const RESULT_MS = 30_000;
 /** Turns lost in a row, from any team, that end the match (GDD 2.2). */
 export const MAX_MISSED_TURNS = 3;
 
+/** Moves per team the host can pick: even numbers, so both teams get the same count in a pair or alone. */
+export const MOVE_LIMIT_MIN = 6;
+export const MOVE_LIMIT_MAX = 30;
+export const MOVE_LIMIT_STEP = 2;
+export const DEFAULT_MOVE_LIMIT = 10;
+
+export function isValidMoveLimit(value: number): boolean {
+  return (
+    Number.isInteger(value) &&
+    value >= MOVE_LIMIT_MIN &&
+    value <= MOVE_LIMIT_MAX &&
+    value % MOVE_LIMIT_STEP === 0
+  );
+}
+
 /** A player sitting on a side. */
 export interface Seat {
   id: string;
@@ -70,6 +85,14 @@ export interface Match {
   missed: number;
   /** How marks enter the board in this match. */
   pushStyle: PushStyle;
+  /** Moves each team may make, or `null` without a limit. */
+  moveLimit: number | null;
+  /** Moves each team still has; `null` without a limit. */
+  movesLeft: Record<Team, number> | null;
+  /** How the match ended: a completed line, or both teams using all their moves. */
+  endedBy: 'line' | 'limit' | null;
+  /** The match ended by the limit with the same marks on both sides. */
+  draw: boolean;
 }
 
 /** A new match on an empty board. Throws if the sides cannot start: the caller checks `startRefusal` first. */
@@ -78,6 +101,7 @@ export function startMatch(
   first: Team,
   size: number = BOARD_SIZE,
   pushStyle: PushStyle = 'classic',
+  moveLimit: number | null = null,
 ): Match {
   const refusal = startRefusal(seats.map((seat) => seat.team));
   if (refusal) throw new Error(`Cannot start a match: ${refusal}`);
@@ -90,8 +114,25 @@ export function startMatch(
     winner: null,
     missed: 0,
     pushStyle,
+    moveLimit,
+    movesLeft: moveLimit === null ? null : { X: moveLimit, O: moveLimit },
+    endedBy: null,
+    draw: false,
   };
 }
+
+/** Index of the next player whose team still has moves, starting after `from`; `from` itself if none. */
+function nextTurn(match: Match, from: number, movesLeft: Match['movesLeft']): number {
+  const count = match.order.length;
+  for (let step = 1; step <= count; step += 1) {
+    const at = (from + step) % count;
+    const seat = match.order[at];
+    if (seat && (!movesLeft || movesLeft[seat.team] > 0)) return at;
+  }
+  return from;
+}
+
+const countMarks = (board: Board, team: Team) => board.filter((cell) => cell === team).length;
 
 /** Why a move was refused. */
 export type MoveRefusal = 'NOT_PLAYING' | 'NOT_YOUR_TURN';
@@ -115,7 +156,26 @@ export function applyMove(match: Match, actorId: string, entry: Entry): MoveResu
     entry,
     match.pushStyle,
   );
-  const winner = resolveWinner(board, match.size, player.team);
+  const movesLeft = match.movesLeft && {
+    ...match.movesLeft,
+    [player.team]: match.movesLeft[player.team] - 1,
+  };
+  // With a limit, a push that aligns both teams goes to the team with more moves left; the pusher wins a tie.
+  const rival: Team = player.team === 'X' ? 'O' : 'X';
+  const preferred = movesLeft && movesLeft[rival] > movesLeft[player.team] ? rival : player.team;
+  const winner = resolveWinner(board, match.size, preferred);
+  const outOfMoves = movesLeft !== null && movesLeft.X === 0 && movesLeft.O === 0;
+  let finalWinner = winner;
+  let draw = false;
+  let endedBy: Match['endedBy'] = winner ? 'line' : null;
+  if (!winner && outOfMoves) {
+    endedBy = 'limit';
+    const x = countMarks(board, 'X');
+    const o = countMarks(board, 'O');
+    draw = x === o;
+    finalWinner = draw ? null : { winner: x > o ? 'X' : 'O', cells: [] };
+  }
+  const finished = endedBy !== null;
   return {
     ok: true,
     fallen,
@@ -124,9 +184,12 @@ export function applyMove(match: Match, actorId: string, entry: Entry): MoveResu
     match: {
       ...match,
       board,
-      winner,
-      status: winner ? 'finished' : 'playing',
-      turn: winner ? match.turn : (match.turn + 1) % match.order.length,
+      movesLeft,
+      winner: finalWinner,
+      draw,
+      endedBy,
+      status: finished ? 'finished' : 'playing',
+      turn: finished ? match.turn : nextTurn(match, match.turn, movesLeft),
       missed: 0,
     },
   };
@@ -140,7 +203,7 @@ export function skipTurn(match: Match): { match: Match; abandoned: boolean } {
   if (match.status !== 'playing') return { match, abandoned: false };
   const missed = match.missed + 1;
   return {
-    match: { ...match, missed, turn: (match.turn + 1) % match.order.length },
+    match: { ...match, missed, turn: nextTurn(match, match.turn, match.movesLeft) },
     abandoned: missed >= MAX_MISSED_TURNS,
   };
 }

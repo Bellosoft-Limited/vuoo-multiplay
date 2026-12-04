@@ -3,7 +3,14 @@
 import { z } from 'zod';
 
 import { type Cell, type Edge, type PushStyle, type Team } from './rules/board.js';
-import { MAX_BOARD_SIZE, type BoardSize, type StartRefusal } from './rules/match.js';
+import {
+  MAX_BOARD_SIZE,
+  MOVE_LIMIT_MAX,
+  MOVE_LIMIT_MIN,
+  MOVE_LIMIT_STEP,
+  type BoardSize,
+  type StartRefusal,
+} from './rules/match.js';
 import type { SeriesMode } from './rules/series.js';
 
 /** Experience configuration, flat so the room form can render it. The MVP has no options (4 x 4 board). */
@@ -29,6 +36,8 @@ export const GAME_COMMANDS = {
   setSize: 'alinhamania.size.set',
   /** Pick how marks enter the board (classic or sliding) in the lobby: the game host. */
   setPushStyle: 'alinhamania.push.set',
+  /** Pick the moves each team may make, or no limit, in the lobby: the game host. */
+  setMoveLimit: 'alinhamania.limit.set',
 } as const;
 
 export const GAME_EVENTS = {
@@ -52,6 +61,16 @@ export const setSizePayloadSchema = z.strictObject({
 
 /** `alinhamania.push.set`: classic or sliding push. */
 export const setPushStylePayloadSchema = z.strictObject({ style: z.enum(['classic', 'sliding']) });
+
+/** `alinhamania.limit.set`: no limit, or an even number of moves per team from 6 to 30. */
+export const setMoveLimitPayloadSchema = z.strictObject({
+  limit: z
+    .int()
+    .min(MOVE_LIMIT_MIN)
+    .max(MOVE_LIMIT_MAX)
+    .refine((value) => value % MOVE_LIMIT_STEP === 0)
+    .nullable(),
+});
 
 /** `alinhamania.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
@@ -113,7 +132,21 @@ export interface GamePublicState {
   /** The kind of game the host picked in the lobby. */
   mode: SeriesMode;
   /** The score of the best-of-3 in progress; `null` in single matches and in the lobby. */
-  series: { wins: Record<Team, number>; played: number; champion: Team | null } | null;
+  series: {
+    wins: Record<Team, number>;
+    played: number;
+    champion: Team | null;
+    /** No more matches: a champion, or the most matches played (a drawn series). */
+    over: boolean;
+  } | null;
+  /** Moves each team may make, picked in the lobby; `null` without a limit. */
+  moveLimit: number | null;
+  /** Moves each team still has in the match; `null` without a limit or outside a match. */
+  movesLeft: Record<Team, number> | null;
+  /** The match ended with no winner (limit reached with the same marks on both sides). */
+  draw: boolean;
+  /** How the match ended; `null` while it runs and in the lobby. */
+  endedBy: 'line' | 'limit' | null;
   /** How marks enter the board, picked in the lobby. */
   pushStyle: PushStyle;
   /** The last move applied in the current match. */

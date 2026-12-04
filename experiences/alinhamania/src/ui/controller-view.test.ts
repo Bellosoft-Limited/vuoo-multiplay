@@ -25,6 +25,10 @@ const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   mode: 'single',
   pushStyle: 'classic',
   series: null,
+  moveLimit: null,
+  movesLeft: null,
+  draw: false,
+  endedBy: null,
   lastMove: null,
   startRefusal: 'NOT_ENOUGH_PLAYERS',
   notice: null,
@@ -796,7 +800,7 @@ describe('best of 3', () => {
       mode: 'bestOf3',
       turn: null,
       winner: { team: 'X', cells: [0, 1, 2, 3] },
-      series: { wins: { X: 1, O: 0 }, played: 1, champion: null },
+      series: { wins: { X: 1, O: 0 }, played: 1, champion: null, over: false },
       turnEndsInMs: 10_000,
       ...overrides,
     });
@@ -820,10 +824,10 @@ describe('best of 3', () => {
   });
 
   it('shows the score during the series and not in a single match', () => {
-    const series = { wins: { X: 1, O: 2 }, played: 3, champion: 'O' as const };
+    const series = { wins: { X: 1, O: 2 }, played: 3, champion: 'O' as const, over: true };
     const { context } = harness(
       player,
-      playing({ mode: 'bestOf3', series: { ...series, champion: null } }),
+      playing({ mode: 'bestOf3', series: { ...series, champion: null, over: false } }),
       hostPrivate,
     );
     mountGameController(document.body, context);
@@ -860,7 +864,7 @@ describe('best of 3', () => {
 
   it('announces the champion and offers no next match when the series is over', () => {
     const over = between({
-      series: { wins: { X: 2, O: 0 }, played: 2, champion: 'X' },
+      series: { wins: { X: 2, O: 0 }, played: 2, champion: 'X', over: true },
       turnEndsInMs: null,
     });
     const { context } = harness(player, over, hostPrivate);

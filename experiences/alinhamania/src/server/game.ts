@@ -22,7 +22,9 @@ import {
   champion,
   nextMatch,
   NEXT_MATCH_MS,
+  recordDraw,
   recordWin,
+  seriesOver,
   startSeries,
   type Series,
   type SeriesMode,
@@ -31,6 +33,7 @@ import {
   applyMove,
   BOARD_SIZE,
   type BoardSize,
+  isValidMoveLimit,
   RESULT_MS,
   skipTurn,
   startMatch,
@@ -98,6 +101,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   let boardSize: BoardSize = BOARD_SIZE;
   /** How marks enter the board, picked in the lobby by the game host. */
   let pushStyle: PushStyle = 'classic';
+  /** Moves each team may make, picked in the lobby by the game host; `null` without a limit. */
+  let moveLimit: number | null = null;
   /** The best-of-3 in progress; `null` for single matches and in the lobby. */
   let series: Series | null = null;
   let lastMove: MoveMadePayload | null = null;
@@ -172,8 +177,17 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       mode,
       pushStyle,
       series: series
-        ? { wins: { ...series.wins }, played: series.played, champion: champion(series) }
+        ? {
+            wins: { ...series.wins },
+            played: series.played,
+            champion: champion(series),
+            over: seriesOver(series),
+          }
         : null,
+      moveLimit,
+      movesLeft: match?.movesLeft ? { ...match.movesLeft } : null,
+      draw: match?.draw ?? false,
+      endedBy: match?.status === 'finished' ? match.endedBy : null,
       lastMove,
       startRefusal: match ? null : startRefusal(sides),
       notice,
@@ -223,7 +237,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** A match of an open series just ended and the next one has not started. */
   function awaitingNextMatch(): boolean {
-    return match?.status === 'finished' && series !== null && champion(series) === null;
+    return match?.status === 'finished' && series !== null && !seriesOver(series);
   }
 
   /** Gives the player of the turn a fresh `TURN_MS`, replacing the timer in force. */
@@ -289,7 +303,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** Starts the match: a single one draws who opens; a series draws it for the first match only. */
   async function beginMatch(first: Team): Promise<void> {
-    match = startMatch(lobbySeats(), first, boardSize, pushStyle);
+    match = startMatch(lobbySeats(), first, boardSize, pushStyle, moveLimit);
     lastMove = null;
     notice = null;
     armTimer();
@@ -347,6 +361,18 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await publishAll();
   }
 
+  async function setMoveLimit(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match)
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the move limit is picked in the lobby');
+    const { limit } = command.payload as { limit: number | null };
+    if (limit !== null && !isValidMoveLimit(limit)) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'invalid move limit');
+    }
+    moveLimit = limit;
+    await publishAll();
+  }
+
   async function nextMatchNow(command: ExperienceCommand): Promise<void> {
     requireMatchControl(command);
     if (!awaitingNextMatch()) {
@@ -377,8 +403,10 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     if (match.status === 'playing') {
       armTimer();
     } else {
-      if (series && match.winner) series = recordWin(series, match.winner.winner);
-      if (series && champion(series) === null) armNextTimer();
+      if (series) {
+        series = match.winner ? recordWin(series, match.winner.winner) : recordDraw(series);
+      }
+      if (series && !seriesOver(series)) armNextTimer();
       else armResultTimer();
     }
     await current().emit({ type: GAME_EVENTS.moveMade, payload: lastMove });
@@ -427,6 +455,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return setMode(command);
         case GAME_COMMANDS.setPushStyle:
           return setPushStyle(command);
+        case GAME_COMMANDS.setMoveLimit:
+          return setMoveLimit(command);
         case GAME_COMMANDS.setSize:
           return setSize(command);
         case GAME_COMMANDS.nextMatch:
