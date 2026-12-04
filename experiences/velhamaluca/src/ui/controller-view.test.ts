@@ -759,3 +759,88 @@ describe('move preview', () => {
     expect(document.querySelectorAll('[class*="vm-preview"]')).toHaveLength(0);
   });
 });
+
+describe('best of 3', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
+  const guest = { participantId: 'p-bia', isHost: false };
+  const between = (overrides: Partial<GamePublicState> = {}) =>
+    playing({
+      phase: 'finished',
+      mode: 'bestOf3',
+      turn: null,
+      winner: { team: 'X', cells: [0, 1, 2, 3] },
+      series: { wins: { X: 1, O: 0 }, played: 1, champion: null },
+      turnEndsInMs: 10_000,
+      ...overrides,
+    });
+  const text = () => document.body.textContent;
+
+  it('lets the game host pick the mode and shows the pick to the others', () => {
+    const { context, sendCommand, update } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(button('Single match')?.getAttribute('aria-pressed')).toBe('true');
+    expect(button('Best of 3')?.getAttribute('aria-pressed')).toBe('false');
+    button('Best of 3')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('velhamaluca.mode.set', { mode: 'bestOf3' });
+    update({ publicState: lobby({ mode: 'bestOf3' }) });
+    expect(button('Best of 3')?.getAttribute('aria-pressed')).toBe('true');
+
+    document.body.replaceChildren();
+    const other = harness(guest, lobby({ mode: 'bestOf3' }), guestPrivate);
+    mountGameController(document.body, other.context);
+    expect(button('Best of 3')).toBeUndefined();
+    expect(text()).toContain('Best of 3');
+  });
+
+  it('shows the score during the series and not in a single match', () => {
+    const series = { wins: { X: 1, O: 2 }, played: 3, champion: 'O' as const };
+    const { context } = harness(
+      player,
+      playing({ mode: 'bestOf3', series: { ...series, champion: null } }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-score')?.getAttribute('aria-label')).toBe('X 1 × 2 O');
+    document.body.replaceChildren();
+    const single = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, single.context);
+    expect(document.querySelector('.vm-score')).toBeNull();
+  });
+
+  it('between matches announces the match, counts down calmly and gives the host Next match', () => {
+    const { context, sendCommand } = harness(player, between(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(text()).toContain('Team X wins the match!');
+    const countdown = document.querySelector('[role="timer"]');
+    expect(countdown?.textContent).toBe('Next match in 10 s');
+    const calm = harness(player, between({ turnEndsInMs: 3_000 }), hostPrivate);
+    document.body.replaceChildren();
+    mountGameController(document.body, calm.context);
+    expect(document.querySelector('[role="timer"]')?.classList.contains('vm-timer-urgent')).toBe(
+      false,
+    );
+    button('Next match')?.click();
+    expect(calm.sendCommand).toHaveBeenCalledWith('velhamaluca.match.next', {});
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
+  it('hides Next match from the other players', () => {
+    const { context } = harness(guest, between(), guestPrivate);
+    mountGameController(document.body, context);
+    expect(button('Next match')).toBeUndefined();
+    expect(text()).toContain('Next match in 10 s');
+  });
+
+  it('announces the champion and offers no next match when the series is over', () => {
+    const over = between({
+      series: { wins: { X: 2, O: 0 }, played: 2, champion: 'X' },
+      turnEndsInMs: null,
+    });
+    const { context } = harness(player, over, hostPrivate);
+    mountGameController(document.body, context);
+    expect(text()).toContain('Team X wins the series!');
+    expect(button('Next match')).toBeUndefined();
+    expect(document.querySelector('[role="timer"]')).toBeNull();
+  });
+});

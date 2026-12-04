@@ -18,14 +18,19 @@ export interface Timer {
   paint(seconds: number): void;
 }
 
-export function createTimer(doc: Document, format: (seconds: number) => string): Timer {
+export function createTimer(
+  doc: Document,
+  format: (seconds: number) => string,
+  /** Seconds at or below which the timer turns urgent; a countdown that is not a deadline passes -1. */
+  urgentAt: number = URGENT_SECONDS,
+): Timer {
   const node = el(doc, 'p', 'vm-timer');
   node.setAttribute('role', 'timer');
   return {
     node,
     paint(seconds) {
       node.textContent = format(seconds);
-      node.classList.toggle('vm-timer-urgent', seconds <= URGENT_SECONDS);
+      node.classList.toggle('vm-timer-urgent', seconds <= urgentAt);
     },
   };
 }

@@ -44,6 +44,12 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     startMatch: () => {
       void context.sendCommand(GAME_COMMANDS.start, {});
     },
+    chooseMode: (mode) => {
+      void context.sendCommand(GAME_COMMANDS.setMode, { mode });
+    },
+    nextMatch: () => {
+      void context.sendCommand(GAME_COMMANDS.nextMatch, {});
+    },
     confirmHostAction: (action) => {
       void confirmDialog(
         element,

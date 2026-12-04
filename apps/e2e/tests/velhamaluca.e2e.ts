@@ -267,3 +267,80 @@ test('four players: unbalanced sides block the start, then two pairs take turns 
     await expect(mover.locator(`[data-cell="${String(move * 4)}"]`)).toHaveText(/^[XO]$/);
   }
 });
+
+test('best of 3: the host picks the mode, the other team opens each next match and two wins take the series', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const fixtures = { page, newContext, t, rt };
+  const { ana, bia, name } = await joinAndPickSides(fixtures, 'series');
+  // Ana is the game host and plays X; Bia plays O.
+  await ana.getByRole('button', { name: rt('velhamaluca.lobby.mode.bestOf3') }).click();
+  await expect(bia.getByText(rt('velhamaluca.lobby.mode.bestOf3'))).toBeVisible();
+  await hostStart(page, name, t);
+
+  const yourTurn = rt('velhamaluca.game.yourTurn');
+  const edge = (side: string, number: number) => rt(`velhamaluca.game.edge.${side}`, { number });
+  const losing = [
+    ['left', 4],
+    ['right', 4],
+    ['bottom', 2],
+    ['right', 3],
+  ] as const;
+  const teamOf = (screen: Page) => (screen === ana ? 'X' : 'O');
+
+  /** The opener fills row 1 while the other player pushes marks that never line up. */
+  async function winAsOpener(opener: Page, other: Page) {
+    await expect(opener.getByText(yourTurn)).toBeVisible();
+    for (let at = 0; at < 4; at += 1) {
+      await opener.getByRole('button', { name: edge('left', 1) }).click();
+      // The fourth push wins the match: nobody answers it.
+      const answer = losing[at];
+      if (!answer || at === 3) break;
+      await expect(other.getByText(yourTurn)).toBeVisible();
+      await other.getByRole('button', { name: edge(answer[0], answer[1]) }).click();
+      await expect(opener.getByText(yourTurn)).toBeVisible();
+    }
+  }
+
+  const whoOpens = async () => {
+    await expect
+      .poll(
+        async () =>
+          (await ana.getByText(yourTurn).isVisible()) ||
+          (await bia.getByText(yourTurn).isVisible()),
+      )
+      .toBe(true);
+    return (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
+  };
+  const nextMatchButton = rt('velhamaluca.host.nextMatch');
+
+  // Match 1: whoever opens wins it.
+  const first = await whoOpens();
+  const second = first === ana ? bia : ana;
+  await winAsOpener(first, second);
+  const team = (screen: Page) => ({ team: teamOf(screen) });
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByText(rt('velhamaluca.game.matchWin', team(first)))).toBeVisible();
+    await expect(screen.locator('.vm-score')).toHaveAttribute(
+      'aria-label',
+      first === ana ? 'X 1 × 0 O' : 'X 0 × 1 O',
+    );
+  }
+  await expect(bia.getByRole('button', { name: nextMatchButton })).toHaveCount(0);
+
+  // Match 2: the other team opens and wins it: 1 x 1.
+  await ana.getByRole('button', { name: nextMatchButton }).click();
+  await winAsOpener(second, first);
+  await expect(ana.locator('.vm-score')).toHaveAttribute('aria-label', 'X 1 × 1 O');
+
+  // Match 3: the first team opens again and wins the series.
+  await ana.getByRole('button', { name: nextMatchButton }).click();
+  await winAsOpener(first, second);
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByText(rt('velhamaluca.game.seriesWin', team(first)))).toBeVisible();
+  }
+  await expect(ana.getByRole('button', { name: nextMatchButton })).toHaveCount(0);
+});

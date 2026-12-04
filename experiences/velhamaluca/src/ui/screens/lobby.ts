@@ -3,6 +3,7 @@
 import type { GamePublicState, Team } from '../../contracts.js';
 import { button } from '../components/button.js';
 import { el } from '../dom.js';
+import type { SeriesMode } from '../../contracts.js';
 import type { Actions, Translate } from '../types.js';
 
 const TEAMS: readonly Team[] = ['X', 'O'];
@@ -18,6 +19,10 @@ export const LOBBY_CSS = `
 .vm-side h2 { margin: 0; font-size: 1.25rem; }
 .vm-players { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; justify-items: center; }
 .vm-offline { opacity: .5; }
+.vm-mode { display: grid; gap: .5rem; justify-items: center; }
+.vm-mode-options { display: flex; gap: .5rem; }
+.vm-btn[aria-pressed='true'] { background: var(--vm-primary); color: var(--vm-on-primary);
+  border-color: var(--vm-primary); }
 `;
 
 export interface LobbyOptions {
@@ -62,6 +67,35 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
   return card;
 }
 
+const MODES: readonly SeriesMode[] = ['single', 'bestOf3'];
+
+/** The game type: the game host picks it, everyone else sees the pick. */
+function modePicker(doc: Document, options: LobbyOptions): HTMLElement {
+  const { state, t } = options;
+  const block = el(doc, 'div', 'vm-mode');
+  block.append(el(doc, 'p', 'vm-muted', t('velhamaluca.lobby.mode.label')));
+  if (!options.isHost) {
+    block.append(el(doc, 'p', '', t(`velhamaluca.lobby.mode.${state.mode}`)));
+    return block;
+  }
+  const choices = el(doc, 'div', 'vm-mode-options');
+  choices.setAttribute('role', 'group');
+  choices.append(
+    ...MODES.map((mode) => {
+      const choice = button(doc, {
+        label: t(`velhamaluca.lobby.mode.${mode}`),
+        onClick: () => {
+          options.actions.chooseMode(mode);
+        },
+      });
+      choice.setAttribute('aria-pressed', String(state.mode === mode));
+      return choice;
+    }),
+  );
+  block.append(choices);
+  return block;
+}
+
 /** The lobby in one block that centres itself in the free height; `margin-block: auto` never cuts the top. */
 export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
   const { state, t } = options;
@@ -74,6 +108,7 @@ export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
     const names = waiting.map((player) => player.nickname).join(', ');
     block.append(el(doc, 'p', 'vm-muted', `${t('velhamaluca.lobby.noSide')}: ${names}`));
   }
+  block.append(modePicker(doc, options));
   block.append(
     el(
       doc,
