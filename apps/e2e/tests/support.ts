@@ -18,6 +18,7 @@ import {
 } from '@vuoo/i18n';
 import { catalogs as stacklesCatalogs } from '@vuoo/stackles/locales';
 import { catalogs as typeshotCatalogs } from '@vuoo/typeshot/locales';
+import { catalogs as alinhamaniaCatalogs } from '@vuoo/alinhamania/locales';
 import jsQR from 'jsqr';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,6 +41,7 @@ export function createE2eTranslator(locale: Locale): Translator {
     ...platformCatalog(target, NAMESPACES),
     ...typeshotCatalogs[target],
     ...stacklesCatalogs[target],
+    ...alinhamaniaCatalogs[target],
   });
   return createTranslator<string>(locale, {
     'en-GB': catalogFor('en-GB'),

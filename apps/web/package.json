@@ -17,6 +17,7 @@
     "@vuoo/stackles": "workspace:*",
     "@vuoo/superautorama": "workspace:*",
     "@vuoo/typeshot": "workspace:*",
+    "@vuoo/alinhamania": "workspace:*",
     "@vuoo/ui": "workspace:*",
     "react": "19.3.1",
     "react-dom": "19.3.1",
