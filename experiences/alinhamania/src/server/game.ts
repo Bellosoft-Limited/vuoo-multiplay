@@ -33,6 +33,7 @@ import {
   applyMove,
   BOARD_SIZE,
   type BoardSize,
+  isFastTurnSeconds,
   isValidMoveLimit,
   RESULT_MS,
   skipTurn,
@@ -103,6 +104,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   let pushStyle: PushStyle = 'classic';
   /** Moves each team may make, picked in the lobby by the game host; `null` without a limit. */
   let moveLimit: number | null = null;
+  /** Seconds per move of the fast mode, picked in the lobby by the game host; `null` for normal turns. */
+  let turnSeconds: number | null = null;
   /** The best-of-3 in progress; `null` for single matches and in the lobby. */
   let series: Series | null = null;
   let lastMove: MoveMadePayload | null = null;
@@ -184,6 +187,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
             over: seriesOver(series),
           }
         : null,
+      turnSeconds,
       moveLimit,
       movesLeft: match?.movesLeft ? { ...match.movesLeft } : null,
       draw: match?.draw ?? false,
@@ -240,12 +244,13 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     return match?.status === 'finished' && series !== null && !seriesOver(series);
   }
 
-  /** Gives the player of the turn a fresh `TURN_MS`, replacing the timer in force. */
+  /** Gives the player of the turn a fresh turn time, replacing the timer in force. */
   function armTimer(): void {
     disarmTimer();
     const id = timerId;
-    deadline = now() + TURN_MS;
-    cancelTimer = scheduler.after(TURN_MS, () => {
+    const turnMs = turnSeconds === null ? TURN_MS : turnSeconds * 1000;
+    deadline = now() + turnMs;
+    cancelTimer = scheduler.after(turnMs, () => {
       // A failed publication must not become an unhandled rejection; the state is already consistent.
       void turnTimedOut(id).catch(() => undefined);
     });
@@ -373,6 +378,17 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await publishAll();
   }
 
+  async function setTurnTime(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the time is picked in the lobby');
+    const { seconds } = command.payload as { seconds: number | null };
+    if (seconds !== null && !isFastTurnSeconds(seconds)) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'invalid turn time');
+    }
+    turnSeconds = seconds;
+    await publishAll();
+  }
+
   async function nextMatchNow(command: ExperienceCommand): Promise<void> {
     requireMatchControl(command);
     if (!awaitingNextMatch()) {
@@ -457,6 +473,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return setPushStyle(command);
         case GAME_COMMANDS.setMoveLimit:
           return setMoveLimit(command);
+        case GAME_COMMANDS.setTurnTime:
+          return setTurnTime(command);
         case GAME_COMMANDS.setSize:
           return setSize(command);
         case GAME_COMMANDS.nextMatch:

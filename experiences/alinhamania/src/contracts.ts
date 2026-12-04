@@ -38,6 +38,8 @@ export const GAME_COMMANDS = {
   setPushStyle: 'alinhamania.push.set',
   /** Pick the moves each team may make, or no limit, in the lobby: the game host. */
   setMoveLimit: 'alinhamania.limit.set',
+  /** Pick normal turns (20 s) or fast turns of 3, 5 or 8 s in the lobby: the game host. */
+  setTurnTime: 'alinhamania.time.set',
 } as const;
 
 export const GAME_EVENTS = {
@@ -70,6 +72,11 @@ export const setMoveLimitPayloadSchema = z.strictObject({
     .max(MOVE_LIMIT_MAX)
     .refine((value) => value % MOVE_LIMIT_STEP === 0)
     .nullable(),
+});
+
+/** `alinhamania.time.set`: `null` for normal turns, or the seconds of a fast turn. */
+export const setTurnTimePayloadSchema = z.strictObject({
+  seconds: z.union([z.literal(3), z.literal(5), z.literal(8)]).nullable(),
 });
 
 /** `alinhamania.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
@@ -139,6 +146,8 @@ export interface GamePublicState {
     /** No more matches: a champion, or the most matches played (a drawn series). */
     over: boolean;
   } | null;
+  /** Seconds per move of the fast mode picked in the lobby; `null` for normal turns (20 s). */
+  turnSeconds: number | null;
   /** Moves each team may make, picked in the lobby; `null` without a limit. */
   moveLimit: number | null;
   /** Moves each team still has in the match; `null` without a limit or outside a match. */

@@ -49,6 +49,12 @@ const setMoveLimit = (participantId: string, limit: number | null): ExperienceCo
   actor: { role: 'participant', participantId },
   payload: { limit },
 });
+const setTurnTime = (participantId: string, seconds: 3 | 5 | 8 | 4 | null): ExperienceCommand => ({
+  type: 'alinhamania.time.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { seconds },
+});
 const setSize = (participantId: string, size: 3 | 4 | 5): ExperienceCommand => ({
   type: 'alinhamania.size.set',
   commandId: id(),
@@ -1030,5 +1036,69 @@ describe('move limit', () => {
     await playSixEach(room, ANA.participantId, BIA.participantId);
     expect(room.pub().series).toMatchObject({ played: 5, over: true, champion: null });
     expect(room.timers.active().at(-1)?.ms).toBe(30_000);
+  });
+});
+
+describe('fast turns', () => {
+  async function timed(seconds: 3 | 5 | 8 | null, mode: 'single' | 'bestOf3' = 'single') {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setTurnTime(ANA.participantId, seconds));
+    await room.game.handleCommand(setMode(ANA.participantId, mode));
+    await room.game.handleCommand(start());
+    return room;
+  }
+
+  it('defaults to normal turns and lets only the game host pick the time in the lobby', async () => {
+    const { game, pub } = await opened();
+    expect(pub().turnSeconds).toBeNull();
+    await game.handleCommand(setTurnTime(ANA.participantId, 5));
+    expect(pub().turnSeconds).toBe(5);
+    await expect(game.handleCommand(setTurnTime(BIA.participantId, 8))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await expect(game.handleCommand(setTurnTime(ANA.participantId, 4))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(setTurnTime(ANA.participantId, null));
+    expect(pub().turnSeconds).toBeNull();
+  });
+
+  it('refuses to change the time during a match and keeps it after the lobby', async () => {
+    const room = await timed(3);
+    await expect(room.game.handleCommand(setTurnTime(ANA.participantId, 8))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await room.game.handleCommand(backToLobby());
+    expect(room.pub()).toMatchObject({ phase: 'lobby', turnSeconds: 3 });
+  });
+
+  it('gives each move the picked seconds, on the first turn and after every push', async () => {
+    const room = await timed(5);
+    expect(room.pub().turnEndsInMs).toBe(5_000);
+    expect(room.timers.active().at(-1)?.ms).toBe(5_000);
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().turnEndsInMs).toBe(5_000);
+    expect(room.timers.active().at(-1)?.ms).toBe(5_000);
+  });
+
+  it('a lost fast turn passes the turn and three in a row still end the match', async () => {
+    const room = await timed(3);
+    await room.timers.fire();
+    expect(room.pub().turn).toBe(1);
+    await room.timers.fire();
+    await room.timers.fire();
+    expect(room.pub()).toMatchObject({ phase: 'lobby', notice: 'INACTIVITY' });
+  });
+
+  it('applies to every match of a series and combines with a move limit', async () => {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setTurnTime(ANA.participantId, 8));
+    await room.game.handleCommand(setMoveLimit(ANA.participantId, 6));
+    await room.game.handleCommand(start());
+    expect(room.pub()).toMatchObject({ turnEndsInMs: 8_000, movesLeft: { X: 6, O: 6 } });
   });
 });

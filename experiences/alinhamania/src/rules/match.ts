@@ -19,6 +19,17 @@ export type BoardSize = (typeof BOARD_SIZES)[number];
 export const MAX_BOARD_SIZE = 5;
 /** Time a player has to move before losing the turn (GDD 2.2). */
 export const TURN_MS = 20_000;
+/** Seconds per move of the fast mode the host can pick (GDD decision 29); 8 is the default. */
+export const FAST_TURN_SECONDS = [3, 5, 8] as const;
+export type FastTurnSeconds = (typeof FAST_TURN_SECONDS)[number];
+export const DEFAULT_FAST_TURN_SECONDS: FastTurnSeconds = 8;
+/** Seconds left at or below which a fast countdown turns red, unless the whole move lasts that long or less. */
+export const FAST_URGENT_SECONDS = 3;
+
+export function isFastTurnSeconds(value: number): value is FastTurnSeconds {
+  return (FAST_TURN_SECONDS as readonly number[]).includes(value);
+}
+
 /** How long the result stays on screen before the room goes back to the lobby by itself (GDD, Q10). */
 export const RESULT_MS = 30_000;
 /** Turns lost in a row, from any team, that end the match (GDD 2.2). */

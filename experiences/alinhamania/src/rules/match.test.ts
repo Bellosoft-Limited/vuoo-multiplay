@@ -4,7 +4,9 @@ import { emptyBoard, type Board, type Cell, type Team } from './board.js';
 import {
   applyMove,
   BOARD_SIZE,
+  DEFAULT_FAST_TURN_SECONDS,
   DEFAULT_MOVE_LIMIT,
+  isFastTurnSeconds,
   isValidMoveLimit,
   MAX_MISSED_TURNS,
   skipTurn,
@@ -311,5 +313,13 @@ describe('limit of moves', () => {
       const result = play(withBoard(board, null, 1, null), 'bia', 'top', 0);
       expect(result.winner?.winner).toBe('O');
     });
+  });
+});
+
+describe('fast turns', () => {
+  it('offers 3, 5 and 8 seconds, 8 by default', () => {
+    expect([3, 5, 8].every(isFastTurnSeconds)).toBe(true);
+    expect([0, 1, 2, 4, 10, 20].some(isFastTurnSeconds)).toBe(false);
+    expect(DEFAULT_FAST_TURN_SECONDS).toBe(8);
   });
 });
