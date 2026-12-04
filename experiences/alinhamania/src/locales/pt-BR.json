@@ -48,7 +48,13 @@
   "alinhamania.game.nextIn": "Próxima partida em {seconds} s",
   "alinhamania.lobby.size.label": "Tamanho do tabuleiro",
   "alinhamania.lobby.size.option": "{size} × {size}",
-  "alinhamania.lobby.size.hint": "{length} em linha vencem",
   "alinhamania.game.winLength": "{length} em linha vencem",
-  "alinhamania.game.preview": "Prévia da jogada"
+  "alinhamania.game.preview": "Prévia da jogada",
+  "alinhamania.lobby.panel.teams": "Times",
+  "alinhamania.lobby.panel.settings": "Configurações",
+  "alinhamania.lobby.summary": "Resumo",
+  "alinhamania.lobby.waitingHost": "Aguardando o anfitrião começar",
+  "alinhamania.lobby.mode.single.description": "Uma partida decide tudo.",
+  "alinhamania.lobby.mode.bestOf3.description": "O primeiro time a vencer duas partidas leva a série. O outro time abre cada próxima partida.",
+  "alinhamania.lobby.size.description": "{length} em linha vencem"
 }

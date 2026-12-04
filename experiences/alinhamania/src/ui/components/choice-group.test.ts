@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { createChoiceGroup } from './choice-group.js';
 
 const options = [
-  { value: 3, label: 'Three' },
-  { value: 4, label: 'Four' },
+  { value: 3, label: 'Three', description: 'About three' },
+  { value: 4, label: 'Four', description: 'About four' },
 ] as const;
 
 describe('choice group', () => {
@@ -16,12 +16,12 @@ describe('choice group', () => {
       options,
       selected: 4,
       editable: true,
-      hint: 'A hint',
       onPick,
     });
     const buttons = [...node.querySelectorAll('button')];
     expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
-    expect(node.textContent).toContain('A hint');
+    expect(node.textContent).toContain('About four');
+    expect(node.textContent).not.toContain('About three');
     buttons[0]?.click();
     expect(onPick).toHaveBeenCalledWith(3);
   });
@@ -37,5 +37,6 @@ describe('choice group', () => {
     expect(node.querySelector('button')).toBeNull();
     expect(node.textContent).toContain('Three');
     expect(node.textContent).not.toContain('Four');
+    expect(node.textContent).toContain('About three');
   });
 });

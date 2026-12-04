@@ -48,7 +48,13 @@
   "alinhamania.game.nextIn": "Next match in {seconds} s",
   "alinhamania.lobby.size.label": "Board size",
   "alinhamania.lobby.size.option": "{size} × {size}",
-  "alinhamania.lobby.size.hint": "{length} in a row wins",
   "alinhamania.game.winLength": "{length} in a row wins",
-  "alinhamania.game.preview": "Move preview"
+  "alinhamania.game.preview": "Move preview",
+  "alinhamania.lobby.panel.teams": "Teams",
+  "alinhamania.lobby.panel.settings": "Settings",
+  "alinhamania.lobby.summary": "Summary",
+  "alinhamania.lobby.waitingHost": "Waiting for the host to start",
+  "alinhamania.lobby.mode.single.description": "One match decides it.",
+  "alinhamania.lobby.mode.bestOf3.description": "The first team to win two matches takes the series. The other team opens each next match.",
+  "alinhamania.lobby.size.description": "{length} in a row wins"
 }

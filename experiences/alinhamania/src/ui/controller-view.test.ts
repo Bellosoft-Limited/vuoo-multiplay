@@ -1007,3 +1007,58 @@ describe('preview toggle', () => {
     expect(toggle()).toBeNull();
   });
 });
+
+describe('lobby layout', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
+  const guest = { participantId: 'p-bia', isHost: false };
+  const panel = (name: string) => document.querySelector(`section[aria-label="${name}"]`);
+
+  it('groups the teams and the settings in two panels', () => {
+    const { context } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(panel('Teams')?.querySelectorAll('.vm-side')).toHaveLength(2);
+    expect(panel('Settings')?.textContent).toContain('Game type');
+    expect(panel('Settings')?.textContent).toContain('Board size');
+    expect(panel('Settings')?.querySelector('.vm-side')).toBeNull();
+  });
+
+  it('explains the picked option of each setting and follows the pick', () => {
+    const { context, update } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toContain('One match decides it.');
+    expect(document.body.textContent).not.toContain('takes the series');
+    update({ publicState: lobby({ mode: 'bestOf3', size: 5 }) });
+    expect(document.body.textContent).toContain(
+      'The first team to win two matches takes the series',
+    );
+    expect(document.body.textContent).not.toContain('One match decides it.');
+    expect(document.body.textContent).toContain('5 in a row wins');
+  });
+
+  it('summarises the picks in one line, for everyone', () => {
+    const state = lobby({ mode: 'bestOf3', size: 3 });
+    for (const [viewer, priv] of [
+      [player, hostPrivate],
+      [guest, guestPrivate],
+    ] as const) {
+      document.body.replaceChildren();
+      const { context } = harness(viewer, state, priv);
+      mountGameController(document.body, context);
+      expect(document.querySelector('.vm-summary')?.textContent).toBe('Best of 3 · 3 × 3');
+    }
+  });
+
+  it('gives the host a filled start button and tells the others to wait for the host', () => {
+    const host = harness(player, lobby({ startRefusal: null }), hostPrivate);
+    mountGameController(document.body, host.context);
+    expect(button('Start match')?.classList.contains('vm-btn-primary')).toBe(true);
+    expect(document.body.textContent).not.toContain('Waiting for the host to start');
+
+    document.body.replaceChildren();
+    const other = harness(guest, lobby({ startRefusal: null }), guestPrivate);
+    mountGameController(document.body, other.context);
+    expect(document.body.textContent).toContain('Waiting for the host to start');
+    expect(button('Start match')).toBeUndefined();
+  });
+});

@@ -4,6 +4,7 @@ import { BUTTON_CSS } from './components/button.js';
 import { SCOREBOARD_CSS } from './components/scoreboard.js';
 import { CHOICE_GROUP_CSS } from './components/choice-group.js';
 import { TOGGLE_CSS } from './components/toggle.js';
+import { PANEL_CSS } from './components/panel.js';
 import { CONFIRM_DIALOG_CSS } from './components/confirm-dialog.js';
 import { TIMER_CSS } from './components/timer.js';
 import { LOBBY_CSS } from './screens/lobby.js';
@@ -16,6 +17,7 @@ export const CSS = [
   BASE_CSS,
   BUTTON_CSS,
   CHOICE_GROUP_CSS,
+  PANEL_CSS,
   CONFIRM_DIALOG_CSS,
   TIMER_CSS,
   SCOREBOARD_CSS,

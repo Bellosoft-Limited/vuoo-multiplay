@@ -1,23 +1,35 @@
-// A labelled group of mutually exclusive options (single match / best of 3, board size...). The one who may choose
-// sees buttons with the pick pressed; everyone else sees the pick as text. Reusable for any lobby setting.
+// A setting of the lobby: a label, mutually exclusive options and a sentence that explains the picked one. The one
+// who may choose sees a segmented control with the pick pressed; everyone else sees the pick as text. Reusable for
+// any lobby setting.
 import { el } from '../dom.js';
 import { button } from './button.js';
 
 export const CHOICE_GROUP_CSS = `
-.vm-choice { display: grid; gap: .5rem; justify-items: center; text-align: center; }
-.vm-choice-options { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; }
-.vm-btn[aria-pressed='true'] { background: var(--vm-primary); color: var(--vm-on-primary);
+.vm-choice { display: grid; gap: .625rem; justify-items: start; text-align: left; }
+.vm-choice-label { margin: 0; font-weight: 600; }
+.vm-choice-options { display: inline-flex; flex-wrap: wrap; gap: .25rem; padding: .25rem; border-radius: .875rem;
+  background: var(--vm-cell); box-shadow: inset 0 0 0 2px var(--vm-border); }
+.vm-choice-options .vm-btn { border-color: transparent; background: transparent; padding: .375rem .875rem; }
+.vm-choice-options .vm-btn:hover:not(:disabled) { transform: none; box-shadow: none; background: var(--vm-hover); }
+.vm-choice-options .vm-btn[aria-pressed='true'] { background: var(--vm-primary); color: var(--vm-on-primary);
   border-color: var(--vm-primary); }
+.vm-choice-value { margin: 0; font-weight: 700; }
+.vm-choice-description { margin: 0; color: var(--vm-text-muted); font-size: .95rem; }
 `;
+
+export interface ChoiceOption<T extends string | number> {
+  value: T;
+  label: string;
+  /** One short sentence about what this option does, shown while it is the pick. */
+  description?: string;
+}
 
 export interface ChoiceGroupOptions<T extends string | number> {
   label: string;
-  options: readonly { value: T; label: string }[];
+  options: readonly ChoiceOption<T>[];
   selected: T;
   /** Whether this player may change the pick. */
   editable: boolean;
-  /** A short line under the group, e.g. what the pick means. */
-  hint?: string;
   onPick: (value: T) => void;
 }
 
@@ -26,7 +38,7 @@ export function createChoiceGroup<T extends string | number>(
   config: ChoiceGroupOptions<T>,
 ): HTMLElement {
   const block = el(doc, 'div', 'vm-choice');
-  block.append(el(doc, 'p', 'vm-muted', config.label));
+  block.append(el(doc, 'p', 'vm-choice-label', config.label));
   if (config.editable) {
     const group = el(doc, 'div', 'vm-choice-options');
     group.setAttribute('role', 'group');
@@ -46,8 +58,11 @@ export function createChoiceGroup<T extends string | number>(
     block.append(group);
   } else {
     const picked = config.options.find((option) => option.value === config.selected);
-    block.append(el(doc, 'p', '', picked?.label ?? ''));
+    block.append(el(doc, 'p', 'vm-choice-value', picked?.label ?? ''));
   }
-  if (config.hint) block.append(el(doc, 'p', 'vm-muted', config.hint));
+  const description = config.options.find(
+    (option) => option.value === config.selected,
+  )?.description;
+  if (description) block.append(el(doc, 'p', 'vm-choice-description', description));
   return block;
 }

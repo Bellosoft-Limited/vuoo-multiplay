@@ -278,7 +278,7 @@ test('best of 3: the host picks the mode, the other team opens each next match a
   const { ana, bia, name } = await joinAndPickSides(fixtures, 'series');
   // Ana is the game host and plays X; Bia plays O.
   await ana.getByRole('button', { name: rt('alinhamania.lobby.mode.bestOf3') }).click();
-  await expect(bia.getByText(rt('alinhamania.lobby.mode.bestOf3'))).toBeVisible();
+  await expect(bia.locator('.vm-summary')).toContainText(rt('alinhamania.lobby.mode.bestOf3'));
   await hostStart(page, name, t);
 
   const yourTurn = rt('alinhamania.game.yourTurn');
@@ -353,7 +353,9 @@ test('board size: the host picks 3 x 3, everyone sees it and three in a row win'
 }) => {
   const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'size');
   await ana.getByRole('button', { name: '3 × 3' }).click();
-  await expect(bia.getByText(rt('alinhamania.lobby.size.hint', { length: 3 }))).toBeVisible();
+  await expect(
+    bia.getByText(rt('alinhamania.lobby.size.description', { length: 3 })),
+  ).toBeVisible();
   await hostStart(page, name, t);
 
   const yourTurn = rt('alinhamania.game.yourTurn');
