@@ -211,6 +211,9 @@ importers:
       '@vuoo/stackles':
         specifier: workspace:*
         version: link:../../experiences/stackles
+      '@vuoo/superautorama':
+        specifier: workspace:*
+        version: link:../../experiences/superautorama
       '@vuoo/typeshot':
         specifier: workspace:*
         version: link:../../experiences/typeshot
@@ -254,6 +257,9 @@ importers:
       '@vuoo/stackles':
         specifier: workspace:*
         version: link:../../experiences/stackles
+      '@vuoo/superautorama':
+        specifier: workspace:*
+        version: link:../../experiences/superautorama
       '@vuoo/typeshot':
         specifier: workspace:*
         version: link:../../experiences/typeshot
@@ -285,6 +291,9 @@ importers:
       '@vuoo/stackles':
         specifier: workspace:*
         version: link:../../experiences/stackles
+      '@vuoo/superautorama':
+        specifier: workspace:*
+        version: link:../../experiences/superautorama
       '@vuoo/typeshot':
         specifier: workspace:*
         version: link:../../experiences/typeshot
@@ -343,6 +352,9 @@ importers:
       '@vuoo/stackles':
         specifier: workspace:*
         version: link:../../experiences/stackles
+      '@vuoo/superautorama':
+        specifier: workspace:*
+        version: link:../../experiences/superautorama
       '@vuoo/typeshot':
         specifier: workspace:*
         version: link:../../experiences/typeshot
@@ -385,6 +397,22 @@ importers:
         version: 8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
 
   experiences/stackles:
+    dependencies:
+      '@vuoo/experience-sdk':
+        specifier: workspace:*
+        version: link:../../packages/experience-sdk
+      '@vuoo/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
+
+  experiences/superautorama:
     dependencies:
       '@vuoo/experience-sdk':
         specifier: workspace:*

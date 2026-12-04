@@ -1,0 +1,290 @@
+// Super Autorama contracts under the `superautorama.*` namespace (GDD §9, §10): configuration, commands, events
+// and the public/private state on the wire. Schemas and types only: UIs import from here without server code.
+import { z } from 'zod';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Configuration (GDD §9). Flat, so the room-creation form renders it; labels come from `.meta()` and are English
+// (the platform does not localize them). This schema checks structure only; the track geometry (`validateTrack`)
+// is checked where the experience is defined (`index.ts`), so screens can parse the configuration cheaply.
+
+/** The virtual space every track lives in (GDD §6); screens scale it to fit. */
+export const TRACK_SPACE = { width: 1600, height: 900 } as const;
+
+/** Built-in tracks; their layouts are in `rules/tracks/`. */
+export const TRACK_PRESET_NAMES = ['classic', 'oval', 'figure8', 'hairpins', 'grandprix'] as const;
+export type TrackPresetName = (typeof TRACK_PRESET_NAMES)[number];
+
+export const TRACK_PRESETS_AND_CUSTOM = [...TRACK_PRESET_NAMES, 'custom'] as const;
+export const THROTTLE_MODES = ['hold', 'analog'] as const;
+export const FINISH_RULES = ['first', 'grace', 'all'] as const;
+export const MAX_LANES = 5;
+
+export const trackSpecSchema = z.strictObject({
+  points: z
+    .array(
+      z.tuple([
+        z.number().min(0).max(TRACK_SPACE.width),
+        z.number().min(0).max(TRACK_SPACE.height),
+      ]),
+    )
+    .min(4)
+    .max(64),
+});
+
+export const superautoramaConfigurationSchema = z
+  .strictObject({
+    trackPreset: z.enum(TRACK_PRESETS_AND_CUSTOM).default('classic').meta({
+      title: 'Track',
+      description: 'A built-in track, or "custom" to paste your own in the Custom track field.',
+    }),
+    track: trackSpecSchema.optional().meta({
+      title: 'Custom track',
+      description:
+        'Only with Track = custom: {"points": [[x, y], ...]}, 4 to 64 points in a 1600 × 900 space, in race order.',
+    }),
+    lanes: z.int().min(1).max(MAX_LANES).default(MAX_LANES).meta({
+      title: 'Lanes',
+      description: 'Lanes on the track, one car each (1 to 5).',
+    }),
+    laps: z.int().min(1).max(20).default(7).meta({
+      title: 'Laps',
+      description: 'Laps in a race.',
+    }),
+    difficulty: z.number().min(0.5).max(2).default(1).meta({
+      title: 'Difficulty',
+      description: 'Multiplies how strict the curves are: above 1 a car flies off at lower speed.',
+    }),
+    deslotPenaltyMs: z.int().min(0).max(10_000).default(2000).meta({
+      title: 'Off-track penalty (ms)',
+      description: 'How long a car that flew off waits before it goes back on the track.',
+    }),
+    throttleMode: z.enum(THROTTLE_MODES).default('hold').meta({
+      title: 'Throttle',
+      description: '"hold": press to accelerate. "analog": a slider with 8 levels.',
+    }),
+    finish: z.enum(FINISH_RULES).default('grace').meta({
+      title: 'End of race',
+      description:
+        '"first": ends when the first car finishes. "grace": the others have the grace time to finish. "all": waits for every car.',
+    }),
+    graceMs: z.int().min(1000).max(120_000).default(15_000).meta({
+      title: 'Grace time (ms)',
+      description: 'With End of race = grace: time the others have after the first car finishes.',
+    }),
+  })
+  .superRefine((config, ctx) => {
+    if (config.trackPreset === 'custom' && !config.track) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['track'],
+        message: 'Track = custom needs a custom track.',
+      });
+      return;
+    }
+    if (config.trackPreset !== 'custom' && config.track) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['track'],
+        message: 'A custom track is used only with Track = custom.',
+      });
+      return;
+    }
+  });
+export type SuperautoramaConfiguration = z.infer<typeof superautoramaConfigurationSchema>;
+export type ThrottleMode = (typeof THROTTLE_MODES)[number];
+export type FinishRule = (typeof FINISH_RULES)[number];
+
+// ---------------------------------------------------------------------------------------------------------------
+// Commands and events (GDD §10).
+
+export const SUPERAUTORAMA_COMMANDS = {
+  /** The phone's throttle level changed. */
+  throttleSet: 'superautorama.throttle.set',
+  /** Host action: start a race from the lobby. */
+  raceStart: 'superautorama.race.start',
+  /** Host action: abort the countdown or the race and go back to the lobby. */
+  raceAbort: 'superautorama.race.abort',
+} as const;
+
+export const SUPERAUTORAMA_EVENTS = {
+  raceStarted: 'superautorama.race.started',
+  carDeslotted: 'superautorama.car.deslotted',
+  lapCompleted: 'superautorama.lap.completed',
+  raceFinished: 'superautorama.race.finished',
+  raceAborted: 'superautorama.race.aborted',
+} as const;
+
+/** Throttle steps: `hold` sends 0 or `THROTTLE_MAX`; `analog` any step in between. */
+export const THROTTLE_MAX = 8;
+
+/** Payload of commands that carry no data. Host actions always have an empty payload (ADR-0008). */
+export const emptyPayloadSchema = z.strictObject({});
+
+export const throttleSetPayloadSchema = z.strictObject({
+  level: z.int().min(0).max(THROTTLE_MAX),
+  /** Increases with every send from one phone; the server ignores anything not newer than the last. */
+  seq: z.int().min(0).max(2_147_483_647),
+});
+export type ThrottleSetPayload = z.infer<typeof throttleSetPayloadSchema>;
+
+const participantIdSchema = z.string().min(1).max(64);
+const laneSchema = z
+  .int()
+  .min(0)
+  .max(MAX_LANES - 1);
+const raceIdSchema = z.int().min(1);
+
+export const raceStartedPayloadSchema = z.strictObject({
+  raceId: raceIdSchema,
+  lanes: z
+    .array(z.strictObject({ participantId: participantIdSchema, lane: laneSchema }))
+    .max(MAX_LANES),
+});
+export type RaceStartedPayload = z.infer<typeof raceStartedPayloadSchema>;
+
+export const carDeslottedPayloadSchema = z.strictObject({
+  raceId: raceIdSchema,
+  participantId: participantIdSchema,
+  lane: laneSchema,
+  /** Laps completed when it flew off. */
+  lap: z.int().min(0),
+  /** Distance along the centre line within the lap, in virtual pixels. */
+  s: z.number().min(0),
+});
+export type CarDeslottedPayload = z.infer<typeof carDeslottedPayloadSchema>;
+
+export const lapCompletedPayloadSchema = z.strictObject({
+  raceId: raceIdSchema,
+  participantId: participantIdSchema,
+  lane: laneSchema,
+  /** The lap just completed, from 1. */
+  lap: z.int().min(1),
+  lapMs: z.int().min(0),
+});
+export type LapCompletedPayload = z.infer<typeof lapCompletedPayloadSchema>;
+
+export const raceResultRowSchema = z.strictObject({
+  /** `''` for a car whose player left the room (ADR-0012). */
+  participantId: z.string().max(64),
+  lane: laneSchema,
+  position: z.int().min(1),
+  /** `null` when the car did not finish (DNF). */
+  raceMs: z.int().min(0).nullable(),
+  bestLapMs: z.int().min(0).nullable(),
+});
+export type RaceResultRow = z.infer<typeof raceResultRowSchema>;
+
+export const raceFinishedPayloadSchema = z.strictObject({
+  raceId: raceIdSchema,
+  results: z.array(raceResultRowSchema).max(MAX_LANES),
+});
+export type RaceFinishedPayload = z.infer<typeof raceFinishedPayloadSchema>;
+
+export const raceAbortedPayloadSchema = z.strictObject({ raceId: raceIdSchema });
+export type RaceAbortedPayload = z.infer<typeof raceAbortedPayloadSchema>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// State on the wire (GDD §10, "State"). Times are simulation ticks (60 per second) unless named `…Ms`.
+
+/** Simulation steps per second. */
+export const TICKS_PER_SECOND = 60;
+
+/** Distances on the wire are integers in 1/`WIRE_SCALE` virtual pixel. */
+export const WIRE_SCALE = 4;
+
+export type RacePhase = 'lobby' | 'countdown' | 'racing' | 'results';
+
+/** `run` racing, `off` deslotted (serving the penalty), `fin` finished, `dnf` did not finish. */
+export type CarStatus = 'run' | 'off' | 'fin' | 'dnf';
+
+/** A player with a lane for the room session. */
+export interface SeatWire {
+  participantId: string;
+  nickname: string;
+  /** 0-based; also picks the car colour. */
+  lane: number;
+  online: boolean;
+}
+
+/** A player waiting for a free lane ("track full"), in arrival order. */
+export interface WaitingWire {
+  participantId: string;
+  nickname: string;
+}
+
+export interface CarWire {
+  lane: number;
+  /** `''` once the player left the room (ADR-0012): the car stays, DNF, without who drove it. */
+  participantId: string;
+  /** Total distance since "go" (laps included), × `WIRE_SCALE`. The lap position is `s mod track length`. */
+  s: number;
+  /** Speed in virtual pixels per second, rounded. */
+  v: number;
+  /** Laps completed. */
+  lap: number;
+  /** Current race position, from 1. */
+  position: number;
+  status: CarStatus;
+  /** Above the warning threshold of the curve limit (GDD §5): the Display shows the wobble. */
+  warn: boolean;
+  /** While `off`: ticks left of the penalty. */
+  penaltyTicks: number;
+  /** Throttle level the server is applying, 0..`THROTTLE_MAX`. */
+  throttle: number;
+}
+
+/** A player who left the room keeps the entry with `participantId` and `nickname` set to `''` (ADR-0012). */
+export interface BestLapWire {
+  participantId: string;
+  nickname: string;
+  lane: number;
+  lapMs: number;
+}
+
+/** A player who left the room appears with `participantId` and `nickname` set to `''` (ADR-0012). */
+export interface ResultWire extends RaceResultRow {
+  nickname: string;
+}
+
+/** Public state (`updateState`): every screen receives it. */
+export interface SuperautoramaPublicState {
+  phase: RacePhase;
+  /** Increases with every race started; 0 before the first. */
+  raceId: number;
+  /** Simulation tick of this state (monotonic for the instance); screens interpolate on it. */
+  tick: number;
+  /** Tick of "go" (countdown ends) for the current race; `null` in the lobby. */
+  goTick: number | null;
+  /** Tick when the grace period ends (`finish: grace`, after the first finish); otherwise `null`. */
+  graceEndTick: number | null;
+  /** Tick when the results screen returns to the lobby; `null` outside results. */
+  resultsEndTick: number | null;
+  laps: number;
+  seats: SeatWire[];
+  waiting: WaitingWire[];
+  /** Cars of the current race (countdown, racing, results); empty in the lobby. */
+  cars: CarWire[];
+  /** Results of the race just finished, while `phase` is `results`. */
+  results: ResultWire[] | null;
+  /** Room leaderboard: best lap per player for the room session, fastest first. */
+  bestLaps: BestLapWire[];
+}
+
+/** Private state (`updateParticipantState`): enough for a reloaded phone to resume. */
+export interface SuperautoramaPrivateState {
+  phase: RacePhase;
+  raceId: number;
+  /** The player's lane (and colour), or `null` while waiting for one. */
+  lane: number | null;
+  /** Position in the waiting list, from 1, or `null` with a lane. */
+  waitingPosition: number | null;
+  /** Whether the player has a car in the current race (a lane taken mid-race waits for the next). */
+  inRace: boolean;
+  lap: number;
+  laps: number;
+  position: number | null;
+  status: CarStatus | null;
+  penaltyTicks: number;
+  /** The player's result while `phase` is `results`. */
+  result: { position: number; raceMs: number | null; bestLapMs: number | null } | null;
+}

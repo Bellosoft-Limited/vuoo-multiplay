@@ -1,0 +1,260 @@
+// @vitest-environment happy-dom
+import type {
+  ExperienceUiContext,
+  ExperienceUiJoin,
+  ExperienceUiSnapshot,
+} from '@vuoo/experience-sdk/client';
+import { createTestTranslator } from '@vuoo/experience-sdk/testing';
+import type { Locale } from '@vuoo/i18n';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { catalogs } from '../catalogs.js';
+import type { CarWire, SuperautoramaPublicState } from '../contracts.js';
+import { mount } from './display.js';
+import { mountSuperautoramaDisplay } from './display-view.js';
+import type { Renderer } from './renderer.js';
+import type { Scene } from './scene.js';
+
+const JOIN: ExperienceUiJoin = { url: 'https://play.example/?code=ABC234', publicCode: 'ABC234' };
+
+function car(overrides: Partial<CarWire>): CarWire {
+  return {
+    lane: 0,
+    participantId: 'p-ana',
+    s: 0,
+    v: 0,
+    lap: 0,
+    position: 1,
+    status: 'run',
+    warn: false,
+    penaltyTicks: 0,
+    throttle: 0,
+    ...overrides,
+  };
+}
+
+function publicState(overrides: Partial<SuperautoramaPublicState> = {}): SuperautoramaPublicState {
+  return {
+    phase: 'lobby',
+    raceId: 0,
+    tick: 10,
+    goTick: null,
+    graceEndTick: null,
+    resultsEndTick: null,
+    laps: 3,
+    seats: [
+      { participantId: 'p-ana', nickname: 'Ana', lane: 0, online: true },
+      { participantId: 'p-bia', nickname: 'Bia', lane: 1, online: false },
+    ],
+    waiting: [{ participantId: 'p-cai', nickname: 'Cai' }],
+    cars: [],
+    results: null,
+    bestLaps: [{ participantId: 'p-ana', nickname: 'Ana', lane: 0, lapMs: 9876 }],
+    ...overrides,
+  };
+}
+
+const RACING = publicState({
+  phase: 'racing',
+  raceId: 1,
+  tick: 600,
+  goTick: 180,
+  cars: [
+    car({ lane: 1, participantId: 'p-bia', position: 1, lap: 1, s: 4000 }),
+    car({ lane: 0, participantId: 'p-ana', position: 2, lap: 0, status: 'off', penaltyTicks: 30 }),
+  ],
+});
+
+function harness(
+  state: SuperautoramaPublicState,
+  options: { locale?: Locale; join?: ExperienceUiJoin | null; configuration?: unknown } = {},
+) {
+  const locale = options.locale ?? 'en-GB';
+  let snapshot: ExperienceUiSnapshot<SuperautoramaPublicState> = {
+    instanceStatus: 'RUNNING',
+    connection: 'connected',
+    participants: [],
+    publicState: state,
+    privateState: null,
+  };
+  const listeners = new Set<() => void>();
+  const context: ExperienceUiContext<SuperautoramaPublicState> = {
+    role: 'display',
+    experienceKey: 'vuoo.superautorama',
+    locale,
+    t: createTestTranslator(locale, catalogs),
+    configuration: options.configuration ?? { lanes: 3 },
+    viewer: { participantId: null, isHost: false },
+    join: options.join === undefined ? JOIN : options.join,
+    getSnapshot: () => snapshot,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    onEvent: () => () => undefined,
+    sendCommand: () => Promise.resolve({ ok: true }),
+  };
+  return {
+    context,
+    update(next: SuperautoramaPublicState) {
+      snapshot = { ...snapshot, publicState: next };
+      listeners.forEach((listener) => {
+        listener();
+      });
+    },
+  };
+}
+
+function fakeRenderer() {
+  const scenes: Scene[] = [];
+  const calls: string[] = [];
+  const renderer: Renderer = {
+    mount: () => calls.push('mount'),
+    draw: (scene) => scenes.push(scene),
+    resize: () => calls.push('resize'),
+    destroy: () => calls.push('destroy'),
+  };
+  return { renderer, scenes, calls };
+}
+
+const q = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const visible = (node: HTMLElement | null) => node !== null && node.closest('[hidden]') === null;
+
+describe('display', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.replaceChildren();
+  });
+
+  it('mounts through the entrypoint without a 2D canvas (happy-dom) and unmounts cleanly', () => {
+    const game = harness(RACING);
+    const unmount = mount(document.body, game.context);
+    vi.advanceTimersByTime(100);
+    expect(visible(q('superautorama-display'))).toBe(true);
+    unmount();
+    expect(document.body.children).toHaveLength(0);
+    expect(() => vi.advanceTimersByTime(100)).not.toThrow();
+  });
+
+  it('lobby: the phase, the lanes with their players, the waiting list, best laps and the big QR Code', () => {
+    mount(document.body, harness(publicState()).context);
+    expect(q('superautorama-phase')?.dataset.phase).toBe('lobby');
+    const lanes = [...document.querySelectorAll('.sa-side section:first-child li')].map(
+      (item) => item.textContent,
+    );
+    expect(lanes).toEqual(['Lane 1 · OrangeAna', 'Lane 2 · BlueBia', 'Lane 3 · YellowFree']);
+    expect(document.body.textContent).toContain('2 cars on the grid');
+    expect(document.body.textContent).toContain('1 waiting for a lane');
+    expect(document.body.textContent).toContain('Cai');
+    expect(document.body.textContent).toContain('9.876 s');
+    const big = q('superautorama-join');
+    expect(visible(big)).toBe(true);
+    expect(big?.querySelector('svg')).not.toBeNull();
+    expect(big?.textContent).toContain('Room code: ABC 234');
+    expect(visible(q('superautorama-join-mini'))).toBe(false);
+  });
+
+  it('racing: the standings tower, the lap counter and the small QR Code', () => {
+    const game = harness(publicState());
+    mount(document.body, game.context);
+    game.update(RACING);
+    expect(q('superautorama-phase')?.dataset.phase).toBe('racing');
+    expect(q('superautorama-phase')?.textContent).toBe('Lap 2/3');
+    const rows = [...document.querySelectorAll<HTMLElement>('.sa-tower li')];
+    expect(rows.map((row) => row.textContent)).toEqual(['1BiaLap 2', '2AnaOff!']);
+    expect(rows[1]?.dataset.status).toBe('off');
+    expect(visible(q('superautorama-join'))).toBe(false);
+    expect(visible(q('superautorama-join-mini'))).toBe(true);
+  });
+
+  it('shows the colour name for a car whose player left (no nickname)', () => {
+    mount(
+      document.body,
+      harness({
+        ...RACING,
+        cars: [car({ lane: 2, participantId: '', position: 1, status: 'dnf' })],
+      }).context,
+    );
+    expect(document.querySelector('.sa-tower li')?.textContent).toBe('1YellowOut');
+  });
+
+  it('results: the overlay with times, DNF and the way back to the lobby', () => {
+    const game = harness(
+      publicState({
+        phase: 'results',
+        raceId: 1,
+        tick: 1000,
+        resultsEndTick: 1300,
+        results: [
+          {
+            participantId: 'p-bia',
+            nickname: 'Bia',
+            lane: 1,
+            position: 1,
+            raceMs: 61_000,
+            bestLapMs: 19_500,
+          },
+          {
+            participantId: '',
+            nickname: '',
+            lane: 0,
+            position: 2,
+            raceMs: null,
+            bestLapMs: null,
+          },
+        ],
+      }),
+    );
+    mount(document.body, game.context);
+    const results = q('superautorama-results');
+    expect(visible(results)).toBe(true);
+    const rows = [...(results?.querySelectorAll('tbody tr') ?? [])].map((row) => row.textContent);
+    expect(rows).toEqual(['1Bia1:01.00019.500 s', '2OrangeDid not finish—']);
+    expect(results?.textContent).toContain('Back to the lobby in 5 seconds');
+  });
+
+  it('shows no QR Code when the room has no public code', () => {
+    const game = harness(publicState(), { join: null });
+    mount(document.body, game.context);
+    expect(visible(q('superautorama-join'))).toBe(false);
+    game.update(RACING);
+    expect(visible(q('superautorama-join-mini'))).toBe(false);
+  });
+
+  it('renders in the room locale', () => {
+    mount(document.body, harness(publicState(), { locale: 'pt-BR' }).context);
+    const pt = catalogs['pt-BR'];
+    expect(q('superautorama-phase')?.textContent).toBe(pt['superautorama.display.phase.lobby']);
+    expect(document.body.textContent).toContain(
+      pt['superautorama.display.laneName']
+        .replace('{number}', '1')
+        .replace('{color}', pt['superautorama.color.orange']),
+    );
+  });
+
+  it('hands the renderer scenes with the cars of the race, and destroys it on unmount', () => {
+    const fake = fakeRenderer();
+    const game = harness(RACING);
+    const unmount = mountSuperautoramaDisplay(document.body, game.context, () => fake.renderer);
+    vi.advanceTimersByTime(50);
+    const scene = fake.scenes.at(-1);
+    const cars = scene?.layers.find((layer) => layer.name === 'cars');
+    expect(cars?.shapes.length).toBeGreaterThan(0);
+    unmount();
+    expect(fake.calls).toEqual(['mount', 'destroy']);
+  });
+
+  it('parks the seated players on the grid in the lobby', () => {
+    const fake = fakeRenderer();
+    mountSuperautoramaDisplay(document.body, harness(publicState()).context, () => fake.renderer);
+    vi.advanceTimersByTime(50);
+    const cars = fake.scenes.at(-1)?.layers.find((layer) => layer.name === 'cars');
+    // Two seats, one car each (its shadow is part of the body).
+    expect(cars?.shapes).toHaveLength(2);
+  });
+});

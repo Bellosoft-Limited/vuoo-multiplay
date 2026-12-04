@@ -1,0 +1,410 @@
+// Super Autorama phone (GDD §4, §7): portrait, one hand, the background in the player's car colour. In a race it is
+// a throttle: one big trigger (`hold`) or an 8-step slider (`analog`). It sends only the throttle level and shows
+// what the server published; it decides nothing. Every text goes through `t()` and is set with `textContent`.
+// Pointer handling follows Stackles: pointer capture, released on pointerup, pointercancel and lostpointercapture.
+import type { ExperienceUiContext } from '@vuoo/experience-sdk/client';
+import { formatNumber } from '@vuoo/i18n';
+
+import {
+  THROTTLE_MAX,
+  type SuperautoramaPrivateState,
+  type SuperautoramaPublicState,
+  type ThrottleMode,
+} from '../contracts.js';
+import { laneColor } from './colors.js';
+import { phoneViewOf, type PhoneView } from './controller-model.js';
+import { configurationOf } from './configuration.js';
+import { el, formatRaceTime, type Translate } from './dom.js';
+import { createInputSender, initialSeq } from './input-sender.js';
+
+const CSS = `
+.sa-phone { position: fixed; inset: 0; display: flex; flex-direction: column; box-sizing: border-box;
+  background: var(--sa-bg, #2a2e35); color: var(--sa-ink, #fff);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 700;
+  padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  user-select: none; -webkit-user-select: none; touch-action: none; -webkit-touch-callout: none;
+  transition: background-color 0.2s; }
+.sa-phone [hidden] { display: none !important; }
+.sa-status { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 0 auto; text-align: center; }
+.sa-who { font-size: clamp(20px, 4.4dvh, 32px); font-weight: 900; }
+.sa-stats { display: flex; gap: 14px; justify-content: center; font-size: clamp(16px, 3.2dvh, 24px); }
+.sa-stats span { padding: 2px 12px; border-radius: 999px; background: rgba(0,0,0,0.16); }
+.sa-note { margin-top: 6px; padding: 6px 12px; border-radius: 12px; background: #fff5d3; color: #6e5200;
+  text-align: center; font-size: 14px; }
+.sa-message { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 10px; padding: 0 12px; text-align: center; min-height: 0; }
+.sa-message h1 { margin: 0; font-size: clamp(26px, 6dvh, 44px); font-weight: 900; }
+.sa-message p { margin: 0; font-size: clamp(16px, 3dvh, 22px); opacity: 0.85; }
+.sa-message .sa-big { font-size: clamp(32px, 7dvh, 60px); font-weight: 900; opacity: 1; font-variant-numeric: tabular-nums; }
+.sa-lights { display: flex; justify-content: center; gap: 14px; padding: 12px 18px; margin: 0 auto;
+  border-radius: 22px; background: #1c1e22; }
+.sa-lights i { width: clamp(36px, 8dvh, 64px); aspect-ratio: 1; border-radius: 50%; background: #461818; }
+.sa-lights i[data-on='red'] { background: #eb2828; box-shadow: 0 0 18px #eb2828; }
+.sa-lights i[data-on='green'] { background: #3cdc5a; box-shadow: 0 0 18px #3cdc5a; }
+.sa-control { flex: 0 0 70%; display: flex; min-height: 0; margin-top: auto; padding-top: 10px; box-sizing: border-box; }
+.sa-control[data-dim='true'] { flex-basis: 45%; opacity: 0.55; }
+.sa-trigger { flex: 1; border: 0; border-radius: 32px; background: rgba(255,255,255,0.92); color: #14161a;
+  font: inherit; font-size: clamp(22px, 5dvh, 40px); font-weight: 900; box-shadow: 0 10px 0 rgba(0,0,0,0.3);
+  touch-action: none; transition: transform 0.05s, box-shadow 0.05s; padding: 16px; }
+.sa-trigger[data-down='true'] { transform: translateY(10px); box-shadow: 0 0 0 rgba(0,0,0,0.3); background: #fff; }
+.sa-trigger span { pointer-events: none; }
+.sa-slider { position: relative; flex: 1; display: flex; justify-content: center; touch-action: none; }
+.sa-slider-track { position: relative; width: min(46vw, 200px); height: 100%; border-radius: 32px;
+  background: rgba(0,0,0,0.22); box-shadow: inset 0 0 0 3px rgba(255,255,255,0.5); overflow: hidden; pointer-events: none; }
+.sa-slider-fill { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,0.85); }
+.sa-slider-notch { position: absolute; left: 18%; right: 18%; height: 3px; border-radius: 2px; background: rgba(0,0,0,0.25); }
+.sa-slider-hint { position: absolute; left: 0; right: 0; top: 8px; text-align: center; font-size: clamp(14px, 2.6dvh, 18px); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .sa-trigger, .sa-phone { transition: none; } }
+`;
+
+type Context = ExperienceUiContext<SuperautoramaPublicState, SuperautoramaPrivateState>;
+
+const NEUTRAL = { fill: '#2a2e35', ink: '#ffffff' } as const;
+const NO_CONTEXT_MENU = (event: Event) => {
+  event.preventDefault();
+};
+const DESLOT_VIBRATION = [90, 40, 140];
+
+/** A control that turns pointers into a throttle level, 0..THROTTLE_MAX. */
+interface ThrottleControl {
+  readonly element: HTMLElement;
+  /** Current level the player is asking for. */
+  level(): number;
+  /** Releases every pointer (the race ended, or the control was hidden). */
+  release(): void;
+}
+
+function capture(target: HTMLElement, pointerId: number): void {
+  try {
+    target.setPointerCapture(pointerId);
+  } catch {
+    // Not every environment supports capture; pointerup and pointercancel still release.
+  }
+}
+
+function createTrigger(doc: Document, t: Translate, changed: () => void): ThrottleControl {
+  const button = el(doc, 'button', 'sa-trigger');
+  button.type = 'button';
+  button.dataset.testid = 'superautorama-trigger';
+  button.dataset.down = 'false';
+  button.setAttribute('aria-label', t('superautorama.controller.trigger'));
+  const label = el(doc, 'span', '', t('superautorama.controller.hold'));
+  button.append(label);
+  const pointers = new Set<number>();
+  const refresh = () => {
+    const down = pointers.size > 0;
+    button.dataset.down = String(down);
+    label.textContent = t(
+      down ? 'superautorama.controller.holding' : 'superautorama.controller.hold',
+    );
+    changed();
+  };
+  button.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    capture(button, event.pointerId);
+    pointers.add(event.pointerId);
+    refresh();
+  });
+  const release = (event: PointerEvent) => {
+    if (pointers.delete(event.pointerId)) refresh();
+  };
+  button.addEventListener('pointerup', release);
+  button.addEventListener('pointercancel', release);
+  button.addEventListener('lostpointercapture', release);
+  button.addEventListener('contextmenu', NO_CONTEXT_MENU);
+  return {
+    element: button,
+    level: () => (pointers.size > 0 ? THROTTLE_MAX : 0),
+    release() {
+      if (pointers.size === 0) return;
+      pointers.clear();
+      refresh();
+    },
+  };
+}
+
+function createSlider(doc: Document, t: Translate, changed: () => void): ThrottleControl {
+  const slider = el(doc, 'div', 'sa-slider');
+  slider.dataset.testid = 'superautorama-slider';
+  slider.setAttribute('role', 'slider');
+  slider.setAttribute('aria-label', t('superautorama.controller.slider'));
+  slider.setAttribute('aria-orientation', 'vertical');
+  slider.setAttribute('aria-valuemin', '0');
+  slider.setAttribute('aria-valuemax', String(THROTTLE_MAX));
+  const track = el(doc, 'div', 'sa-slider-track');
+  const fill = el(doc, 'div', 'sa-slider-fill');
+  track.append(fill);
+  for (let step = 1; step < THROTTLE_MAX; step++) {
+    const notch = el(doc, 'div', 'sa-slider-notch');
+    notch.style.bottom = `${String((step / THROTTLE_MAX) * 100)}%`;
+    track.append(notch);
+  }
+  const hint = el(doc, 'div', 'sa-slider-hint', t('superautorama.controller.sliderHint'));
+  slider.append(track, hint);
+
+  let pointer: number | null = null;
+  let current = 0;
+  const show = (level: number) => {
+    current = level;
+    slider.dataset.level = String(level);
+    slider.setAttribute('aria-valuenow', String(level));
+    slider.setAttribute(
+      'aria-valuetext',
+      t('superautorama.controller.sliderValue', { level, max: THROTTLE_MAX }),
+    );
+    fill.style.height = `${String((level / THROTTLE_MAX) * 100)}%`;
+    hint.hidden = level > 0;
+    changed();
+  };
+  const levelAt = (clientY: number) => {
+    const rect = slider.getBoundingClientRect();
+    if (rect.height <= 0) return THROTTLE_MAX;
+    const fraction = (rect.bottom - clientY) / rect.height;
+    return Math.min(Math.max(Math.round(fraction * THROTTLE_MAX), 0), THROTTLE_MAX);
+  };
+  slider.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    capture(slider, event.pointerId);
+    pointer = event.pointerId;
+    show(levelAt(event.clientY));
+  });
+  slider.addEventListener('pointermove', (event) => {
+    if (event.pointerId !== pointer) return;
+    const level = levelAt(event.clientY);
+    if (level !== current) show(level);
+  });
+  // Spring-loaded like a real slot-car controller: letting go means no throttle.
+  const release = (event: PointerEvent) => {
+    if (event.pointerId !== pointer) return;
+    pointer = null;
+    show(0);
+  };
+  slider.addEventListener('pointerup', release);
+  slider.addEventListener('pointercancel', release);
+  slider.addEventListener('lostpointercapture', release);
+  slider.addEventListener('contextmenu', NO_CONTEXT_MENU);
+  show(0);
+  return {
+    element: slider,
+    level: () => current,
+    release() {
+      if (pointer === null && current === 0) return;
+      pointer = null;
+      show(0);
+    },
+  };
+}
+
+/** Mounts the phone in `element`; returns the unmount function that removes everything it created. */
+export function mountSuperautoramaController(element: HTMLElement, context: Context): () => void {
+  const doc = element.ownerDocument;
+  const t: Translate = (key, params) => context.t(key, params);
+  const time = (ms: number) => formatRaceTime(t, context.locale, ms);
+  const mode: ThrottleMode = configurationOf(context.configuration).throttleMode;
+
+  const style = el(doc, 'style');
+  style.textContent = CSS;
+  const root = el(doc, 'div', 'sa-phone');
+  root.dataset.testid = 'superautorama-controller';
+
+  const status = el(doc, 'header', 'sa-status');
+  status.dataset.testid = 'superautorama-phase';
+  const who = el(doc, 'div', 'sa-who');
+  const stats = el(doc, 'div', 'sa-stats');
+  const lapChip = el(doc, 'span');
+  const positionChip = el(doc, 'span');
+  stats.append(lapChip, positionChip);
+  status.append(who, stats);
+  const note = el(doc, 'div', 'sa-note', t('superautorama.controller.reconnecting'));
+
+  const message = el(doc, 'div', 'sa-message');
+  const title = el(doc, 'h1');
+  const body = el(doc, 'p');
+  const big = el(doc, 'p', 'sa-big');
+  const extra = el(doc, 'p');
+  const lights = el(doc, 'div', 'sa-lights');
+  const bulbs = [el(doc, 'i'), el(doc, 'i'), el(doc, 'i')];
+  lights.append(...bulbs);
+  message.append(lights, title, big, body, extra);
+
+  const controlBox = el(doc, 'div', 'sa-control');
+  const sender = createInputSender({
+    send: (type, payload) => context.sendCommand(type, payload),
+    now: () => Date.now(),
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: (handle) => {
+      clearTimeout(handle as ReturnType<typeof setTimeout>);
+    },
+    firstSeq: initialSeq(Date.now()),
+  });
+  let live = false;
+  const onControl = () => {
+    if (live) sender.set(control.level());
+  };
+  const control =
+    mode === 'analog' ? createSlider(doc, t, onControl) : createTrigger(doc, t, onControl);
+  controlBox.append(control.element);
+
+  root.append(status, note, message, controlBox);
+  element.append(style, root);
+
+  let previous: PhoneView | null = null;
+  let penaltyAt = 0;
+  let penaltyTimer: ReturnType<typeof setInterval> | undefined;
+
+  function showPenalty(view: PhoneView): void {
+    const left = Math.max(0, view.penaltyMs - (Date.now() - penaltyAt));
+    const seconds = Math.ceil(left / 1000);
+    // Still off the track: the big number never reads 0 while the next state is on its way.
+    big.textContent = formatNumber(context.locale, Math.max(1, seconds));
+    body.textContent = t('superautorama.controller.offBody', { count: seconds });
+  }
+
+  function render(): void {
+    const view = phoneViewOf(context.getSnapshot(), context.viewer.isHost);
+    const { screen } = view;
+    note.hidden = !view.reconnecting;
+    root.dataset.screen = screen;
+    status.dataset.phase = view.phase ?? 'connecting';
+
+    const color = view.lane === null ? NEUTRAL : laneColor(view.lane);
+    root.style.setProperty('--sa-bg', color.fill);
+    root.style.setProperty('--sa-ink', color.ink);
+    // In the lobby the colour is the title itself.
+    who.hidden = view.lane === null || screen === 'lobby';
+    if (view.lane !== null) {
+      who.textContent = t('superautorama.controller.youAre', {
+        color: t(laneColor(view.lane).nameKey),
+      });
+    }
+    const driving = screen === 'racing' || screen === 'off' || screen === 'finished';
+    stats.hidden = !driving || view.phase === 'results';
+    lapChip.textContent = t('superautorama.controller.lap', { lap: view.lap, laps: view.laps });
+    positionChip.hidden = view.position === null;
+    positionChip.textContent = t('superautorama.controller.position', {
+      position: view.position ?? 0,
+    });
+
+    // Throttle: live in countdown, racing and off the track (stored by the server, applied from "go").
+    const wasLive = live;
+    live = view.throttleLive;
+    controlBox.hidden = !live;
+    controlBox.dataset.dim = String(screen === 'off');
+    if (live && !wasLive) {
+      sender.reset();
+      sender.set(control.level());
+    } else if (!live && wasLive) {
+      control.release();
+      sender.reset();
+    }
+
+    if (screen === 'off' && (previous?.screen !== 'off' || previous.penaltyMs !== view.penaltyMs)) {
+      // Counted down locally from the last penalty the server reported.
+      penaltyAt = Date.now();
+    }
+    if (
+      screen === 'off' &&
+      previous &&
+      previous.screen !== 'off' &&
+      previous.raceId === view.raceId
+    ) {
+      const nav = doc.defaultView?.navigator;
+      if (nav && 'vibrate' in nav) nav.vibrate(DESLOT_VIBRATION);
+    }
+    if (screen === 'off' && penaltyTimer === undefined) {
+      penaltyTimer = setInterval(() => {
+        if (previous) showPenalty(previous);
+      }, 200);
+    } else if (screen !== 'off' && penaltyTimer !== undefined) {
+      clearInterval(penaltyTimer);
+      penaltyTimer = undefined;
+    }
+
+    lights.hidden = screen !== 'countdown';
+    const red = Math.min(3, Math.max(0, 4 - view.countdownSeconds));
+    bulbs.forEach((bulb, index) => {
+      bulb.dataset.on = view.countdownSeconds === 0 ? 'green' : index < red ? 'red' : 'off';
+    });
+
+    message.hidden = screen === 'racing';
+    big.hidden = true;
+    extra.hidden = true;
+    body.hidden = false;
+    switch (screen) {
+      case 'connecting':
+        title.textContent = t('superautorama.controller.connecting');
+        body.hidden = true;
+        break;
+      case 'host':
+        title.textContent = t('superautorama.controller.hostTitle');
+        body.textContent = t('superautorama.controller.hostBody');
+        break;
+      case 'lobby':
+        title.textContent = t('superautorama.controller.youAre', {
+          color: t(laneColor(view.lane ?? 0).nameKey),
+        });
+        body.textContent = t('superautorama.controller.lobbyBody');
+        break;
+      case 'full':
+        title.textContent = t('superautorama.controller.fullTitle');
+        body.textContent = t('superautorama.controller.fullBody', {
+          position: view.waitingPosition ?? 1,
+        });
+        break;
+      case 'nextRace':
+        title.textContent = t('superautorama.controller.nextRaceTitle');
+        body.textContent = t('superautorama.controller.nextRaceBody');
+        break;
+      case 'countdown':
+        title.textContent = t('superautorama.controller.countdownTitle');
+        body.hidden = true;
+        break;
+      case 'racing':
+        break;
+      case 'off':
+        title.textContent = t('superautorama.controller.offTitle');
+        big.hidden = false;
+        showPenalty(view);
+        extra.hidden = false;
+        extra.textContent = t('superautorama.controller.offHint');
+        break;
+      case 'finished':
+        title.textContent = t('superautorama.controller.finishedTitle');
+        big.hidden = false;
+        big.textContent = t('superautorama.controller.position', {
+          position: view.position ?? 0,
+        });
+        body.textContent =
+          view.raceMs === null
+            ? t('superautorama.controller.waitOthers')
+            : t('superautorama.controller.raceTime', { time: time(view.raceMs) });
+        break;
+      case 'dnf':
+        title.textContent = t('superautorama.controller.dnfTitle');
+        body.textContent = t(
+          view.phase === 'results'
+            ? 'superautorama.controller.nextSoon'
+            : 'superautorama.controller.dnfBody',
+        );
+        break;
+    }
+    if ((screen === 'finished' || screen === 'dnf') && view.bestLapMs !== null) {
+      extra.hidden = false;
+      extra.textContent = t('superautorama.controller.bestLap', { time: time(view.bestLapMs) });
+    }
+    previous = view;
+  }
+
+  render();
+  const unsubscribe = context.subscribe(render);
+
+  return () => {
+    unsubscribe();
+    if (penaltyTimer !== undefined) clearInterval(penaltyTimer);
+    if (live) sender.set(0);
+    sender.dispose();
+    style.remove();
+    root.remove();
+  };
+}

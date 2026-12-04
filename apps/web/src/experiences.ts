@@ -11,9 +11,11 @@ export const experienceUis: ExperienceUiRegistry = {
   'vuoo.typeshot': () => import('@vuoo/typeshot/controller'),
   'vuoo.stackles': () => import('@vuoo/stackles/controller'),
   'vuoo.alinhamania': () => import('@vuoo/alinhamania/controller'),
+  'vuoo.superautorama': () => import('@vuoo/superautorama/controller'),
 };
 
 export const experienceDisplayUis: ExperienceUiRegistry = {
   'vuoo.typeshot': () => import('@vuoo/typeshot/display'),
   'vuoo.stackles': () => import('@vuoo/stackles/display'),
+  'vuoo.superautorama': () => import('@vuoo/superautorama/display'),
 };
