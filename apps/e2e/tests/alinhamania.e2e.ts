@@ -344,3 +344,44 @@ test('best of 3: the host picks the mode, the other team opens each next match a
   }
   await expect(ana.getByRole('button', { name: nextMatchButton })).toHaveCount(0);
 });
+
+test('board size: the host picks 3 x 3, everyone sees it and three in a row win', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'size');
+  await ana.getByRole('button', { name: '3 × 3' }).click();
+  await expect(bia.getByText(rt('alinhamania.lobby.size.hint', { length: 3 }))).toBeVisible();
+  await hostStart(page, name, t);
+
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  await expect
+    .poll(
+      async () =>
+        (await ana.getByText(yourTurn).isVisible()) || (await bia.getByText(yourTurn).isVisible()),
+    )
+    .toBe(true);
+  const opener = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
+  const other = opener === ana ? bia : ana;
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell]')).toHaveCount(9);
+  }
+
+  // The opener fills row 1 with three pushes; the other player pushes into row 3 and never lines up.
+  const edge = (side: string, number: number) => rt(`alinhamania.game.edge.${side}`, { number });
+  await opener.getByRole('button', { name: edge('left', 1) }).click();
+  await expect(other.getByText(yourTurn)).toBeVisible();
+  await other.getByRole('button', { name: edge('left', 3) }).click();
+  await expect(opener.getByText(yourTurn)).toBeVisible();
+  await opener.getByRole('button', { name: edge('left', 1) }).click();
+  await expect(other.getByText(yourTurn)).toBeVisible();
+  await other.getByRole('button', { name: edge('right', 3) }).click();
+  await expect(opener.getByText(yourTurn)).toBeVisible();
+  await opener.getByRole('button', { name: edge('left', 1) }).click();
+  const team = opener === ana ? 'X' : 'O';
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByText(rt('alinhamania.game.win', { team }))).toBeVisible();
+  }
+});

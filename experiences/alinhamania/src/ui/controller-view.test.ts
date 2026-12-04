@@ -844,3 +844,45 @@ describe('best of 3', () => {
     expect(document.querySelector('[role="timer"]')).toBeNull();
   });
 });
+
+describe('board size', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
+  const guest = { participantId: 'p-bia', isHost: false };
+
+  it('lets the game host pick the size and tells how many in a row win', () => {
+    const { context, sendCommand, update } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(button('4 × 4')?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.body.textContent).toContain('4 in a row wins');
+    button('3 × 3')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.size.set', { size: 3 });
+    update({ publicState: lobby({ size: 3 }) });
+    expect(button('3 × 3')?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.body.textContent).toContain('3 in a row wins');
+  });
+
+  it('shows the pick to the others without buttons', () => {
+    const { context } = harness(guest, lobby({ size: 5 }), guestPrivate);
+    mountGameController(document.body, context);
+    expect(button('5 × 5')).toBeUndefined();
+    expect(document.body.textContent).toContain('5 × 5');
+  });
+
+  it.each([3, 5] as const)('draws and navigates a %i x %i board', (size) => {
+    const { context, sendCommand } = harness(
+      player,
+      playing({ size, board: Array.from({ length: size * size }, () => null) }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(document.querySelectorAll('[data-cell]')).toHaveLength(size * size);
+    expect(edgeButtons()).toHaveLength(size * 4);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.move.push', {
+      edge: 'top',
+      index: 0,
+    });
+  });
+});
