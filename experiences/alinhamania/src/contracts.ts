@@ -2,8 +2,15 @@
 // Schemas and types only, no game rules: UIs import from here without pulling in server code.
 import { z } from 'zod';
 
-import { type Cell, type Edge, type Team } from './rules/board.js';
-import { MAX_BOARD_SIZE, type BoardSize, type StartRefusal } from './rules/match.js';
+import { type Cell, type Edge, type PushStyle, type Team } from './rules/board.js';
+import {
+  MAX_BOARD_SIZE,
+  MOVE_LIMIT_MAX,
+  MOVE_LIMIT_MIN,
+  MOVE_LIMIT_STEP,
+  type BoardSize,
+  type StartRefusal,
+} from './rules/match.js';
 import type { SeriesMode } from './rules/series.js';
 
 /** Experience configuration, flat so the room form can render it. The MVP has no options (4 x 4 board). */
@@ -27,6 +34,12 @@ export const GAME_COMMANDS = {
   nextMatch: 'alinhamania.match.next',
   /** Pick the board size (3, 4 or 5) in the lobby: the game host. */
   setSize: 'alinhamania.size.set',
+  /** Pick how marks enter the board (classic or sliding) in the lobby: the game host. */
+  setPushStyle: 'alinhamania.push.set',
+  /** Pick the moves each team may make, or no limit, in the lobby: the game host. */
+  setMoveLimit: 'alinhamania.limit.set',
+  /** Pick normal turns (20 s) or fast turns of 3, 5 or 8 s in the lobby: the game host. */
+  setTurnTime: 'alinhamania.time.set',
 } as const;
 
 export const GAME_EVENTS = {
@@ -46,6 +59,24 @@ export const setModePayloadSchema = z.strictObject({ mode: z.enum(['single', 'be
 /** `alinhamania.size.set`: 3 x 3, 4 x 4 or 5 x 5. */
 export const setSizePayloadSchema = z.strictObject({
   size: z.union([z.literal(3), z.literal(4), z.literal(5)]),
+});
+
+/** `alinhamania.push.set`: classic or sliding push. */
+export const setPushStylePayloadSchema = z.strictObject({ style: z.enum(['classic', 'sliding']) });
+
+/** `alinhamania.limit.set`: no limit, or an even number of moves per team from 6 to 30. */
+export const setMoveLimitPayloadSchema = z.strictObject({
+  limit: z
+    .int()
+    .min(MOVE_LIMIT_MIN)
+    .max(MOVE_LIMIT_MAX)
+    .refine((value) => value % MOVE_LIMIT_STEP === 0)
+    .nullable(),
+});
+
+/** `alinhamania.time.set`: `null` for normal turns, or the seconds of a fast turn. */
+export const setTurnTimePayloadSchema = z.strictObject({
+  seconds: z.union([z.literal(3), z.literal(5), z.literal(8)]).nullable(),
 });
 
 /** `alinhamania.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
@@ -73,6 +104,13 @@ export const moveMadePayloadSchema = z.strictObject({
     .min(0)
     .max(MAX_BOARD_SIZE - 1),
   fallen: sideSchema.nullable(),
+  /** Whether marks already on the line moved (false when the new mark slid over empty cells). */
+  shifted: z.boolean(),
+  /** Board index of the cell the new mark landed on. */
+  landedAt: z
+    .int()
+    .min(0)
+    .max(MAX_BOARD_SIZE * MAX_BOARD_SIZE - 1),
 });
 export type MoveMadePayload = z.infer<typeof moveMadePayloadSchema>;
 
@@ -101,7 +139,25 @@ export interface GamePublicState {
   /** The kind of game the host picked in the lobby. */
   mode: SeriesMode;
   /** The score of the best-of-3 in progress; `null` in single matches and in the lobby. */
-  series: { wins: Record<Team, number>; played: number; champion: Team | null } | null;
+  series: {
+    wins: Record<Team, number>;
+    played: number;
+    champion: Team | null;
+    /** No more matches: a champion, or the most matches played (a drawn series). */
+    over: boolean;
+  } | null;
+  /** Seconds per move of the fast mode picked in the lobby; `null` for normal turns (20 s). */
+  turnSeconds: number | null;
+  /** Moves each team may make, picked in the lobby; `null` without a limit. */
+  moveLimit: number | null;
+  /** Moves each team still has in the match; `null` without a limit or outside a match. */
+  movesLeft: Record<Team, number> | null;
+  /** The match ended with no winner (limit reached with the same marks on both sides). */
+  draw: boolean;
+  /** How the match ended; `null` while it runs and in the lobby. */
+  endedBy: 'line' | 'limit' | null;
+  /** How marks enter the board, picked in the lobby. */
+  pushStyle: PushStyle;
   /** The last move applied in the current match. */
   lastMove: MoveMadePayload | null;
   /** In the lobby, why the match cannot start yet; `null` when it can. */
@@ -120,4 +176,4 @@ export interface GamePrivateState {
   host: boolean;
 }
 
-export type { BoardSize, Cell, Edge, SeriesMode, Team, StartRefusal };
+export type { BoardSize, Cell, Edge, PushStyle, SeriesMode, Team, StartRefusal };

@@ -37,6 +37,24 @@ const start = () => host('alinhamania.match.start');
 const backToLobby = () => host('alinhamania.lobby.return');
 const restart = () => host('alinhamania.match.restart');
 const nextMatch = () => host('alinhamania.match.next');
+const setPushStyle = (participantId: string, style: 'classic' | 'sliding'): ExperienceCommand => ({
+  type: 'alinhamania.push.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { style },
+});
+const setMoveLimit = (participantId: string, limit: number | null): ExperienceCommand => ({
+  type: 'alinhamania.limit.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { limit },
+});
+const setTurnTime = (participantId: string, seconds: 3 | 5 | 8 | 4 | null): ExperienceCommand => ({
+  type: 'alinhamania.time.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { seconds },
+});
 const setSize = (participantId: string, size: 3 | 4 | 5): ExperienceCommand => ({
   type: 'alinhamania.size.set',
   commandId: id(),
@@ -219,10 +237,17 @@ describe('moves', () => {
     await game.handleCommand(push(ANA.participantId, 'left', 0));
     expect(pub().board[0]).toBe('X');
     expect(pub().turn).toBe(1);
-    expect(pub().lastMove).toEqual({ team: 'X', edge: 'left', index: 0, fallen: null });
+    expect(pub().lastMove).toEqual({
+      team: 'X',
+      edge: 'left',
+      index: 0,
+      fallen: null,
+      shifted: false,
+      landedAt: 0,
+    });
     expect(recorded.events.at(-1)).toEqual({
       type: 'alinhamania.move.made',
-      payload: { team: 'X', edge: 'left', index: 0, fallen: null },
+      payload: { team: 'X', edge: 'left', index: 0, fallen: null, shifted: false, landedAt: 0 },
     });
   });
 
@@ -627,7 +652,12 @@ describe('best of 3', () => {
 
   it('starts a series at 0 x 0, and a single match has none', async () => {
     const room = await series();
-    expect(room.pub().series).toEqual({ wins: { X: 0, O: 0 }, played: 0, champion: null });
+    expect(room.pub().series).toEqual({
+      wins: { X: 0, O: 0 },
+      played: 0,
+      champion: null,
+      over: false,
+    });
     const single = await playing();
     expect(single.pub().series).toBeNull();
   });
@@ -638,7 +668,7 @@ describe('best of 3', () => {
     expect(room.pub()).toMatchObject({
       phase: 'finished',
       winner: { team: 'X' },
-      series: { wins: { X: 1, O: 0 }, played: 1, champion: null },
+      series: { wins: { X: 1, O: 0 }, played: 1, champion: null, over: false },
       turnEndsInMs: 10_000,
     });
     expect(room.timers.active().at(-1)?.ms).toBe(10_000);
@@ -666,7 +696,12 @@ describe('best of 3', () => {
     await winMatch(room, ANA.participantId, BIA.participantId, true);
     await room.game.handleCommand(nextMatch());
     await winMatch(room, BIA.participantId, ANA.participantId, true);
-    expect(room.pub().series).toEqual({ wins: { X: 1, O: 1 }, played: 2, champion: null });
+    expect(room.pub().series).toEqual({
+      wins: { X: 1, O: 1 },
+      played: 2,
+      champion: null,
+      over: false,
+    });
     await room.game.handleCommand(nextMatch());
     expect(room.pub().turn).toBe(0);
   });
@@ -676,7 +711,12 @@ describe('best of 3', () => {
     await winMatch(room, ANA.participantId, BIA.participantId, true);
     await room.game.handleCommand(nextMatch());
     await winMatch(room, ANA.participantId, BIA.participantId, false);
-    expect(room.pub().series).toEqual({ wins: { X: 2, O: 0 }, played: 2, champion: 'X' });
+    expect(room.pub().series).toEqual({
+      wins: { X: 2, O: 0 },
+      played: 2,
+      champion: 'X',
+      over: true,
+    });
     expect(room.pub().turnEndsInMs).toBeNull();
     expect(room.timers.active().at(-1)?.ms).toBe(30_000);
     await expect(room.game.handleCommand(nextMatch())).rejects.toMatchObject({
@@ -821,5 +861,244 @@ describe('board size', () => {
     expect(room.pub().size).toBe(5);
     await room.game.handleCommand(backToLobby());
     expect(room.pub()).toMatchObject({ phase: 'lobby', size: 5 });
+  });
+});
+
+describe('push style', () => {
+  async function styled(style: 'classic' | 'sliding') {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setPushStyle(ANA.participantId, style));
+    return room;
+  }
+
+  it('defaults to classic and lets only the game host pick it in the lobby', async () => {
+    const { game, pub } = await opened();
+    expect(pub().pushStyle).toBe('classic');
+    await game.handleCommand(setPushStyle(ANA.participantId, 'sliding'));
+    expect(pub().pushStyle).toBe('sliding');
+    await expect(
+      game.handleCommand(setPushStyle(BIA.participantId, 'classic')),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    await game.handleCommand(choose(BIA.participantId, 'O'));
+    await game.handleCommand(start());
+    await expect(
+      game.handleCommand(setPushStyle(ANA.participantId, 'classic')),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('classic: the mark takes the entry cell', async () => {
+    const room = await styled('classic');
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().board[0]).toBe('X');
+    expect(room.pub().lastMove).toMatchObject({ shifted: false, landedAt: 0 });
+  });
+
+  it('sliding: the mark travels to the last free cell and nobody is pushed', async () => {
+    const room = await styled('sliding');
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().board[3]).toBe('X');
+    expect(room.pub().board[0]).toBeNull();
+    expect(room.pub().lastMove).toMatchObject({ shifted: false, landedAt: 3 });
+    await room.game.handleCommand(push(BIA.participantId, 'left', 0));
+    expect(room.pub().board.slice(0, 4)).toEqual([null, null, 'O', 'X']);
+    expect(room.pub().lastMove).toMatchObject({ landedAt: 2 });
+  });
+
+  it('sliding: a taken entry cell pushes the line like the classic push', async () => {
+    const room = await styled('sliding');
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(push(BIA.participantId, 'right', 0));
+    // X sits on the right end of row 1; O entering from the right finds the entry cell taken and pushes it.
+    expect(room.pub().board.slice(0, 4)).toEqual([null, null, 'X', 'O']);
+    expect(room.pub().lastMove).toMatchObject({ shifted: true, landedAt: 3 });
+  });
+
+  it('keeps the style for the series and after going back to the lobby', async () => {
+    const room = await styled('sliding');
+    await room.game.handleCommand(setMode(ANA.participantId, 'bestOf3'));
+    await room.game.handleCommand(start());
+    expect(room.pub().pushStyle).toBe('sliding');
+    await room.game.handleCommand(backToLobby());
+    expect(room.pub()).toMatchObject({ phase: 'lobby', pushStyle: 'sliding' });
+  });
+});
+
+describe('move limit', () => {
+  type Room = Awaited<ReturnType<typeof opened>>;
+
+  async function limited(limit: number | null, mode: 'single' | 'bestOf3' = 'single') {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setMoveLimit(ANA.participantId, limit));
+    await room.game.handleCommand(setMode(ANA.participantId, mode));
+    await room.game.handleCommand(start());
+    return room;
+  }
+
+  /** Six pushes each into row 1: X from the left and O from the right leave the row at X X O O, never aligned. */
+  async function playSixEach(room: Room, first: string, second: string, lastRow = 0) {
+    for (let at = 0; at < 6; at += 1) {
+      await room.game.handleCommand(push(first, 'left', 0));
+      const row = at === 5 ? lastRow : 0;
+      await room.game.handleCommand(push(second, 'right', row));
+    }
+  }
+
+  it('defaults to no limit and lets only the game host pick it in the lobby', async () => {
+    const { game, pub } = await opened();
+    expect(pub()).toMatchObject({ moveLimit: null, movesLeft: null });
+    await game.handleCommand(setMoveLimit(ANA.participantId, 10));
+    expect(pub().moveLimit).toBe(10);
+    await expect(game.handleCommand(setMoveLimit(BIA.participantId, 8))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await expect(game.handleCommand(setMoveLimit(ANA.participantId, 7))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(setMoveLimit(ANA.participantId, null));
+    expect(pub().moveLimit).toBeNull();
+  });
+
+  it('refuses to change the limit during a match and keeps it after the lobby', async () => {
+    const room = await limited(8);
+    await expect(room.game.handleCommand(setMoveLimit(ANA.participantId, 6))).rejects.toMatchObject(
+      { code: 'COMMAND_NOT_ALLOWED' },
+    );
+    await room.game.handleCommand(backToLobby());
+    expect(room.pub()).toMatchObject({ phase: 'lobby', moveLimit: 8 });
+  });
+
+  it('publishes the moves each team has left and counts each push', async () => {
+    const room = await limited(6);
+    expect(room.pub().movesLeft).toEqual({ X: 6, O: 6 });
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().movesLeft).toEqual({ X: 5, O: 6 });
+  });
+
+  it('does not count a lost turn', async () => {
+    const room = await limited(6);
+    await room.timers.fire();
+    expect(room.pub().movesLeft).toEqual({ X: 6, O: 6 });
+  });
+
+  it('ends by the limit: more marks win, with no line to show', async () => {
+    const room = await limited(6);
+    await playSixEach(room, ANA.participantId, BIA.participantId, 1);
+    expect(room.pub()).toMatchObject({
+      phase: 'finished',
+      endedBy: 'limit',
+      draw: false,
+      winner: { team: 'X', cells: [] },
+      movesLeft: { X: 0, O: 0 },
+    });
+  });
+
+  it('ends in a draw when both teams hold as many marks', async () => {
+    const room = await limited(6);
+    await playSixEach(room, ANA.participantId, BIA.participantId);
+    expect(room.pub()).toMatchObject({
+      phase: 'finished',
+      endedBy: 'limit',
+      draw: true,
+      winner: null,
+    });
+    expect(room.timers.active().at(-1)?.ms).toBe(30_000);
+  });
+
+  it('a drawn match of a series replays with the other team opening, up to five matches', async () => {
+    const room = await limited(6, 'bestOf3');
+    await playSixEach(room, ANA.participantId, BIA.participantId);
+    expect(room.pub().series).toMatchObject({ played: 1, wins: { X: 0, O: 0 }, over: false });
+    expect(room.timers.active().at(-1)?.ms).toBe(10_000);
+    await room.game.handleCommand(nextMatch());
+    expect(room.pub()).toMatchObject({ phase: 'playing', turn: 1 });
+    await playSixEach(room, BIA.participantId, ANA.participantId);
+    for (const [first, second] of [
+      [ANA, BIA],
+      [BIA, ANA],
+    ] as const) {
+      await room.game.handleCommand(nextMatch());
+      await playSixEach(room, first.participantId, second.participantId);
+    }
+    expect(room.pub().series).toMatchObject({ played: 4, over: false });
+    await room.game.handleCommand(nextMatch());
+    await playSixEach(room, ANA.participantId, BIA.participantId);
+    expect(room.pub().series).toMatchObject({ played: 5, over: true, champion: null });
+    expect(room.timers.active().at(-1)?.ms).toBe(30_000);
+  });
+});
+
+describe('fast turns', () => {
+  async function timed(seconds: 3 | 5 | 8 | null, mode: 'single' | 'bestOf3' = 'single') {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setTurnTime(ANA.participantId, seconds));
+    await room.game.handleCommand(setMode(ANA.participantId, mode));
+    await room.game.handleCommand(start());
+    return room;
+  }
+
+  it('defaults to normal turns and lets only the game host pick the time in the lobby', async () => {
+    const { game, pub } = await opened();
+    expect(pub().turnSeconds).toBeNull();
+    await game.handleCommand(setTurnTime(ANA.participantId, 5));
+    expect(pub().turnSeconds).toBe(5);
+    await expect(game.handleCommand(setTurnTime(BIA.participantId, 8))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await expect(game.handleCommand(setTurnTime(ANA.participantId, 4))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(setTurnTime(ANA.participantId, null));
+    expect(pub().turnSeconds).toBeNull();
+  });
+
+  it('refuses to change the time during a match and keeps it after the lobby', async () => {
+    const room = await timed(3);
+    await expect(room.game.handleCommand(setTurnTime(ANA.participantId, 8))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await room.game.handleCommand(backToLobby());
+    expect(room.pub()).toMatchObject({ phase: 'lobby', turnSeconds: 3 });
+  });
+
+  it('gives each move the picked seconds, on the first turn and after every push', async () => {
+    const room = await timed(5);
+    expect(room.pub().turnEndsInMs).toBe(5_000);
+    expect(room.timers.active().at(-1)?.ms).toBe(5_000);
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().turnEndsInMs).toBe(5_000);
+    expect(room.timers.active().at(-1)?.ms).toBe(5_000);
+  });
+
+  it('a lost fast turn passes the turn and three in a row still end the match', async () => {
+    const room = await timed(3);
+    await room.timers.fire();
+    expect(room.pub().turn).toBe(1);
+    await room.timers.fire();
+    await room.timers.fire();
+    expect(room.pub()).toMatchObject({ phase: 'lobby', notice: 'INACTIVITY' });
+  });
+
+  it('applies to every match of a series and combines with a move limit', async () => {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setTurnTime(ANA.participantId, 8));
+    await room.game.handleCommand(setMoveLimit(ANA.participantId, 6));
+    await room.game.handleCommand(start());
+    expect(room.pub()).toMatchObject({ turnEndsInMs: 8_000, movesLeft: { X: 6, O: 6 } });
   });
 });

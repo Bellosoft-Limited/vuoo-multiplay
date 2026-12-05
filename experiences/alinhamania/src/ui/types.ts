@@ -1,7 +1,7 @@
 // Shared types of the player screen's building blocks.
 import type { ExperienceUiContext } from '@vuoo/experience-sdk/client';
 
-import type { BoardSize, Edge, SeriesMode, Team } from '../contracts.js';
+import type { BoardSize, Edge, PushStyle, SeriesMode, Team } from '../contracts.js';
 
 export type Translate = ExperienceUiContext['t'];
 
@@ -12,6 +12,11 @@ export interface Actions {
   startMatch: () => void;
   chooseMode: (mode: SeriesMode) => void;
   chooseSize: (size: BoardSize) => void;
+  choosePushStyle: (style: PushStyle) => void;
+  /** `null` for normal turns. */
+  chooseTurnTime: (seconds: number | null) => void;
+  /** `null` for no limit. */
+  chooseMoveLimit: (limit: number | null) => void;
   nextMatch: () => void;
   /** Asks the host to confirm, then restarts or goes back to the lobby. */
   confirmHostAction: (action: 'restart' | 'backToLobby') => void;

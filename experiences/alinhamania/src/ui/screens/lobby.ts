@@ -3,25 +3,41 @@
 import type { GamePublicState, Team } from '../../contracts.js';
 import { button } from '../components/button.js';
 import { createChoiceGroup } from '../components/choice-group.js';
+import { createPanel } from '../components/panel.js';
 import { el } from '../dom.js';
-import type { SeriesMode } from '../../contracts.js';
+import type { PushStyle, SeriesMode } from '../../contracts.js';
 import { winLengthFor } from '../../rules/board.js';
-import { BOARD_SIZES } from '../../rules/match.js';
+import {
+  BOARD_SIZES,
+  DEFAULT_FAST_TURN_SECONDS,
+  DEFAULT_MOVE_LIMIT,
+  FAST_TURN_SECONDS,
+  MOVE_LIMIT_MAX,
+  MOVE_LIMIT_MIN,
+  MOVE_LIMIT_STEP,
+} from '../../rules/match.js';
+import { createStepper } from '../components/stepper.js';
 import type { Actions, Translate } from '../types.js';
 
 const TEAMS: readonly Team[] = ['X', 'O'];
 
 export const LOBBY_CSS = `
-.vm-lobby { display: flex; flex-direction: column; align-items: center; gap: 2rem; width: 100%;
+.vm-lobby { display: flex; flex-direction: column; align-items: center; gap: 1.5rem; width: min(100%, 60rem);
   margin-block: auto; }
-.vm-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; width: min(100%, 32rem); }
+.vm-lobby-panels { display: grid; gap: 1.5rem; width: 100%; }
+@media (min-width: 52rem) { .vm-lobby-panels { grid-template-columns: 1fr 1fr; align-items: start; } }
+.vm-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 .vm-side { display: grid; gap: 1rem; align-content: start; justify-items: center; text-align: center;
-  padding: 1.5rem 1rem; border-radius: 1rem; border: 3px solid var(--vm-border); background: var(--vm-surface); }
+  padding: 1.25rem .75rem; border-radius: 1rem; border: 2px solid var(--vm-border); border-top-width: 5px;
+  background: var(--vm-bg); }
 .vm-side-X { border-top-color: var(--vm-stripe-x); }
 .vm-side-O { border-top-color: var(--vm-stripe-o); }
-.vm-side h2 { margin: 0; font-size: 1.25rem; }
+.vm-side h3 { margin: 0; font-size: 1.15rem; }
 .vm-players { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; justify-items: center; }
 .vm-offline { opacity: .5; }
+.vm-summary { margin: 0; padding: .375rem 1.25rem; border-radius: 999px; background: var(--vm-raised);
+  box-shadow: 0 0 0 2px var(--vm-border); font-weight: 600; }
+.vm-lobby-status { margin: 0; font-size: 1.15rem; font-weight: 700; text-align: center; }
 `;
 
 export interface LobbyOptions {
@@ -37,7 +53,7 @@ export interface LobbyOptions {
 function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement {
   const { state, myIndex, t } = options;
   const card = el(doc, 'section', `vm-side vm-side-${team}`);
-  card.append(el(doc, 'h2', '', t(`alinhamania.lobby.side${team}`)));
+  card.append(el(doc, 'h3', '', t(`alinhamania.lobby.side${team}`)));
   const list = el(doc, 'ul', 'vm-players');
   state.players.forEach((player, index) => {
     if (player.side !== team) return;
@@ -67,6 +83,91 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
 }
 
 const MODES: readonly SeriesMode[] = ['single', 'bestOf3'];
+const PUSH_STYLES: readonly PushStyle[] = ['classic', 'sliding'];
+
+type TimeChoice = 'normal' | 'fast';
+
+/** The time per move: normal, or fast with the seconds the game host picks among the presets. */
+function timeSetting(doc: Document, options: LobbyOptions): HTMLElement[] {
+  const { state, t } = options;
+  const seconds = state.turnSeconds;
+  const group = createChoiceGroup<TimeChoice>(doc, {
+    label: t('alinhamania.lobby.time.label'),
+    options: [
+      {
+        value: 'normal',
+        label: t('alinhamania.lobby.time.normal'),
+        description: t('alinhamania.lobby.time.normal.description'),
+      },
+      {
+        value: 'fast',
+        label: options.isHost
+          ? t('alinhamania.lobby.time.fast')
+          : t('alinhamania.lobby.time.fastValue', { seconds: seconds ?? 0 }),
+        description: t('alinhamania.lobby.time.fast.description', { seconds: seconds ?? 0 }),
+      },
+    ],
+    selected: seconds === null ? 'normal' : 'fast',
+    editable: options.isHost,
+    onPick: (choice) => {
+      options.actions.chooseTurnTime(choice === 'normal' ? null : DEFAULT_FAST_TURN_SECONDS);
+    },
+  });
+  if (!options.isHost || seconds === null) return [group];
+  const presets = createChoiceGroup<number>(doc, {
+    label: t('alinhamania.lobby.time.seconds.label'),
+    options: FAST_TURN_SECONDS.map((value) => ({
+      value,
+      label: t('alinhamania.lobby.time.seconds.option', { seconds: value }),
+    })),
+    selected: seconds,
+    editable: true,
+    onPick: options.actions.chooseTurnTime,
+  });
+  return [group, presets];
+}
+
+type LimitChoice = 'none' | 'limit';
+
+/** The moves setting: no limit, or a limit the game host adjusts with the stepper. */
+function limitSetting(doc: Document, options: LobbyOptions): HTMLElement[] {
+  const { state, t } = options;
+  const limit = state.moveLimit;
+  const group = createChoiceGroup<LimitChoice>(doc, {
+    label: t('alinhamania.lobby.limit.label'),
+    options: [
+      {
+        value: 'none',
+        label: t('alinhamania.lobby.limit.none'),
+        description: t('alinhamania.lobby.limit.none.description'),
+      },
+      {
+        value: 'limit',
+        label: options.isHost
+          ? t('alinhamania.lobby.limit.on')
+          : t('alinhamania.lobby.limit.value', { limit: limit ?? 0 }),
+        description: t('alinhamania.lobby.limit.on.description', { limit: limit ?? 0 }),
+      },
+    ],
+    selected: limit === null ? 'none' : 'limit',
+    editable: options.isHost,
+    onPick: (choice) => {
+      options.actions.chooseMoveLimit(choice === 'none' ? null : DEFAULT_MOVE_LIMIT);
+    },
+  });
+  if (!options.isHost || limit === null) return [group];
+  const stepper = createStepper(doc, {
+    value: limit,
+    min: MOVE_LIMIT_MIN,
+    max: MOVE_LIMIT_MAX,
+    step: MOVE_LIMIT_STEP,
+    format: (value) => t('alinhamania.lobby.limit.value', { limit: value }),
+    decreaseLabel: t('alinhamania.lobby.limit.decrease'),
+    increaseLabel: t('alinhamania.lobby.limit.increase'),
+    onChange: options.actions.chooseMoveLimit,
+  });
+  return [group, stepper];
+}
 
 /** The settings of the next match: the game host picks them, everyone else sees the picks. */
 function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
@@ -74,7 +175,11 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
   return [
     createChoiceGroup(doc, {
       label: t('alinhamania.lobby.mode.label'),
-      options: MODES.map((mode) => ({ value: mode, label: t(`alinhamania.lobby.mode.${mode}`) })),
+      options: MODES.map((mode) => ({
+        value: mode,
+        label: t(`alinhamania.lobby.mode.${mode}`),
+        description: t(`alinhamania.lobby.mode.${mode}.description`),
+      })),
       selected: state.mode,
       editable: options.isHost,
       onPick: options.actions.chooseMode,
@@ -84,33 +189,84 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
       options: BOARD_SIZES.map((size) => ({
         value: size,
         label: t('alinhamania.lobby.size.option', { size }),
+        description: t('alinhamania.lobby.size.description', { length: winLengthFor(size) }),
       })),
       selected: state.size,
       editable: options.isHost,
-      hint: t('alinhamania.lobby.size.hint', { length: winLengthFor(state.size) }),
       onPick: options.actions.chooseSize,
     }),
+    createChoiceGroup(doc, {
+      label: t('alinhamania.lobby.push.label'),
+      options: PUSH_STYLES.map((style) => ({
+        value: style,
+        label: t(`alinhamania.lobby.push.${style}`),
+        description: t(`alinhamania.lobby.push.${style}.description`),
+      })),
+      selected: state.pushStyle,
+      editable: options.isHost,
+      onPick: options.actions.choosePushStyle,
+    }),
+    ...timeSetting(doc, options),
+    ...limitSetting(doc, options),
   ];
 }
 
-/** The lobby in one block that centres itself in the free height; `margin-block: auto` never cuts the top. */
-export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
+/** One line with the picks that shape the next match, so anyone can read them at a glance. */
+function summary(doc: Document, options: LobbyOptions): HTMLElement {
   const { state, t } = options;
-  const block = el(doc, 'div', 'vm-lobby');
+  const parts = [
+    t(`alinhamania.lobby.mode.${state.mode}`),
+    t('alinhamania.lobby.size.option', { size: state.size }),
+    t(`alinhamania.lobby.push.${state.pushStyle}`),
+    ...(state.turnSeconds === null
+      ? []
+      : [t('alinhamania.lobby.time.summary', { seconds: state.turnSeconds })]),
+    ...(state.moveLimit === null
+      ? []
+      : [t('alinhamania.lobby.limit.summary', { limit: state.moveLimit })]),
+  ];
+  const node = el(doc, 'p', 'vm-summary', parts.join(' · '));
+  node.setAttribute('aria-label', `${t('alinhamania.lobby.summary')}: ${parts.join(', ')}`);
+  return node;
+}
+
+/** The teams panel: both sides with their players and who still waits without one. */
+function teams(doc: Document, options: LobbyOptions): HTMLElement {
+  const { state, t } = options;
   const sides = el(doc, 'div', 'vm-sides');
   sides.append(...TEAMS.map((team) => sideCard(doc, team, options)));
-  block.append(el(doc, 'h1', 'vm-headline', t('alinhamania.lobby.title')), sides);
+  const children = [sides];
   const waiting = state.players.filter((player) => player.side === null);
   if (waiting.length > 0) {
     const names = waiting.map((player) => player.nickname).join(', ');
-    block.append(el(doc, 'p', 'vm-muted', `${t('alinhamania.lobby.noSide')}: ${names}`));
+    children.push(el(doc, 'p', 'vm-muted', `${t('alinhamania.lobby.noSide')}: ${names}`));
   }
-  block.append(...settings(doc, options));
+  return createPanel(doc, t('alinhamania.lobby.panel.teams'), children);
+}
+
+/**
+ * The lobby in one block that centres itself in the free height (`margin-block: auto` never cuts the top): the
+ * teams and the settings side by side on a wide screen and stacked on a phone, then the summary, why the match
+ * cannot start yet and the start button.
+ */
+export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
+  const { state, t } = options;
+  const block = el(doc, 'div', 'vm-lobby');
+  const panels = el(doc, 'div', 'vm-lobby-panels');
+  panels.append(
+    teams(doc, options),
+    createPanel(doc, t('alinhamania.lobby.panel.settings'), settings(doc, options)),
+  );
+  block.append(
+    el(doc, 'h1', 'vm-headline', t('alinhamania.lobby.title')),
+    panels,
+    summary(doc, options),
+  );
   block.append(
     el(
       doc,
       'p',
-      'vm-headline',
+      'vm-lobby-status',
       state.startRefusal
         ? t(`alinhamania.lobby.${state.startRefusal}`)
         : t('alinhamania.lobby.ready'),
@@ -120,10 +276,13 @@ export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
     block.append(
       button(doc, {
         label: t('alinhamania.lobby.start'),
+        variant: 'primary',
         disabled: state.startRefusal !== null,
         onClick: options.actions.startMatch,
       }),
     );
+  } else {
+    block.append(el(doc, 'p', 'vm-muted', t('alinhamania.lobby.waitingHost')));
   }
   if (state.notice) {
     block.append(el(doc, 'p', 'vm-notice', t(`alinhamania.lobby.notice.${state.notice}`)));

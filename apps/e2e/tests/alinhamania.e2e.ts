@@ -278,7 +278,7 @@ test('best of 3: the host picks the mode, the other team opens each next match a
   const { ana, bia, name } = await joinAndPickSides(fixtures, 'series');
   // Ana is the game host and plays X; Bia plays O.
   await ana.getByRole('button', { name: rt('alinhamania.lobby.mode.bestOf3') }).click();
-  await expect(bia.getByText(rt('alinhamania.lobby.mode.bestOf3'))).toBeVisible();
+  await expect(bia.locator('.vm-summary')).toContainText(rt('alinhamania.lobby.mode.bestOf3'));
   await hostStart(page, name, t);
 
   const yourTurn = rt('alinhamania.game.yourTurn');
@@ -353,7 +353,9 @@ test('board size: the host picks 3 x 3, everyone sees it and three in a row win'
 }) => {
   const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'size');
   await ana.getByRole('button', { name: '3 × 3' }).click();
-  await expect(bia.getByText(rt('alinhamania.lobby.size.hint', { length: 3 }))).toBeVisible();
+  await expect(
+    bia.getByText(rt('alinhamania.lobby.size.description', { length: 3 })),
+  ).toBeVisible();
   await hostStart(page, name, t);
 
   const yourTurn = rt('alinhamania.game.yourTurn');
@@ -420,4 +422,99 @@ test('move preview: each player turns their own preview off without affecting th
     'aria-checked',
     'true',
   );
+});
+
+test('sliding push: the host picks it and the mark travels to the last free cell on both screens', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'sliding');
+  await ana.getByRole('button', { name: rt('alinhamania.lobby.push.sliding') }).click();
+  await expect(bia.locator('.vm-summary')).toContainText(rt('alinhamania.lobby.push.sliding'));
+  await hostStart(page, name, t);
+
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  await expect
+    .poll(
+      async () =>
+        (await ana.getByText(yourTurn).isVisible()) || (await bia.getByText(yourTurn).isVisible()),
+    )
+    .toBe(true);
+  const mover = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
+  await mover
+    .getByRole('button', { name: rt('alinhamania.game.edge.left', { number: 1 }) })
+    .click();
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell="3"]')).toHaveText(/^[XO]$/);
+    await expect(screen.locator('[data-cell="0"]')).toHaveText('');
+  }
+});
+
+test('move limit: the host sets 6 moves, the counter runs down and equal marks end in a draw', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'limit');
+  await ana.getByRole('button', { name: rt('alinhamania.lobby.limit.on'), exact: true }).click();
+  const fewer = ana.getByRole('button', { name: rt('alinhamania.lobby.limit.decrease') });
+  await fewer.click();
+  await expect(fewer).toBeEnabled();
+  await fewer.click();
+  await expect(fewer).toBeDisabled();
+  await expect(bia.locator('.vm-summary')).toContainText(
+    rt('alinhamania.lobby.limit.summary', { limit: 6 }),
+  );
+  await hostStart(page, name, t);
+
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  await expect
+    .poll(
+      async () =>
+        (await ana.getByText(yourTurn).isVisible()) || (await bia.getByText(yourTurn).isVisible()),
+    )
+    .toBe(true);
+  const opener = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
+  const other = opener === ana ? bia : ana;
+  await expect(ana.locator('.vm-moves')).toHaveAttribute(
+    'aria-label',
+    rt('alinhamania.game.movesLeft', { x: 6, o: 6 }),
+  );
+
+  // Each team pushes six times into row 1 from opposite sides: the row ends two against two, never four in line.
+  const edge = (side: string) => rt(`alinhamania.game.edge.${side}`, { number: 1 });
+  for (let round = 0; round < 6; round += 1) {
+    await expect(opener.getByText(yourTurn)).toBeVisible();
+    await opener.getByRole('button', { name: edge('left') }).click();
+    await expect(other.getByText(yourTurn)).toBeVisible();
+    await other.getByRole('button', { name: edge('right') }).click();
+  }
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByText(rt('alinhamania.game.draw'))).toBeVisible();
+  }
+});
+
+test('fast turns: the host picks 5 seconds, everyone sees it and the countdown follows the new time', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'fast');
+  await ana.getByRole('button', { name: rt('alinhamania.lobby.time.fast'), exact: true }).click();
+  await ana
+    .getByRole('button', { name: rt('alinhamania.lobby.time.seconds.option', { seconds: 5 }) })
+    .click();
+  await expect(bia.locator('.vm-summary')).toContainText(
+    rt('alinhamania.lobby.time.summary', { seconds: 5 }),
+  );
+  await hostStart(page, name, t);
+
+  // The whole move lasts at most 5 seconds, against the 20 of a normal turn.
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByRole('timer')).toHaveText(new RegExp(`\\b[1-5]\\b`));
+  }
 });

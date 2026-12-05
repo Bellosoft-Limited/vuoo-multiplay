@@ -166,6 +166,82 @@ describe('push (contiguous block, GDD 2.3)', () => {
   });
 });
 
+describe('push with the sliding style', () => {
+  const slide = (
+    rows: string[],
+    team: 'X' | 'O',
+    edge: 'left' | 'right' | 'top' | 'bottom',
+    index: number,
+  ) => {
+    const { board, size } = boardOf(...rows);
+    const result = push(board, size, team, { edge, index }, 'sliding');
+    return { rows: rowsOf(result.board, size), result };
+  };
+
+  it('slides through the empty cells to the last one', () => {
+    const { rows, result } = slide(['. . . .', '. . . .', '. . . .', '. . . .'], 'X', 'left', 0);
+    expect(rows[0]).toBe('. . . X');
+    expect(result).toMatchObject({ fallen: null, shifted: false, landedAt: 3 });
+  });
+
+  it('stops before the first mark it meets and pushes nobody', () => {
+    const { rows, result } = slide(['. . X .', '. . . .', '. . . .', '. . . .'], 'O', 'left', 0);
+    expect(rows[0]).toBe('. O X .');
+    expect(result).toMatchObject({ shifted: false, landedAt: 1 });
+  });
+
+  it('stays on the entry cell when the next cell is taken', () => {
+    const { rows, result } = slide(['. X . .', '. . . .', '. . . .', '. . . .'], 'O', 'left', 0);
+    expect(rows[0]).toBe('O X . .');
+    expect(result).toMatchObject({ shifted: false, landedAt: 0 });
+  });
+
+  it('works from every edge', () => {
+    const empty = ['. . . .', '. . . .', '. . . .', '. . . .'];
+    expect(slide(empty, 'X', 'right', 1).rows[1]).toBe('X . . .');
+    expect(slide(empty, 'X', 'top', 2).rows.map((row) => row.split(' ')[2])).toEqual([
+      '.',
+      '.',
+      '.',
+      'X',
+    ]);
+    expect(slide(empty, 'X', 'bottom', 0).rows[0]?.startsWith('X')).toBe(true);
+    expect(slide(empty, 'X', 'bottom', 0).result.landedAt).toBe(0);
+  });
+
+  it('falls back to the classic push when the entry cell is taken', () => {
+    const { rows, result } = slide(['O . X .', '. . . .', '. . . .', '. . . .'], 'X', 'left', 0);
+    expect(rows[0]).toBe('X O X .');
+    expect(result).toMatchObject({ fallen: null, shifted: true, landedAt: 0 });
+  });
+
+  it('drops the last mark of a full line, like the classic push', () => {
+    const { rows, result } = slide(['X O X O', '. . . .', '. . . .', '. . . .'], 'O', 'left', 0);
+    expect(rows[0]).toBe('O X O X');
+    expect(result).toMatchObject({ fallen: 'O', shifted: true, landedAt: 0 });
+  });
+
+  it('does not touch the input board', () => {
+    const { board, size } = boardOf('. . . .', '. . . .', '. . . .', '. . . .');
+    const snapshot = [...board];
+    push(board, size, 'X', { edge: 'left', index: 0 }, 'sliding');
+    expect(board).toEqual(snapshot);
+  });
+
+  it('reports the classic push as shifted only when the entry cell was taken', () => {
+    const empty = boardOf('. . . .', '. . . .', '. . . .', '. . . .');
+    expect(push(empty.board, empty.size, 'X', { edge: 'left', index: 0 })).toMatchObject({
+      shifted: false,
+      landedAt: 0,
+    });
+    const taken = boardOf('X . . .', '. . . .', '. . . .', '. . . .');
+    expect(push(taken.board, taken.size, 'X', { edge: 'left', index: 0 })).toMatchObject({
+      shifted: true,
+      landedAt: 0,
+    });
+  });
+});
+
 describe('winLengthFor', () => {
   it.each([
     [3, 3],

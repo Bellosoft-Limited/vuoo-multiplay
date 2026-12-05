@@ -23,7 +23,13 @@ const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   turn: null,
   winner: null,
   mode: 'single',
+  pushStyle: 'classic',
   series: null,
+  turnSeconds: null,
+  moveLimit: null,
+  movesLeft: null,
+  draw: false,
+  endedBy: null,
   lastMove: null,
   startRefusal: 'NOT_ENOUGH_PLAYERS',
   notice: null,
@@ -341,7 +347,14 @@ describe('slide animation', () => {
     [...document.querySelectorAll('[data-cell]')]
       .filter((node) => [...node.classList].some((name) => name.startsWith('vm-slide-')))
       .map((node) => (node as HTMLElement).dataset['cell']);
-  const move = { team: 'X', edge: 'left', index: 1, fallen: null } as const;
+  const move = {
+    team: 'X',
+    edge: 'left',
+    index: 1,
+    fallen: null,
+    shifted: true,
+    landedAt: 4,
+  } as const;
 
   it('slides the pushed row when a new move arrives', () => {
     const { context, update } = harness(player, playing(), { index: 0, side: 'X', host: true });
@@ -360,7 +373,14 @@ describe('slide animation', () => {
     update({
       publicState: playing({
         turn: 1,
-        lastMove: { team: 'X', edge: 'bottom', index: 2, fallen: null },
+        lastMove: {
+          team: 'X',
+          edge: 'bottom',
+          index: 2,
+          fallen: null,
+          shifted: true,
+          landedAt: 14,
+        },
       }),
     });
     expect(slid()).toEqual(['2', '6', '10', '14']);
@@ -668,7 +688,17 @@ describe('arrival of a new mark', () => {
     const { context, update } = harness(player, playing(), { index: 0, side: 'X', host: true });
     mountGameController(document.body, context);
     update({
-      publicState: playing({ turn: 1, lastMove: { team: 'X', edge, index, fallen: null } }),
+      publicState: playing({
+        turn: 1,
+        lastMove: {
+          team: 'X',
+          edge,
+          index,
+          fallen: null,
+          shifted: false,
+          landedAt: Number(expected[0]),
+        },
+      }),
     });
     expect(popped()).toEqual(expected);
   });
@@ -771,7 +801,7 @@ describe('best of 3', () => {
       mode: 'bestOf3',
       turn: null,
       winner: { team: 'X', cells: [0, 1, 2, 3] },
-      series: { wins: { X: 1, O: 0 }, played: 1, champion: null },
+      series: { wins: { X: 1, O: 0 }, played: 1, champion: null, over: false },
       turnEndsInMs: 10_000,
       ...overrides,
     });
@@ -795,10 +825,10 @@ describe('best of 3', () => {
   });
 
   it('shows the score during the series and not in a single match', () => {
-    const series = { wins: { X: 1, O: 2 }, played: 3, champion: 'O' as const };
+    const series = { wins: { X: 1, O: 2 }, played: 3, champion: 'O' as const, over: true };
     const { context } = harness(
       player,
-      playing({ mode: 'bestOf3', series: { ...series, champion: null } }),
+      playing({ mode: 'bestOf3', series: { ...series, champion: null, over: false } }),
       hostPrivate,
     );
     mountGameController(document.body, context);
@@ -835,7 +865,7 @@ describe('best of 3', () => {
 
   it('announces the champion and offers no next match when the series is over', () => {
     const over = between({
-      series: { wins: { X: 2, O: 0 }, played: 2, champion: 'X' },
+      series: { wins: { X: 2, O: 0 }, played: 2, champion: 'X', over: true },
       turnEndsInMs: null,
     });
     const { context } = harness(player, over, hostPrivate);
@@ -1005,5 +1035,294 @@ describe('preview toggle', () => {
     const { context } = harness({ participantId: null, isHost: true }, playing(), null);
     mountGameController(document.body, context);
     expect(toggle()).toBeNull();
+  });
+});
+
+describe('lobby layout', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
+  const guest = { participantId: 'p-bia', isHost: false };
+  const panel = (name: string) => document.querySelector(`section[aria-label="${name}"]`);
+
+  it('groups the teams and the settings in two panels', () => {
+    const { context } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(panel('Teams')?.querySelectorAll('.vm-side')).toHaveLength(2);
+    expect(panel('Settings')?.textContent).toContain('Game type');
+    expect(panel('Settings')?.textContent).toContain('Board size');
+    expect(panel('Settings')?.querySelector('.vm-side')).toBeNull();
+  });
+
+  it('explains the picked option of each setting and follows the pick', () => {
+    const { context, update } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toContain('One match decides it.');
+    expect(document.body.textContent).not.toContain('takes the series');
+    update({ publicState: lobby({ mode: 'bestOf3', size: 5 }) });
+    expect(document.body.textContent).toContain(
+      'The first team to win two matches takes the series',
+    );
+    expect(document.body.textContent).not.toContain('One match decides it.');
+    expect(document.body.textContent).toContain('5 in a row wins');
+  });
+
+  it('summarises the picks in one line, for everyone', () => {
+    const state = lobby({ mode: 'bestOf3', size: 3 });
+    for (const [viewer, priv] of [
+      [player, hostPrivate],
+      [guest, guestPrivate],
+    ] as const) {
+      document.body.replaceChildren();
+      const { context } = harness(viewer, state, priv);
+      mountGameController(document.body, context);
+      expect(document.querySelector('.vm-summary')?.textContent).toBe(
+        'Best of 3 · 3 × 3 · Classic',
+      );
+    }
+  });
+
+  it('gives the host a filled start button and tells the others to wait for the host', () => {
+    const host = harness(player, lobby({ startRefusal: null }), hostPrivate);
+    mountGameController(document.body, host.context);
+    expect(button('Start match')?.classList.contains('vm-btn-primary')).toBe(true);
+    expect(document.body.textContent).not.toContain('Waiting for the host to start');
+
+    document.body.replaceChildren();
+    const other = harness(guest, lobby({ startRefusal: null }), guestPrivate);
+    mountGameController(document.body, other.context);
+    expect(document.body.textContent).toContain('Waiting for the host to start');
+    expect(button('Start match')).toBeUndefined();
+  });
+});
+
+describe('sliding push', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
+  const guest = { participantId: 'p-bia', isHost: false };
+  const cell = (at: number) => document.querySelector<HTMLElement>(`[data-cell="${String(at)}"]`);
+  const entry = (edge: string, index: number) =>
+    edgeButtons().find(
+      (node) => node.dataset['edge'] === edge && node.dataset['index'] === String(index),
+    );
+
+  it('lets the game host pick how marks enter and shows the pick, explained, to the others', () => {
+    const { context, sendCommand, update } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(button('Classic')?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.body.textContent).toContain('the first empty cell absorbs the push');
+    button('Sliding')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.push.set', { style: 'sliding' });
+    update({ publicState: lobby({ pushStyle: 'sliding' }) });
+    expect(button('Sliding')?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.body.textContent).toContain('slides to the last free cell');
+    expect(document.querySelector('.vm-summary')?.textContent).toContain('Sliding');
+
+    document.body.replaceChildren();
+    const other = harness(guest, lobby({ pushStyle: 'sliding' }), guestPrivate);
+    mountGameController(document.body, other.context);
+    expect(button('Sliding')).toBeUndefined();
+    expect(document.body.textContent).toContain('Sliding');
+  });
+
+  it('previews the mark at the last free cell instead of the entry cell', () => {
+    const { context } = harness(player, playing({ pushStyle: 'sliding' }), hostPrivate);
+    mountGameController(document.body, context);
+    entry('left', 1)?.dispatchEvent(new Event('pointerenter'));
+    expect(cell(7)?.textContent).toBe('X');
+    expect(cell(7)?.classList.contains('vm-preview-X')).toBe(true);
+    expect(cell(4)?.textContent).toBe('');
+    expect(document.querySelectorAll('[class*="vm-preview"]')).toHaveLength(1);
+  });
+
+  it('previews the classic push when the entry cell is taken', () => {
+    const board = [...EMPTY_BOARD] as GamePublicState['board'];
+    board[4] = 'O';
+    const { context } = harness(player, playing({ pushStyle: 'sliding', board }), hostPrivate);
+    mountGameController(document.body, context);
+    entry('left', 1)?.dispatchEvent(new Event('pointerenter'));
+    expect(cell(4)?.textContent).toBe('X');
+    expect(cell(5)?.textContent).toBe('O');
+  });
+
+  it('animates only the mark that slid, from the edge, for as many cells as it travelled', () => {
+    const { context, update } = harness(player, playing({ pushStyle: 'sliding' }), hostPrivate);
+    mountGameController(document.body, context);
+    update({
+      publicState: playing({
+        pushStyle: 'sliding',
+        turn: 1,
+        lastMove: { team: 'X', edge: 'left', index: 1, fallen: null, shifted: false, landedAt: 7 },
+      }),
+    });
+    const slid = [...document.querySelectorAll('[class*="vm-slide-"]')].map(
+      (node) => (node as HTMLElement).dataset['cell'],
+    );
+    expect(slid).toEqual(['7']);
+    expect(cell(7)?.classList.contains('vm-new')).toBe(true);
+    expect(cell(7)?.style.getPropertyValue('--vm-travel')).toBe('3');
+  });
+
+  it('animates the whole line when marks were shifted', () => {
+    const { context, update } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    update({
+      publicState: playing({
+        turn: 1,
+        lastMove: { team: 'X', edge: 'left', index: 1, fallen: null, shifted: true, landedAt: 4 },
+      }),
+    });
+    const slid = [...document.querySelectorAll('[class*="vm-slide-"]')].map(
+      (node) => (node as HTMLElement).dataset['cell'],
+    );
+    expect(slid).toEqual(['4', '5', '6', '7']);
+  });
+});
+
+describe('move limit', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
+  const guest = { participantId: 'p-bia', isHost: false };
+  const text = () => document.body.textContent;
+  const labelled = (label: string) =>
+    [...document.querySelectorAll('button')].find(
+      (node) => node.getAttribute('aria-label') === label,
+    );
+
+  it('lets the game host turn the limit on with 10 moves and off again', () => {
+    const { context, sendCommand, update } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(button('No limit')?.getAttribute('aria-pressed')).toBe('true');
+    expect(labelled('More moves')).toBeUndefined();
+    button('Limit')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.limit.set', { limit: 10 });
+    update({ publicState: lobby({ moveLimit: 10 }) });
+    expect(button('Limit')?.getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain('Each team has 10 moves');
+    expect(document.querySelector('.vm-summary')?.textContent).toContain('10 moves');
+    button('No limit')?.click();
+    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.limit.set', { limit: null });
+  });
+
+  it('steps the limit by two and stops at 6 and 30', () => {
+    const { context, sendCommand, update } = harness(player, lobby({ moveLimit: 10 }), hostPrivate);
+    mountGameController(document.body, context);
+    labelled('More moves')?.click();
+    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.limit.set', { limit: 12 });
+    labelled('Fewer moves')?.click();
+    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.limit.set', { limit: 8 });
+    update({ publicState: lobby({ moveLimit: 6 }) });
+    expect(labelled('Fewer moves')?.disabled).toBe(true);
+    update({ publicState: lobby({ moveLimit: 30 }) });
+    expect(labelled('More moves')?.disabled).toBe(true);
+  });
+
+  it('shows the pick to the others without controls', () => {
+    const { context } = harness(guest, lobby({ moveLimit: 12 }), guestPrivate);
+    mountGameController(document.body, context);
+    expect(text()).toContain('12 moves each');
+    expect(button('Limit')).toBeUndefined();
+    expect(labelled('More moves')).toBeUndefined();
+  });
+
+  it('shows the moves each team has left during the match', () => {
+    const { context } = harness(
+      player,
+      playing({ moveLimit: 6, movesLeft: { X: 4, O: 5 } }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-moves')?.textContent).toBe('Moves leftX 4O 5');
+    expect(document.querySelector('.vm-moves-X')?.textContent).toBe('X 4');
+  });
+
+  it('announces a win on marks, a draw and a drawn series', () => {
+    const finished = (overrides: Partial<GamePublicState>) =>
+      playing({ phase: 'finished', turn: null, turnEndsInMs: 30_000, moveLimit: 6, ...overrides });
+    const mount = (state: GamePublicState) => {
+      document.body.replaceChildren();
+      mountGameController(document.body, harness(player, state, hostPrivate).context);
+    };
+    mount(finished({ winner: { team: 'O', cells: [] }, endedBy: 'limit' }));
+    expect(text()).toContain('Team O wins on marks!');
+    mount(finished({ draw: true, endedBy: 'limit' }));
+    expect(text()).toContain('It is a draw!');
+    const open = { wins: { X: 1, O: 0 }, played: 2, champion: null, over: false };
+    mount(finished({ draw: true, endedBy: 'limit', mode: 'bestOf3', series: open }));
+    expect(text()).toContain('This match is played again');
+    expect(button('Next match')).toBeDefined();
+    mount(
+      finished({
+        draw: true,
+        endedBy: 'limit',
+        mode: 'bestOf3',
+        series: { ...open, wins: { X: 1, O: 1 }, played: 5, over: true },
+      }),
+    );
+    expect(text()).toContain('The series ends in a draw!');
+    expect(button('Next match')).toBeUndefined();
+  });
+});
+
+describe('fast turns', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
+  const guest = { participantId: 'p-bia', isHost: false };
+  const text = () => document.body.textContent;
+  const timerNode = () => document.querySelector('[role="timer"]');
+
+  it('lets the game host pick fast turns, then 3, 5 or 8 seconds', () => {
+    const { context, sendCommand, update } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(button('Normal')?.getAttribute('aria-pressed')).toBe('true');
+    expect(button('5 s')).toBeUndefined();
+    button('Fast')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.time.set', { seconds: 8 });
+    update({ publicState: lobby({ turnSeconds: 8 }) });
+    expect(button('Fast')?.getAttribute('aria-pressed')).toBe('true');
+    expect(button('8 s')?.getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain('Each move has 8 seconds');
+    expect(document.querySelector('.vm-summary')?.textContent).toContain('8 s per move');
+    button('3 s')?.click();
+    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.time.set', { seconds: 3 });
+    button('Normal')?.click();
+    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.time.set', { seconds: null });
+  });
+
+  it('shows the pick to the others without controls', () => {
+    const { context } = harness(guest, lobby({ turnSeconds: 5 }), guestPrivate);
+    mountGameController(document.body, context);
+    expect(text()).toContain('Fast, 5 s');
+    expect(button('Fast')).toBeUndefined();
+    expect(button('3 s')).toBeUndefined();
+  });
+
+  it('turns red in the last 3 seconds of a fast move', () => {
+    const at = (turnSeconds: number | null, turnEndsInMs: number) => {
+      document.body.replaceChildren();
+      const { context } = harness(player, playing({ turnSeconds, turnEndsInMs }), hostPrivate);
+      mountGameController(document.body, context);
+      return timerNode()?.classList.contains('vm-timer-urgent');
+    };
+    expect(at(8, 6_000)).toBe(false);
+    expect(at(8, 3_000)).toBe(true);
+    expect(at(8, 2_100)).toBe(true);
+    expect(at(5, 4_000)).toBe(false);
+    expect(at(5, 3_000)).toBe(true);
+  });
+
+  it('never turns red when the whole move lasts 3 seconds', () => {
+    const { context } = harness(
+      player,
+      playing({ turnSeconds: 3, turnEndsInMs: 1_000 }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(timerNode()?.classList.contains('vm-timer-urgent')).toBe(false);
+  });
+
+  it('keeps the red at 6 seconds for normal turns', () => {
+    const { context } = harness(player, playing({ turnEndsInMs: 6_000 }), hostPrivate);
+    mountGameController(document.body, context);
+    expect(timerNode()?.classList.contains('vm-timer-urgent')).toBe(true);
   });
 });

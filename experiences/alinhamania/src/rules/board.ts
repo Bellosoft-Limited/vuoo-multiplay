@@ -25,10 +25,17 @@ export interface WinResult {
   cells: number[];
 }
 
-/** Result of a push: the new board and the mark that left the board, if any. */
+/** How a mark enters: `classic` takes the entry cell and shifts the block; `sliding` travels to the last free cell. */
+export type PushStyle = 'classic' | 'sliding';
+
+/** Result of a push: the new board, the mark that left it, if any, and where the new mark landed. */
 export interface PushResult {
   board: Board;
   fallen: Team | null;
+  /** Whether marks that were already on the line moved. */
+  shifted: boolean;
+  /** Board index of the cell the new mark ended on. */
+  landedAt: number;
 }
 
 const EDGES: readonly Edge[] = ['left', 'right', 'top', 'bottom'];
@@ -77,15 +84,31 @@ function lineOf(size: number, { edge, index }: Entry): number[] {
 }
 
 /**
- * Pushes `team`'s mark into the board (GDD 2.3, contiguous block). The mark takes the entry cell and the block of
+ * Pushes `team`'s mark into the board (GDD 2.3, contiguous block; with the `sliding` style an entry cell that is
+ * free sends the mark to the last free cell of the line instead). The mark takes the entry cell and the block of
  * occupied cells that follows it slides one cell on; the first empty cell absorbs the push. On a full line the mark
  * at the far end leaves the board. Returns a new board; the input is never changed.
  */
-export function push(board: Board, size: number, team: Team, entry: Entry): PushResult {
+export function push(
+  board: Board,
+  size: number,
+  team: Team,
+  entry: Entry,
+  style: PushStyle = 'classic',
+): PushResult {
   assertSize(size);
   if (board.length !== size * size) throw new RangeError('Board does not match the size');
   const line = lineOf(size, entry);
   const next = [...board];
+  const entryCell = line[0] as number;
+  if (style === 'sliding' && board[entryCell] === null) {
+    // The mark travels over the empty cells and stops before the first mark: nobody is pushed.
+    let step = 0;
+    while (step + 1 < line.length && board[line[step + 1] as number] === null) step += 1;
+    const landedAt = line[step] as number;
+    next[landedAt] = team;
+    return { board: next, fallen: null, shifted: false, landedAt };
+  }
   let carried: Cell = team;
   let fallen: Team | null = null;
   for (let step = 0; step < line.length; step += 1) {
@@ -96,7 +119,7 @@ export function push(board: Board, size: number, team: Team, entry: Entry): Push
     carried = current;
     if (step === line.length - 1) fallen = current;
   }
-  return { board: next, fallen };
+  return { board: next, fallen, shifted: board[entryCell] !== null, landedAt: entryCell };
 }
 
 /** Direction steps (row, column) searched for lines: right, down, down-right and down-left. */

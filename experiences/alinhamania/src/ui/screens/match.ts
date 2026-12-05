@@ -2,12 +2,14 @@
 import type { GamePublicState } from '../../contracts.js';
 import { button } from '../components/button.js';
 import { createBoard, type Board } from '../components/board.js';
+import { createMovesLeft } from '../components/moves-left.js';
 import { createScoreboard } from '../components/scoreboard.js';
 import { createToggle } from '../components/toggle.js';
-import { createTimer, type Timer } from '../components/timer.js';
+import { createTimer, urgentAt, type Timer } from '../components/timer.js';
 import type { Selection } from '../controller-model.js';
 import { el } from '../dom.js';
 import { winLengthFor } from '../../rules/board.js';
+import { FAST_URGENT_SECONDS } from '../../rules/match.js';
 import type { Actions, Translate } from '../types.js';
 
 export const MATCH_CSS = `
@@ -38,11 +40,14 @@ export interface Match {
 function headline(options: MatchOptions): string {
   const { state, myIndex, t } = options;
   const me = state.players[myIndex];
-  if (state.winner && state.series) {
-    const key = state.series.champion ? 'seriesWin' : 'matchWin';
-    return t(`alinhamania.game.${key}`, { team: state.winner.team });
+  if (state.series?.over && !state.series.champion) return t('alinhamania.game.seriesDraw');
+  if (state.draw) return t(state.series ? 'alinhamania.game.matchDraw' : 'alinhamania.game.draw');
+  if (state.winner) {
+    const team = state.winner.team;
+    if (state.series?.champion) return t('alinhamania.game.seriesWin', { team });
+    if (state.endedBy === 'limit') return t('alinhamania.game.limitWin', { team });
+    return t(state.series ? 'alinhamania.game.matchWin' : 'alinhamania.game.win', { team });
   }
-  if (state.winner) return t('alinhamania.game.win', { team: state.winner.team });
   if (options.isPlayer && me && me.side === null) return t('alinhamania.game.watching');
   if (state.phase === 'playing' && myIndex >= 0 && state.turn === myIndex) {
     return t('alinhamania.game.yourTurn');
@@ -66,9 +71,14 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
     ),
   );
   if (state.series) nodes.push(createScoreboard(doc, state.series, t));
+  if (state.movesLeft) nodes.push(createMovesLeft(doc, state.movesLeft, t));
   let timer: Timer | null = null;
   if (state.phase === 'playing' && state.turnEndsInMs !== null) {
-    timer = createTimer(doc, (seconds) => t('alinhamania.game.timeLeft', { seconds }));
+    timer = createTimer(
+      doc,
+      (seconds) => t('alinhamania.game.timeLeft', { seconds }),
+      urgentAt(state.turnSeconds, FAST_URGENT_SECONDS),
+    );
     nodes.push(timer.node);
   } else if (state.phase === 'finished' && state.turnEndsInMs !== null) {
     // Between two matches of a series: the next one starts by itself when this countdown ends.
@@ -97,7 +107,7 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
   }
   if (options.isHost) {
     const controls = el(doc, 'div', 'vm-host-controls');
-    if (state.phase === 'finished' && state.series && !state.series.champion) {
+    if (state.phase === 'finished' && state.series && !state.series.over) {
       controls.append(
         button(doc, {
           label: t('alinhamania.host.nextMatch'),

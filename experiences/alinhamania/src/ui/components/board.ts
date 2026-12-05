@@ -32,10 +32,10 @@ export const BOARD_CSS = `
 @keyframes vm-pulse { to { filter: brightness(1.12); } }
 @keyframes vm-pop { 0% { transform: scale(.6); } 70% { transform: scale(1.12); } 100% { transform: scale(1); } }
 .vm-new { animation: vm-pop .35s ease-out; }
-@keyframes vm-from-left { from { transform: translateX(-100%); } }
-@keyframes vm-from-right { from { transform: translateX(100%); } }
-@keyframes vm-from-top { from { transform: translateY(-100%); } }
-@keyframes vm-from-bottom { from { transform: translateY(100%); } }
+@keyframes vm-from-left { from { transform: translateX(calc(-100% * var(--vm-travel, 1))); } }
+@keyframes vm-from-right { from { transform: translateX(calc(100% * var(--vm-travel, 1))); } }
+@keyframes vm-from-top { from { transform: translateY(calc(-100% * var(--vm-travel, 1))); } }
+@keyframes vm-from-bottom { from { transform: translateY(calc(100% * var(--vm-travel, 1))); } }
 .vm-slide-left { animation: vm-from-left .3s cubic-bezier(.2, .8, .3, 1); }
 .vm-slide-right { animation: vm-from-right .3s cubic-bezier(.2, .8, .3, 1); }
 .vm-slide-top { animation: vm-from-top .3s cubic-bezier(.2, .8, .3, 1); }
@@ -73,6 +73,13 @@ export interface Board {
   handleKey(event: KeyboardEvent): boolean;
 }
 
+/** How many cells the new mark travelled from the entry cell to where it landed (1 for a classic push). */
+function travelledCells(move: NonNullable<GamePublicState['lastMove']>, size: number): number {
+  const line = lineCells(move, size);
+  const entryAt = move.edge === 'left' || move.edge === 'top' ? 0 : size - 1;
+  return Math.max(1, Math.abs(line.indexOf(move.landedAt) - entryAt));
+}
+
 const entryKey = (edge: Edge, index: number) => `${edge}:${String(index)}`;
 
 export function createBoard(doc: Document, options: BoardOptions): Board {
@@ -83,16 +90,12 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
   const entries = new Map<string, HTMLButtonElement>();
   const cells: HTMLElement[] = [];
 
-  /** The cell a push through `entry` fills: the first of its line from the left or top, the last otherwise. */
-  const landingCell = (entry: Selection): number =>
-    lineCells(entry, size)[entry.edge === 'left' || entry.edge === 'top' ? 0 : size - 1] ?? -1;
-
   function paintSelection(): void {
     const lit = new Set(selection && canMove && preview ? lineCells(selection, size) : []);
     // The preview is the rule itself applied to the board: every cell the push changes shows its new mark faded.
     const after =
       selection && canMove && preview && mySide
-        ? push(state.board, size, mySide, selection).board
+        ? push(state.board, size, mySide, selection, state.pushStyle).board
         : null;
     const selectedKey = selection ? entryKey(selection.edge, selection.index) : null;
     for (const [key, entry] of entries) {
@@ -146,18 +149,26 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
 
   const winning = new Set(state.winner?.cells ?? []);
   const move = state.lastMove;
-  const sliding = move && options.animate ? new Set(lineCells(move, size)) : new Set<number>();
-  // The cell the pushed mark entered at: the first of the line from the left or top, the last otherwise.
-  const entered = move ? landingCell(move) : -1;
+  const drawing = move !== null && options.animate;
+  // A mark that slid over empty cells moves alone, from the edge to where it landed; otherwise the whole line moves.
+  const traveller = drawing && !move.shifted ? move.landedAt : -1;
+  const slidingCells =
+    drawing && move.shifted
+      ? new Set(lineCells(move, size))
+      : new Set<number>(traveller >= 0 ? [traveller] : []);
+  const travel = move && traveller >= 0 ? travelledCells(move, size) : 1;
+  /** The cell where the new mark ended: it pops in. */
+  const landed = drawing ? move.landedAt : -1;
 
   function cell(at: number, row: number, col: number): HTMLElement {
     const mark = state.board[at] ?? null;
     const classes = ['vm-cell'];
     if (mark) classes.push(`vm-mark-${mark}`);
     if (winning.has(at)) classes.push('vm-win');
-    if (sliding.has(at)) classes.push(`vm-slide-${move?.edge ?? 'left'}`);
-    if (sliding.has(at) && at === entered) classes.push('vm-new');
+    if (slidingCells.has(at)) classes.push(`vm-slide-${move?.edge ?? 'left'}`);
+    if (at === landed) classes.push('vm-new');
     const node = el(doc, 'div', classes.join(' '), mark ?? '');
+    if (at === traveller && travel > 1) node.style.setProperty('--vm-travel', String(travel));
     node.dataset.cell = String(at);
     node.setAttribute(
       'aria-label',

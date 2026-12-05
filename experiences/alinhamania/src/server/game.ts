@@ -17,12 +17,14 @@ import {
   type GamePublicState,
   type MoveMadePayload,
 } from '../contracts.js';
-import { emptyBoard, type Team } from '../rules/board.js';
+import { emptyBoard, type PushStyle, type Team } from '../rules/board.js';
 import {
   champion,
   nextMatch,
   NEXT_MATCH_MS,
+  recordDraw,
   recordWin,
+  seriesOver,
   startSeries,
   type Series,
   type SeriesMode,
@@ -31,6 +33,8 @@ import {
   applyMove,
   BOARD_SIZE,
   type BoardSize,
+  isFastTurnSeconds,
+  isValidMoveLimit,
   RESULT_MS,
   skipTurn,
   startMatch,
@@ -96,6 +100,12 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   let mode: SeriesMode = 'single';
   /** Board size picked in the lobby by the game host. */
   let boardSize: BoardSize = BOARD_SIZE;
+  /** How marks enter the board, picked in the lobby by the game host. */
+  let pushStyle: PushStyle = 'classic';
+  /** Moves each team may make, picked in the lobby by the game host; `null` without a limit. */
+  let moveLimit: number | null = null;
+  /** Seconds per move of the fast mode, picked in the lobby by the game host; `null` for normal turns. */
+  let turnSeconds: number | null = null;
   /** The best-of-3 in progress; `null` for single matches and in the lobby. */
   let series: Series | null = null;
   let lastMove: MoveMadePayload | null = null;
@@ -168,9 +178,20 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       turn: mover ? playerIds.indexOf(mover.id) : null,
       winner: match?.winner ? { team: match.winner.winner, cells: match.winner.cells } : null,
       mode,
+      pushStyle,
       series: series
-        ? { wins: { ...series.wins }, played: series.played, champion: champion(series) }
+        ? {
+            wins: { ...series.wins },
+            played: series.played,
+            champion: champion(series),
+            over: seriesOver(series),
+          }
         : null,
+      turnSeconds,
+      moveLimit,
+      movesLeft: match?.movesLeft ? { ...match.movesLeft } : null,
+      draw: match?.draw ?? false,
+      endedBy: match?.status === 'finished' ? match.endedBy : null,
       lastMove,
       startRefusal: match ? null : startRefusal(sides),
       notice,
@@ -220,15 +241,16 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** A match of an open series just ended and the next one has not started. */
   function awaitingNextMatch(): boolean {
-    return match?.status === 'finished' && series !== null && champion(series) === null;
+    return match?.status === 'finished' && series !== null && !seriesOver(series);
   }
 
-  /** Gives the player of the turn a fresh `TURN_MS`, replacing the timer in force. */
+  /** Gives the player of the turn a fresh turn time, replacing the timer in force. */
   function armTimer(): void {
     disarmTimer();
     const id = timerId;
-    deadline = now() + TURN_MS;
-    cancelTimer = scheduler.after(TURN_MS, () => {
+    const turnMs = turnSeconds === null ? TURN_MS : turnSeconds * 1000;
+    deadline = now() + turnMs;
+    cancelTimer = scheduler.after(turnMs, () => {
       // A failed publication must not become an unhandled rejection; the state is already consistent.
       void turnTimedOut(id).catch(() => undefined);
     });
@@ -286,7 +308,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** Starts the match: a single one draws who opens; a series draws it for the first match only. */
   async function beginMatch(first: Team): Promise<void> {
-    match = startMatch(lobbySeats(), first, boardSize);
+    match = startMatch(lobbySeats(), first, boardSize, pushStyle, moveLimit);
     lastMove = null;
     notice = null;
     armTimer();
@@ -336,6 +358,37 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await publishAll();
   }
 
+  async function setPushStyle(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match)
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the push style is picked in the lobby');
+    pushStyle = (command.payload as { style: PushStyle }).style;
+    await publishAll();
+  }
+
+  async function setMoveLimit(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match)
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the move limit is picked in the lobby');
+    const { limit } = command.payload as { limit: number | null };
+    if (limit !== null && !isValidMoveLimit(limit)) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'invalid move limit');
+    }
+    moveLimit = limit;
+    await publishAll();
+  }
+
+  async function setTurnTime(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the time is picked in the lobby');
+    const { seconds } = command.payload as { seconds: number | null };
+    if (seconds !== null && !isFastTurnSeconds(seconds)) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'invalid turn time');
+    }
+    turnSeconds = seconds;
+    await publishAll();
+  }
+
   async function nextMatchNow(command: ExperienceCommand): Promise<void> {
     requireMatchControl(command);
     if (!awaitingNextMatch()) {
@@ -355,12 +408,21 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
     const team = match.order[match.turn]?.team as Team;
     match = result.match;
-    lastMove = { team, edge: entry.edge, index: entry.index, fallen: result.fallen };
+    lastMove = {
+      team,
+      edge: entry.edge,
+      index: entry.index,
+      fallen: result.fallen,
+      shifted: result.shifted,
+      landedAt: result.landedAt,
+    };
     if (match.status === 'playing') {
       armTimer();
     } else {
-      if (series && match.winner) series = recordWin(series, match.winner.winner);
-      if (series && champion(series) === null) armNextTimer();
+      if (series) {
+        series = match.winner ? recordWin(series, match.winner.winner) : recordDraw(series);
+      }
+      if (series && !seriesOver(series)) armNextTimer();
       else armResultTimer();
     }
     await current().emit({ type: GAME_EVENTS.moveMade, payload: lastMove });
@@ -407,6 +469,12 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return restartMatch(command);
         case GAME_COMMANDS.setMode:
           return setMode(command);
+        case GAME_COMMANDS.setPushStyle:
+          return setPushStyle(command);
+        case GAME_COMMANDS.setMoveLimit:
+          return setMoveLimit(command);
+        case GAME_COMMANDS.setTurnTime:
+          return setTurnTime(command);
         case GAME_COMMANDS.setSize:
           return setSize(command);
         case GAME_COMMANDS.nextMatch:
