@@ -24,10 +24,14 @@ const ellipse = {
 runExperienceConformance(superautoramaExperience, {
   validConfigurations: [
     {},
-    { trackPreset: 'oval', lanes: 1, laps: 20, difficulty: 2, throttleMode: 'analog' },
+    { trackPreset: 'rectangle', lanes: 1, laps: 20, difficulty: 2, throttleMode: 'analog' },
     { finish: 'all', deslotPenaltyMs: 0, difficulty: 0.5 },
     { finish: 'grace', graceMs: 120_000 },
     { trackPreset: 'custom', track: ellipse, lanes: 5 },
+    {
+      trackPreset: 'cup',
+      cup: { rounds: [{ preset: 'rectangle' }, { name: 'Ellipse', points: ellipse.points }] },
+    },
   ],
   invalidConfigurations: [
     { lanes: 0 },
@@ -42,8 +46,36 @@ runExperienceConformance(superautoramaExperience, {
     { trackPreset: 'moon' },
     // A pasted track is never silently ignored: only `custom` takes one, and `custom` needs one.
     { track: ellipse },
-    { trackPreset: 'oval', track: ellipse },
+    { trackPreset: 'rectangle', track: ellipse },
     { trackPreset: 'custom' },
+    // A cup needs 2–8 rounds, and only `cup` takes them.
+    { trackPreset: 'cup' },
+    { trackPreset: 'cup', cup: { rounds: [{ preset: 'rectangle' }] } },
+    { trackPreset: 'cup', cup: { rounds: Array.from({ length: 9 }, () => ({ preset: 'rectangle' })) } },
+    { trackPreset: 'rectangle', cup: { rounds: [{ preset: 'rectangle' }, { preset: 'classic' }] } },
+    { trackPreset: 'cup', cup: { rounds: [{ preset: 'rectangle' }, { preset: 'moon' }] } },
+    // A drawn round needs a name and a valid track.
+    {
+      trackPreset: 'cup',
+      cup: { rounds: [{ preset: 'rectangle' }, { name: ' ', points: ellipse.points }] },
+    },
+    {
+      trackPreset: 'cup',
+      cup: {
+        rounds: [
+          { preset: 'rectangle' },
+          {
+            name: 'Too short',
+            points: [
+              [700, 400],
+              [800, 400],
+              [800, 500],
+              [700, 500],
+            ],
+          },
+        ],
+      },
+    },
     {
       trackPreset: 'custom',
       track: {
@@ -74,6 +106,7 @@ runExperienceConformance(superautoramaExperience, {
     { type: 'superautorama.throttle.set', actor: 'participant', payload: { level: 32, seq: 1 } },
     { type: 'superautorama.powerup.use', actor: 'participant', payload: {} },
     { type: 'superautorama.race.abort', actor: 'host', payload: {} },
+    { type: 'superautorama.cup.end', actor: 'host', payload: {} },
   ],
   invalidCommands: [
     { type: 'superautorama.throttle.set', actor: 'participant', payload: {} },
@@ -96,6 +129,7 @@ runExperienceConformance(superautoramaExperience, {
     { type: 'superautorama.powerup.use', actor: 'participant', payload: { targetLane: 2 } },
     { type: 'superautorama.race.start', actor: 'host', payload: { laps: 3 } },
     { type: 'superautorama.race.abort', actor: 'host', payload: null },
+    { type: 'superautorama.cup.end', actor: 'host', payload: { round: 2 } },
   ],
 });
 
@@ -126,6 +160,7 @@ describe('Super Autorama configuration', () => {
       properties?: Record<string, Record<string, unknown>>;
     };
     expect(properties.track?.[CONFIG_EDITOR_META_KEY]).toBe('track');
+    expect(properties.cup?.[CONFIG_EDITOR_META_KEY]).toBe('cup');
     expect(missingConfigEditors(superautoramaExperience, editorsModule)).toEqual([]);
     expect(editorsModule.catalogs).toBe(catalogs);
   });

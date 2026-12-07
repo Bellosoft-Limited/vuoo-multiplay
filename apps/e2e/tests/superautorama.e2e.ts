@@ -1,11 +1,11 @@
 import { devices, expect, type Page } from '@playwright/test';
 import { catalogs as superautoramaCatalogs } from '@vuoo/superautorama/locales';
 
-import { openRoomAsAdmin, openSettings, readQrCode, test } from './support.js';
+import { openRoomAsAdmin, openSettings, readQrCode, ROOM_LOCALE, test } from './support.js';
 
-// Super Autorama end to end (GDD §15): the creator's screen is the big screen of the running game, waiting in the
+// Super Autorama end to end (GDD §16): the creator's screen is the big screen of the running game, waiting in the
 // game's lobby with the join QR Code; two phones join through it and get a lane each; "Start race" in the room
-// settings (a host action) starts the countdown, the phones show the throttle trigger and the big screen leaves the
+// settings (a host action, confirmed in the platform's dialog) starts the countdown, the phones show the throttle trigger and the big screen leaves the
 // lobby.
 
 const SUPERAUTORAMA = 'vuoo.superautorama';
@@ -20,6 +20,13 @@ async function joinPhone(
   await phone.getByLabel(copy.label).fill(nickname);
   await phone.getByRole('button', { name: copy.submit }).click();
   await expect(phone.getByTestId('superautorama-controller')).toBeVisible();
+}
+
+/** Runs a host action from the room settings and confirms it in the platform's dialog. */
+async function hostAction(page: Page, label: string) {
+  const settings = page.getByTestId('room-settings');
+  await settings.getByRole('button', { name: label, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: label, exact: true }).last().click();
 }
 
 /** From the experience page, "Open" on the user's room shows the creator's screen. */
@@ -60,12 +67,9 @@ test('the creator watches the lobby with the QR Code, two phones take a lane, St
     phones.push(phone);
   }
 
-  // "Start race" in the room settings: a host action, without a confirmation.
+  // "Start race" in the room settings: a host action, confirmed in the platform's dialog.
   await openSettings(page, name, t, SUPERAUTORAMA);
-  const settings = page.getByTestId('room-settings');
-  const start = superautoramaCatalogs[roomLocale]['superautorama.admin.startRace'];
-  await settings.getByRole('button', { name: start, exact: true }).click();
-  await expect(settings.getByRole('status')).toContainText(start);
+  await hostAction(page, superautoramaCatalogs[roomLocale]['superautorama.admin.startRace']);
 
   // The phones show the throttle trigger (live from the countdown); the big screen has left the lobby.
   for (const phone of phones) {
@@ -77,4 +81,64 @@ test('the creator watches the lobby with the QR Code, two phones take a lane, St
     /^(countdown|racing)$/,
   );
   await expect(again.getByTestId('superautorama-join-mini')).toBeVisible();
+});
+
+test('a cup built in the creation form races its rounds: the big screen and the phones show round and standings; End cup shows the podium', async ({
+  page,
+  newContext,
+  t,
+  roomLocale,
+}) => {
+  const name = `Super Autorama Cup E2E ${t.locale}`;
+  // The form and the room settings are in the creator's language; the big screen in the room's.
+  const form = superautoramaCatalogs[roomLocale];
+  const room = superautoramaCatalogs[ROOM_LOCALE];
+  await openRoomAsAdmin(page, name, t, SUPERAUTORAMA, async (creation) => {
+    // An option list with a default is not marked optional: it always holds a track.
+    await creation
+      .getByRole('combobox', { name: form['superautorama.config.trackPreset.title'], exact: true })
+      .selectOption({ label: form['superautorama.config.trackPreset.option.cup'] });
+    const editor = creation.getByTestId('superautorama-cup-editor');
+    await editor.getByTestId('superautorama-cup-add').click();
+    await editor.getByTestId('superautorama-cup-track-0').selectOption({
+      label: form['superautorama.track.rectangle'],
+    });
+    await editor.getByTestId('superautorama-cup-add').click();
+    await editor.getByTestId('superautorama-cup-track-1').selectOption({
+      label: form['superautorama.track.hairpins'],
+    });
+    await expect(editor.getByTestId('superautorama-cup-summary')).toHaveAttribute(
+      'data-valid',
+      'true',
+    );
+  });
+
+  const screen = await openCreatorScreen(page, name, t('admin.experience.rooms.openOwn'));
+  await expect(screen.getByTestId('superautorama-round')).toHaveText(
+    room['superautorama.display.cupRound']
+      .replace('{round}', '1')
+      .replace('{rounds}', '2')
+      .replace('{track}', room['superautorama.track.rectangle']),
+  );
+  const joinUrl = (await readQrCode(screen.getByTestId('superautorama-join').locator('svg'))) ?? '';
+
+  const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
+  const phone = await (await newContext({ ...devices['Pixel 7'] })).newPage();
+  await joinPhone(phone, joinUrl, 'Ana', copy);
+  // The standings list the player from the moment they take a lane; the phone shows the round.
+  await expect(screen.getByTestId('superautorama-cup-standings')).toContainText('Ana');
+  await expect(phone.getByTestId('superautorama-cup-line')).toBeVisible();
+
+  // Start race in the room settings begins round 1.
+  await openSettings(page, name, t, SUPERAUTORAMA);
+  await hostAction(page, form['superautorama.admin.startRace']);
+  await expect(phone.getByTestId('superautorama-trigger')).toBeVisible();
+
+  // End cup works in the first round too: the round stops and the big screen shows the podium.
+  await hostAction(page, form['superautorama.admin.endCup']);
+  await expect(page.getByTestId('room-settings').getByRole('status')).toHaveText(
+    form['superautorama.admin.endCup'],
+  );
+  const podium = await openCreatorScreen(page, name, t('admin.experience.rooms.openOwn'));
+  await expect(podium.getByTestId('superautorama-phase')).toHaveAttribute('data-phase', 'podium');
 });

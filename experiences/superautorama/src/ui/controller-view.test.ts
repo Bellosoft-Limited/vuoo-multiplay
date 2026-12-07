@@ -27,6 +27,7 @@ function publicState(overrides: Partial<SuperautoramaPublicState> = {}): Superau
     bananas: [],
     results: null,
     bestLaps: [],
+    cup: null,
     ...overrides,
   };
 }
@@ -50,6 +51,7 @@ function privateState(
     shieldTicks: 0,
     boostTicks: 0,
     result: null,
+    cup: null,
     ...overrides,
   };
 }
@@ -372,7 +374,7 @@ describe('phone screen', () => {
         inRace: true,
         status: 'fin',
         position: 1,
-        result: { position: 1, raceMs: 65_432, bestLapMs: 20_100 },
+        result: { position: 1, raceMs: 65_432, bestLapMs: 20_100, points: null },
       }),
       publicState({ phase: 'results' }),
     );
@@ -391,13 +393,50 @@ describe('phone screen', () => {
           phase: 'results',
           inRace: true,
           status: 'dnf',
-          result: { position: 3, raceMs: null, bestLapMs: null },
+          result: { position: 3, raceMs: null, bestLapMs: null, points: null },
         }),
         publicState({ phase: 'results' }),
       ).context,
     );
     expect(root()?.dataset.screen).toBe('dnf');
     expect(text()).toContain('Did not finish');
+  });
+
+  it('cup: the round and the cup standing, the points of a round and the final standing', () => {
+    const cup = { round: 1, rounds: 3, position: 2, points: 8 };
+    const game = harness(privateState({ cup }), publicState());
+    mountSuperautoramaController(document.body, game.context);
+    expect(visible(q('superautorama-cup-line'))).toBe(true);
+    expect(q('superautorama-cup-line')?.textContent).toBe('Round 2 of 3Cup: position 2, 8 points');
+    expect(visible(q('superautorama-round-points'))).toBe(false);
+
+    game.update(
+      privateState({
+        phase: 'results',
+        inRace: true,
+        status: 'fin',
+        position: 1,
+        result: { position: 1, raceMs: 61_000, bestLapMs: 20_000, points: 10 },
+        cup: { ...cup, position: 1, points: 18 },
+      }),
+      publicState({ phase: 'results' }),
+    );
+    expect(q('superautorama-round-points')?.textContent).toBe('+10 points');
+    expect(visible(q('superautorama-round-points'))).toBe(true);
+
+    game.update(
+      privateState({ phase: 'podium', cup: { ...cup, round: 2, position: 1, points: 1 } }),
+      publicState({ phase: 'podium' }),
+    );
+    expect(root()?.dataset.screen).toBe('podium');
+    expect(visible(q('superautorama-cup-line'))).toBe(false);
+    expect(text()).toContain('Cup over!');
+    expect(text()).toContain('You finished in position 1 with 1 point.');
+  });
+
+  it('a room without a cup shows no cup line', () => {
+    mountSuperautoramaController(document.body, harness(RACING.priv, RACING.pub).context);
+    expect(visible(q('superautorama-cup-line'))).toBe(false);
   });
 
   it('host without a seat: a note about the big screen and the room settings', () => {

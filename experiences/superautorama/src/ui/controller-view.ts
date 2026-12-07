@@ -1,6 +1,7 @@
 // Super Autorama phone (GDD §4, §7): portrait, one hand, the background in the player's car colour. In a race it is
 // a throttle: one big trigger (`hold`) or a 32-step slider (`analog`), with a power-up button above it when the room
-// has power-ups (GDD §13). It sends only the throttle level and shows
+// has power-ups (GDD §13). In a cup it also shows the round, the player's cup points and the final standing
+// (GDD §14). It sends only the throttle level and shows
 // what the server published; it decides nothing. Every text goes through `t()` and is set with `textContent`.
 // Pointer handling follows Stackles: pointer capture, released on pointerup, pointercancel and lostpointercapture.
 import type { ExperienceUiContext } from '@vuoo/experience-sdk/client';
@@ -33,6 +34,9 @@ const CSS = `
 .sa-who { font-size: clamp(20px, 4.4dvh, 32px); font-weight: 900; }
 .sa-stats { display: flex; gap: 14px; justify-content: center; font-size: clamp(16px, 3.2dvh, 24px); }
 .sa-stats span { padding: 2px 12px; border-radius: 999px; background: rgba(0,0,0,0.16); }
+.sa-cup { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px;
+  font-size: clamp(13px, 2.4dvh, 18px); opacity: 0.9; }
+.sa-message .sa-points { font-size: clamp(22px, 4.6dvh, 36px); font-weight: 900; opacity: 1; }
 .sa-note { margin-top: 6px; padding: 6px 12px; border-radius: 12px; background: #fff5d3; color: #6e5200;
   text-align: center; font-size: 14px; }
 .sa-message { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -240,7 +244,13 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
   const shieldChip = el(doc, 'span', 'sa-effect');
   const boostChip = el(doc, 'span', 'sa-effect');
   stats.append(lapChip, positionChip, shieldChip, boostChip);
-  status.append(who, stats);
+  // In a cup: the round and the player's place in the standings.
+  const cupLine = el(doc, 'div', 'sa-cup');
+  cupLine.dataset.testid = 'superautorama-cup-line';
+  const cupRound = el(doc, 'span');
+  const cupStanding = el(doc, 'span');
+  cupLine.append(cupRound, cupStanding);
+  status.append(who, stats, cupLine);
   const note = el(doc, 'div', 'sa-note', t('superautorama.controller.reconnecting'));
 
   const message = el(doc, 'div', 'sa-message');
@@ -248,10 +258,12 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
   const body = el(doc, 'p');
   const big = el(doc, 'p', 'sa-big');
   const extra = el(doc, 'p');
+  const pointsLine = el(doc, 'p', 'sa-points');
+  pointsLine.dataset.testid = 'superautorama-round-points';
   const lights = el(doc, 'div', 'sa-lights');
   const bulbs = [el(doc, 'i'), el(doc, 'i'), el(doc, 'i')];
   lights.append(...bulbs);
-  message.append(lights, title, big, body, extra);
+  message.append(lights, title, big, pointsLine, body, extra);
 
   const power = el(doc, 'button', 'sa-power');
   power.type = 'button';
@@ -374,6 +386,24 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
     boostChip.hidden = view.boostSeconds === 0 || screen !== 'racing';
     boostChip.textContent = t('superautorama.controller.boostOn', { count: view.boostSeconds });
 
+    const cup = view.cup;
+    cupLine.hidden =
+      cup === null || screen === 'podium' || screen === 'full' || screen === 'connecting';
+    if (cup) {
+      cupRound.textContent = t('superautorama.controller.cupRound', {
+        round: cup.round,
+        rounds: cup.rounds,
+      });
+      cupStanding.textContent = t('superautorama.controller.cupStanding', {
+        position: cup.position,
+        count: cup.points,
+      });
+    }
+    pointsLine.hidden = view.phase !== 'results' || view.roundPoints === null;
+    pointsLine.textContent = t('superautorama.controller.roundPoints', {
+      count: view.roundPoints ?? 0,
+    });
+
     renderPower(view);
 
     // Throttle: live in countdown, racing and off the track (stored by the server, applied from "go").
@@ -483,6 +513,15 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
             ? 'superautorama.controller.nextSoon'
             : 'superautorama.controller.dnfBody',
         );
+        break;
+      case 'podium':
+        title.textContent = t('superautorama.controller.podiumTitle');
+        body.textContent = t('superautorama.controller.podiumBody', {
+          position: cup?.position ?? 0,
+          count: cup?.points ?? 0,
+        });
+        extra.hidden = false;
+        extra.textContent = t('superautorama.controller.podiumNext');
         break;
     }
     if ((screen === 'finished' || screen === 'dnf') && view.bestLapMs !== null) {

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   bananaResolvedPayloadSchema,
   carDeslottedPayloadSchema,
+  cupFinishedPayloadSchema,
   lapCompletedPayloadSchema,
   powerUpAwardedPayloadSchema,
   powerUpUsedPayloadSchema,
@@ -18,7 +19,12 @@ import {
   type SuperautoramaPrivateState,
   type SuperautoramaPublicState,
 } from '../contracts.js';
-import { COUNTDOWN_TICKS, DISCONNECT_GRACE_TICKS, RESULTS_TICKS } from '../rules/race.js';
+import {
+  COUNTDOWN_TICKS,
+  DISCONNECT_GRACE_TICKS,
+  PODIUM_TICKS,
+  RESULTS_TICKS,
+} from '../rules/race.js';
 import { createSuperautorama } from './superautorama.js';
 
 const FRAME_MS = 1000 / 60;
@@ -51,6 +57,7 @@ const schemas: Record<string, { parse: (value: unknown) => unknown }> = {
   [SUPERAUTORAMA_EVENTS.powerUpAwarded]: powerUpAwardedPayloadSchema,
   [SUPERAUTORAMA_EVENTS.powerUpUsed]: powerUpUsedPayloadSchema,
   [SUPERAUTORAMA_EVENTS.bananaResolved]: bananaResolvedPayloadSchema,
+  [SUPERAUTORAMA_EVENTS.cupFinished]: cupFinishedPayloadSchema,
 };
 
 const flush = () =>
@@ -171,6 +178,7 @@ describe('lobby', () => {
       bananas: [],
       results: null,
       bestLaps: [],
+      cup: null,
     });
     expect(game.lastPrivate(bia)).toEqual({
       phase: 'lobby',
@@ -188,6 +196,7 @@ describe('lobby', () => {
       shieldTicks: 0,
       boostTicks: 0,
       result: null,
+      cup: null,
     });
   });
 
@@ -226,6 +235,7 @@ describe('race start', () => {
     expect(game.eventsOf(SUPERAUTORAMA_EVENTS.raceStarted)).toEqual([
       {
         raceId: 1,
+        round: null,
         lanes: [
           { participantId: 'p-ana', lane: 0 },
           { participantId: 'p-bia', lane: 1 },
@@ -378,8 +388,22 @@ describe('a full race', () => {
     expect(finished).toEqual({
       raceId: 1,
       results: [
-        { participantId: 'p-ana', lane: 0, position: 1, raceMs: lapMs, bestLapMs: lapMs },
-        { participantId: 'p-bia', lane: 1, position: 2, raceMs: null, bestLapMs: null },
+        {
+          participantId: 'p-ana',
+          lane: 0,
+          position: 1,
+          raceMs: lapMs,
+          bestLapMs: lapMs,
+          points: null,
+        },
+        {
+          participantId: 'p-bia',
+          lane: 1,
+          position: 2,
+          raceMs: null,
+          bestLapMs: null,
+          points: null,
+        },
       ],
     });
     const state = game.lastPublic();
@@ -565,5 +589,84 @@ describe('lifecycle', () => {
   it('builds the track from a preset too', async () => {
     const game = await running({ configuration: { trackPreset: 'classic', track: undefined } });
     expect(game.lastPublic().phase).toBe('lobby');
+  });
+});
+
+describe('cup', () => {
+  const cupConfiguration: Partial<SuperautoramaConfiguration> = {
+    trackPreset: 'cup',
+    track: undefined,
+    cup: {
+      rounds: [
+        { name: 'Small', points: circleTrack(300).points },
+        { name: 'Large', points: circleTrack(360).points },
+        { name: 'Small again', points: circleTrack(300).points },
+      ],
+    },
+  };
+
+  async function raceRound(game: Awaited<ReturnType<typeof running>>) {
+    await game.send(SUPERAUTORAMA_COMMANDS.raceStart, {});
+    await game.frames(COUNTDOWN_TICKS);
+    await game.throttle(ana, SAFE);
+    await game.throttle(bia, SLOWER);
+    await game.until((state) => state.phase === 'results');
+  }
+
+  it('races the rounds in order, scores them and publishes the standings', async () => {
+    const game = await running({ configuration: cupConfiguration });
+    expect(game.lastPublic().cup).toMatchObject({ round: 0, rounds: 3, done: 0 });
+    await raceRound(game);
+    expect(game.eventsOf(SUPERAUTORAMA_EVENTS.raceStarted)).toMatchObject([{ round: 0 }]);
+    expect(game.lastPrivate(ana)).toMatchObject({
+      result: { position: 1, points: 10 },
+      cup: { round: 0, position: 1, points: 10 },
+    });
+    await game.frames(RESULTS_TICKS);
+    expect(game.lastPublic()).toMatchObject({ phase: 'lobby', cup: { round: 1, done: 1 } });
+    expect(game.loop.running).toBe(false);
+  });
+
+  it('End cup in the first round goes to the podium; outside a cup it is refused', async () => {
+    const game = await running({ configuration: cupConfiguration });
+    await game.send(SUPERAUTORAMA_COMMANDS.raceStart, {});
+    await game.frames(COUNTDOWN_TICKS);
+    await game.send(SUPERAUTORAMA_COMMANDS.cupEnd, {});
+    expect(game.lastPublic().phase).toBe('podium');
+    expect(game.eventsOf(SUPERAUTORAMA_EVENTS.cupFinished)).toMatchObject([
+      { rounds: 0, complete: false },
+    ]);
+    const single = await running();
+    await expect(single.send(SUPERAUTORAMA_COMMANDS.cupEnd, {})).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('End cup from the lobby runs the podium on the loop, then a new cup', async () => {
+    const game = await running({ configuration: cupConfiguration });
+    await raceRound(game);
+    await game.frames(RESULTS_TICKS);
+    expect(game.loop.running).toBe(false);
+    await game.send(SUPERAUTORAMA_COMMANDS.cupEnd, {});
+    expect(game.loop.running).toBe(true);
+    expect(game.lastPublic().phase).toBe('podium');
+    expect(game.eventsOf(SUPERAUTORAMA_EVENTS.cupFinished)).toEqual([
+      {
+        cupId: 1,
+        rounds: 1,
+        complete: false,
+        standings: [
+          { participantId: 'p-ana', lane: 0, position: 1, points: 10 },
+          { participantId: 'p-bia', lane: 1, position: 2, points: 8 },
+        ],
+      },
+    ]);
+    expect(game.lastPrivate(bia)).toMatchObject({ phase: 'podium', cup: { position: 2 } });
+    await game.frames(PODIUM_TICKS);
+    expect(game.lastPublic()).toMatchObject({
+      phase: 'lobby',
+      cup: { cupId: 2, round: 0, done: 0 },
+    });
+    expect(game.loop.running).toBe(false);
   });
 });

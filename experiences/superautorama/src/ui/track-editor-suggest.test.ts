@@ -1,25 +1,60 @@
 import { describe, expect, it } from 'vitest';
 
-import { TRACK_LIMITS, validateTrack, type TrackIssue } from '../rules/track.js';
+import { TRACK_LIMITS, validateTrack } from '../rules/track.js';
 import { TRACK_PRESETS } from '../rules/tracks/index.js';
 import { presetPoints, type EditorPoint } from './track-editor-model.js';
 import {
   applySuggestion,
   MAX_CANDIDATES,
+  MAX_CHANGES,
   searchSuggestion,
-  standing,
   type TrackSuggestion,
 } from './track-editor-suggest.js';
 
 /** Runs a search to the end, counting the candidates it checked. */
 function run(points: readonly EditorPoint[], lanes = 5) {
-  const issues = validateTrack({ points: points }, lanes);
+  const issues = validateTrack({ points }, lanes);
   const search = searchSuggestion(points, lanes, issues);
   let steps = 0;
   for (;;) {
     const next = search.next();
     if (next.done) return { issues, suggestion: next.value, steps };
     steps++;
+  }
+}
+
+/** Runs a search that must make the track valid, and checks what it suggests. */
+function fix(points: readonly EditorPoint[], lanes = 5): TrackSuggestion {
+  const { suggestion, steps } = run(points, lanes);
+  if (!suggestion) throw new Error('no suggestion');
+  expect(suggestion.complete).toBe(true);
+  expect(validateTrack({ points: [...suggestion.points] }, lanes)).toEqual([]);
+  expect(suggestion.changes.length).toBeGreaterThan(0);
+  expect(suggestion.changes.length).toBeLessThanOrEqual(MAX_CHANGES);
+  expect(steps).toBeLessThanOrEqual(MAX_CANDIDATES);
+  expectChangesToMatch(points, suggestion);
+  return suggestion;
+}
+
+/** The changes account for every difference between the drawing and the suggested one. */
+function expectChangesToMatch(points: readonly EditorPoint[], suggestion: TrackSuggestion): void {
+  const { changes } = suggestion;
+  const count = (kind: string) => changes.filter((change) => change.kind === kind).length;
+  expect(suggestion.points).toHaveLength(points.length + count('add') - count('remove'));
+  for (const change of changes) {
+    if (change.kind === 'move') {
+      expect(change.from).toEqual(points[change.index]);
+      expect(suggestion.points).toContainEqual(change.to);
+    } else if (change.kind === 'add') {
+      expect(suggestion.points[change.index]).toEqual(change.at);
+    } else {
+      expect(change.at).toEqual(points[change.index]);
+    }
+  }
+  // Every point is a whole number inside the space.
+  for (const [x, y] of suggestion.points) {
+    expect(Number.isInteger(x) && Number.isInteger(y)).toBe(true);
+    expect(x >= 0 && x <= 1600 && y >= 0 && y <= 900).toBe(true);
   }
 }
 
@@ -30,13 +65,10 @@ function brokenClassic(): EditorPoint[] {
   );
 }
 
-const issue = (code: TrackIssue['code'], params: Record<string, number>): TrackIssue =>
-  ({ code, message: '', params, places: [] }) as unknown as TrackIssue;
-
 describe('track editor suggestions', () => {
   it('suggests nothing for a valid track or one that is still being drawn', () => {
-    expect(run(presetPoints('oval')).suggestion).toBeNull();
-    expect(run(presetPoints('oval')).steps).toBe(0);
+    expect(run(presetPoints('rectangle')).suggestion).toBeNull();
+    expect(run(presetPoints('rectangle')).steps).toBe(0);
     expect(
       run([
         [100, 100],
@@ -46,47 +78,95 @@ describe('track editor suggestions', () => {
     ).toBeNull();
   });
 
-  it('finds the smallest single move that makes a broken track valid', () => {
+  it('fixes a single bad point with a single short move', () => {
     const points = brokenClassic();
-    const { issues, suggestion, steps } = run(points);
-    expect(issues.map((i) => i.code)).toEqual(['TOO_TIGHT']);
-    expect(suggestion).toMatchObject({ kind: 'move', complete: true });
-    if (!suggestion) throw new Error('no suggestion');
-    const applied = applySuggestion(points, suggestion);
-    expect(validateTrack({ points: applied.points }, 5)).toEqual([]);
-    // Only the suggested point moved, and it stays inside the space.
-    expect(applied.points.filter((p, i) => p !== points[i])).toHaveLength(1);
-    expect(steps).toBeLessThanOrEqual(MAX_CANDIDATES);
+    expect(run(points).issues.map((i) => i.code)).toEqual(['TOO_TIGHT']);
+    const suggestion = fix(points);
+    expect(suggestion.changes).toHaveLength(1);
+    expect(suggestion.changes[0]).toMatchObject({ kind: 'move', index: 3 });
   });
 
-  it('leads a broken track of every preset to a valid one in a few applied suggestions', () => {
+  it('pulls a track clicked into the corners of the space back in, all at once', () => {
+    // Every corner is out of bounds: no single move helps, so this used to get no suggestion at all.
+    const corners: EditorPoint[] = [
+      [60, 40],
+      [1540, 40],
+      [1540, 860],
+      [60, 860],
+    ];
+    const suggestion = fix(corners);
+    expect(suggestion.changes.every((change) => change.kind === 'move')).toBe(true);
+  });
+
+  it('opens up the tight corners of a hand-drawn L', () => {
+    const l: EditorPoint[] = [
+      [310, 59],
+      [1473, 75],
+      [1475, 704],
+      [803, 692],
+      [803, 431],
+      [299, 431],
+    ];
+    expect(run(l).issues.map((i) => i.code)).toEqual(['OUT_OF_BOUNDS', 'TOO_TIGHT']);
+    fix(l);
+  });
+
+  it('fixes a broken track of every preset in one suggestion', () => {
     for (const [name, spec] of Object.entries(TRACK_PRESETS)) {
-      let points: EditorPoint[] = spec.points.map(([x, y], i): EditorPoint =>
+      const points = spec.points.map(([x, y], i): EditorPoint =>
         i === 5 ? [Math.max(0, x - 80), Math.min(900, y + 60)] : [x, y],
       );
-      for (let round = 0; round < 3 && validateTrack({ points: points }, 5).length; round++) {
-        const { suggestion } = run(points);
-        if (!suggestion) break;
-        points = applySuggestion(points, suggestion).points;
-      }
-      expect(validateTrack({ points: points }, 5), name).toEqual([]);
+      expect(validateTrack({ points }, 5), name).not.toEqual([]);
+      fix(points);
     }
   });
 
-  it('applies a move or an added point and selects that point', () => {
+  it('describes a partial suggestion when the track cannot be fixed within the limits', () => {
+    // A tangle of crossings around one spot: closer to valid is the best a few changes can do, if anything.
+    const tangle = Array.from({ length: 24 }, (_, i): EditorPoint => {
+      const a = (i * 2 * Math.PI * 7) / 24;
+      return [Math.round(800 + 380 * Math.cos(a)), Math.round(450 + 330 * Math.sin(a))];
+    });
+    const { suggestion } = run(tangle);
+    if (suggestion && !suggestion.complete) {
+      expect(suggestion.changes.length).toBeLessThanOrEqual(MAX_CHANGES);
+      expectChangesToMatch(tangle, suggestion);
+    }
+  });
+
+  it('applies a suggestion and selects the point it changed, when it changed only one', () => {
     const square: EditorPoint[] = [
       [400, 200],
       [1200, 200],
       [1200, 700],
       [400, 700],
     ];
-    const move: TrackSuggestion = { kind: 'move', index: 2, to: [1250, 750], complete: true };
-    expect(applySuggestion(square, move)).toEqual({
-      points: [square[0], square[1], [1250, 750], square[3]],
-      index: 2,
-    });
-    const add: TrackSuggestion = { kind: 'add', after: 3, at: [300, 450], complete: false };
-    expect(applySuggestion(square, add)).toEqual({ points: [...square, [300, 450]], index: 4 });
+    const moved: EditorPoint[] = [square[0], square[1], [1250, 750], square[3]] as EditorPoint[];
+    expect(
+      applySuggestion({
+        points: moved,
+        changes: [{ kind: 'move', index: 2, from: [1200, 700], to: [1250, 750] }],
+        complete: true,
+      }),
+    ).toEqual({ points: moved, index: 2 });
+    const added: EditorPoint[] = [...square, [300, 450]];
+    expect(
+      applySuggestion({
+        points: added,
+        changes: [{ kind: 'add', index: 4, at: [300, 450] }],
+        complete: false,
+      }),
+    ).toEqual({ points: added, index: 4 });
+    expect(
+      applySuggestion({
+        points: added,
+        changes: [
+          { kind: 'add', index: 4, at: [300, 450] },
+          { kind: 'move', index: 0, from: [400, 200], to: [400, 210] },
+        ],
+        complete: true,
+      }).index,
+    ).toBeNull();
   });
 
   it('adds no point to a track that already has the most points', () => {
@@ -95,24 +175,7 @@ describe('track editor suggestions', () => {
       450 + Math.round(40 * Math.sin((i / TRACK_LIMITS.maxPoints) * 2 * Math.PI)),
     ]);
     const { suggestion } = run(full);
-    expect(suggestion?.kind).not.toBe('add');
-  });
-
-  it('ranks how close a track is to valid', () => {
-    // Valid beats everything; getting further through the rules beats being less wrong at an earlier one.
-    expect(standing([])[0]).toBe(Infinity);
-    const tight = (radius: number) => standing([issue('TOO_TIGHT', { radius, min: 75 })]);
-    const overlap = standing([issue('OVERLAP', { distance: 10, min: 120 })]);
-    expect(overlap[0]).toBeGreaterThan(tight(74)[0]);
-    // At the same rule, a smaller shortfall is closer.
-    expect(tight(60)[1]).toBeGreaterThan(tight(30)[1]);
-    // The same first rule failing, fewer rules failing is closer.
-    const both = standing([
-      issue('OUT_OF_BOUNDS', { margin: 71 }),
-      issue('TOO_TIGHT', { radius: 30, min: 75 }),
-    ]);
-    const one = standing([issue('OUT_OF_BOUNDS', { margin: 71 })]);
-    expect(one[0]).toBe(both[0]);
-    expect(one[2]).toBeGreaterThan(both[2]);
+    expect(suggestion?.points.length ?? 0).toBeLessThanOrEqual(TRACK_LIMITS.maxPoints);
+    expect(suggestion?.changes.some((change) => change.kind === 'add') ?? false).toBe(false);
   });
 });

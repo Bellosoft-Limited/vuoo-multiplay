@@ -254,6 +254,7 @@ describe('race flow', () => {
         position: 1,
         raceMs: lapMs(0) + lapMs(1),
         bestLapMs: lapMs(1),
+        points: null,
       },
     ]);
     expect(state.resultsEndTick).toBe(r.tick + RESULTS_TICKS);

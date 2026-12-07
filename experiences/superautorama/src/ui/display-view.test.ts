@@ -54,6 +54,7 @@ function publicState(overrides: Partial<SuperautoramaPublicState> = {}): Superau
     bananas: [],
     results: null,
     bestLaps: [{ participantId: 'p-ana', nickname: 'Ana', lane: 0, lapMs: 9876 }],
+    cup: null,
     ...overrides,
   };
 }
@@ -217,6 +218,7 @@ describe('display', () => {
             position: 1,
             raceMs: 61_000,
             bestLapMs: 19_500,
+            points: null,
           },
           {
             participantId: '',
@@ -225,6 +227,7 @@ describe('display', () => {
             position: 2,
             raceMs: null,
             bestLapMs: null,
+            points: null,
           },
         ],
       }),
@@ -235,6 +238,113 @@ describe('display', () => {
     const rows = [...(results?.querySelectorAll('tbody tr') ?? [])].map((row) => row.textContent);
     expect(rows).toEqual(['1Bia1:01.00019.500 s', '2OrangeDid not finish—']);
     expect(results?.textContent).toContain('Back to the lobby in 5 seconds');
+  });
+
+  describe('cup', () => {
+    const CUP_CONFIGURATION = {
+      lanes: 3,
+      trackPreset: 'cup',
+      cup: {
+        rounds: [
+          { preset: 'rectangle' },
+          {
+            name: 'Rectangle',
+            points: Array.from({ length: 16 }, (_, i) => {
+              const angle = (i / 16) * 2 * Math.PI;
+              return [
+                Math.round(800 + 600 * Math.cos(angle)),
+                Math.round(450 + 300 * Math.sin(angle)),
+              ];
+            }),
+          },
+        ],
+      },
+    };
+    const standings = [
+      {
+        participantId: 'p-bia',
+        nickname: 'Bia',
+        lane: 1,
+        position: 1,
+        points: 10,
+        rounds: [10],
+      },
+      { participantId: '', nickname: '', lane: 0, position: 2, points: 8, rounds: [8] },
+    ];
+    const cup = {
+      cupId: 1,
+      round: 1,
+      rounds: 2,
+      done: 1,
+      standings,
+      podiumEndTick: null,
+    };
+
+    it('lobby: the round with its track and the cup standings', () => {
+      const game = harness(publicState({ cup }), { configuration: CUP_CONFIGURATION });
+      mount(document.body, game.context);
+      expect(q('superautorama-round')?.textContent).toBe('Round 2 of 2: Ellipse');
+      const lines = [...(q('superautorama-cup-standings')?.querySelectorAll('li') ?? [])].map(
+        (line) => line.textContent,
+      );
+      expect(lines).toEqual(['1Bia10 pts', '2Orange8 pts']);
+    });
+
+    it('results: the points of the round, then the podium is announced after the last one', () => {
+      const game = harness(
+        publicState({
+          phase: 'results',
+          raceId: 2,
+          tick: 1000,
+          resultsEndTick: 1300,
+          cup: { ...cup, done: 2 },
+          results: [
+            {
+              participantId: 'p-bia',
+              nickname: 'Bia',
+              lane: 1,
+              position: 1,
+              raceMs: 61_000,
+              bestLapMs: 19_500,
+              points: 10,
+            },
+          ],
+        }),
+        { configuration: CUP_CONFIGURATION },
+      );
+      mount(document.body, game.context);
+      const results = q('superautorama-results');
+      expect(results?.querySelector('h1')?.textContent).toBe('Round 2 of 2: results');
+      expect(results?.querySelector('thead')?.textContent).toContain('Points');
+      expect(results?.querySelector('tbody tr')?.textContent).toBe('1Bia1:01.00019.500 s10 pts');
+      expect(results?.textContent).toContain('Cup results in 5 seconds');
+    });
+
+    it('podium: every round, the total and the new cup countdown', () => {
+      const game = harness(
+        publicState({
+          phase: 'podium',
+          tick: 1000,
+          cup: { ...cup, round: 0, rounds: 3, podiumEndTick: 1600 },
+        }),
+        {
+          configuration: {
+            ...CUP_CONFIGURATION,
+            cup: { rounds: [...CUP_CONFIGURATION.cup.rounds, { preset: 'rectangle' }] },
+          },
+        },
+      );
+      mount(document.body, game.context);
+      const podium = q('superautorama-podium');
+      expect(visible(podium)).toBe(true);
+      expect(visible(q('superautorama-round'))).toBe(false);
+      expect(podium?.textContent).toContain('Ended after 1 of 3 rounds');
+      expect(podium?.querySelector('thead')?.textContent).toBe('Pos.DriverR1Total');
+      expect(
+        [...(podium?.querySelectorAll('tbody tr') ?? [])].map((row) => row.textContent),
+      ).toEqual(['1Bia1010 pts', '2Orange88 pts']);
+      expect(podium?.textContent).toContain('New cup in 10 seconds');
+    });
   });
 
   it('shows no QR Code when the room has no public code', () => {

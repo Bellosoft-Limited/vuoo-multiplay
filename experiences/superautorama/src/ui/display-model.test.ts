@@ -39,6 +39,7 @@ function state(tick: number, cars: CarWire[], raceId = 1): SuperautoramaPublicSt
     bananas: [],
     results: null,
     bestLaps: [],
+    cup: null,
   };
 }
 
