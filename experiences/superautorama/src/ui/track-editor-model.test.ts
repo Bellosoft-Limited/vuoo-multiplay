@@ -17,7 +17,6 @@ import {
   clampPoint,
   DEFAULT_LANES,
   deletePoint,
-  isCustomSelected,
   insertPoint,
   ISSUE_KEYS,
   issueMessage,
@@ -30,6 +29,9 @@ import {
   reverseDirection,
   screenToSpace,
   toTrackValue,
+  trackChoiceOf,
+  parseCupValue,
+  toCupValue,
   type EditorPoint,
 } from './track-editor-model.js';
 
@@ -179,9 +181,52 @@ describe('track editor model', () => {
     expect(DEFAULT_LANES).toBe(MAX_LANES);
     expect(lanesOf({ lanes: 2 })).toBe(2);
     for (const lanes of [undefined, 0, 6, 2.5, '3']) expect(lanesOf({ lanes })).toBe(DEFAULT_LANES);
-    expect(isCustomSelected({ trackPreset: 'custom' })).toBe(true);
-    expect(isCustomSelected({ trackPreset: 'oval' })).toBe(false);
-    expect(isCustomSelected({})).toBe(false);
+    expect(trackChoiceOf({ trackPreset: 'custom' })).toBe('custom');
+    expect(trackChoiceOf({ trackPreset: 'cup' })).toBe('cup');
+    expect(trackChoiceOf({ trackPreset: 'rectangle' })).toBe('rectangle');
+    expect(trackChoiceOf({})).toBe('classic');
+    expect(trackChoiceOf({ trackPreset: 'moon' })).toBe('classic');
+  });
+
+  it('reads the rounds of a cup value, skipping what is not a round, and writes them back', () => {
+    const points = [
+      [10.4, 20.6],
+      [30, 40],
+    ];
+    const rounds = parseCupValue({
+      rounds: [{ preset: 'rectangle' }, { name: 'Mine', points }, { preset: 'moon' }, 3, null],
+    });
+    expect(rounds).toEqual([
+      { kind: 'preset', preset: 'rectangle' },
+      {
+        kind: 'drawn',
+        name: 'Mine',
+        points: [
+          [10, 21],
+          [30, 40],
+        ],
+      },
+    ]);
+    expect(toCupValue(rounds)).toEqual({
+      rounds: [
+        { preset: 'rectangle' },
+        {
+          name: 'Mine',
+          points: [
+            [10, 21],
+            [30, 40],
+          ],
+        },
+      ],
+    });
+    expect(parseCupValue('nope')).toEqual([]);
+    expect(
+      parseCupValue({ rounds: Array.from({ length: 12 }, () => ({ preset: 'rectangle' })) }),
+    ).toHaveLength(8);
+    expect(toCupValue([])).toBeUndefined();
+    expect(toCupValue([{ kind: 'drawn', name: '  Padded  ', points: [] }])).toEqual({
+      rounds: [{ name: 'Padded', points: [] }],
+    });
   });
 
   it('previews the full track when it is cheap to build, without crossings when it folds, else nothing', () => {

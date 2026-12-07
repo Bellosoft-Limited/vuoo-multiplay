@@ -123,8 +123,15 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
         const session = host?.client.createUiSession();
         const result = session ? await session.context.sendCommand(action.command, {}) : null;
         session?.close();
-        if (!result?.ok) throw new ApiError(0, 'NETWORK_ERROR');
-        setNotice(gameLabel(action.label));
+        if (result?.ok) {
+          setNotice(gameLabel(action.label));
+          return;
+        }
+        // The game's refusal says what went wrong; only a command that never reached it is a network problem.
+        if (!result || result.code === 'NOT_CONNECTED' || result.code === 'CONNECTION_LOST') {
+          throw new ApiError(0, 'NETWORK_ERROR');
+        }
+        throw new ApiError(0, result.code);
       });
     }
   };

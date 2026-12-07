@@ -3,9 +3,14 @@
 // is the start/finish line. The editor only helps to fill the `track` field: the server validates it again.
 import type { SuperautoramaKey } from '../catalogs.js';
 import {
+  CUP_ROUNDS,
   MAX_LANES,
   superautoramaConfigurationSchema,
+  TRACK_CHOICES,
+  TRACK_NAME_LENGTH,
+  TRACK_PRESET_NAMES,
   TRACK_SPACE,
+  type TrackChoice,
   type TrackPresetName,
 } from '../contracts.js';
 import {
@@ -152,9 +157,65 @@ export function lanesOf(values: Readonly<Record<string, unknown>>): number {
     : DEFAULT_LANES;
 }
 
-/** Whether the form's Track field selects the custom track, the only one that races on the drawn points. */
-export function isCustomSelected(values: Readonly<Record<string, unknown>>): boolean {
-  return values.trackPreset === 'custom';
+/** Track when the form's field is empty: the schema default. */
+export const DEFAULT_TRACK_CHOICE = superautoramaConfigurationSchema.parse({}).trackPreset;
+
+/** What the form's Track field selects: a preset, `custom` or `cup`; the default when it is empty or unknown. */
+export function trackChoiceOf(values: Readonly<Record<string, unknown>>): TrackChoice {
+  const choice = values.trackPreset;
+  return typeof choice === 'string' && (TRACK_CHOICES as readonly string[]).includes(choice)
+    ? (choice as TrackChoice)
+    : DEFAULT_TRACK_CHOICE;
+}
+
+/** A round of a cup in the cup editor (GDD §14): a preset, or a drawn track with its name. */
+export type EditorRound =
+  | { readonly kind: 'preset'; readonly preset: TrackPresetName }
+  | { readonly kind: 'drawn'; readonly name: string; readonly points: readonly EditorPoint[] };
+
+/** What the cup editor puts in the `cup` field. */
+export interface CupValue {
+  rounds: ({ preset: TrackPresetName } | { name: string; points: [number, number][] })[];
+}
+
+/**
+ * The rounds of an untrusted `cup` field value, at most `CUP_ROUNDS.max`; a round that is not a known preset or a
+ * named list of points is left out. Names are cut to the longest allowed.
+ */
+export function parseCupValue(value: unknown): EditorRound[] {
+  if (typeof value !== 'object' || value === null) return [];
+  const rounds: unknown = (value as { rounds?: unknown }).rounds;
+  if (!Array.isArray(rounds)) return [];
+  const parsed: EditorRound[] = [];
+  for (const round of (rounds as unknown[]).slice(0, CUP_ROUNDS.max)) {
+    if (typeof round !== 'object' || round === null) continue;
+    const { preset, name } = round as { preset?: unknown; name?: unknown };
+    if (typeof preset === 'string' && (TRACK_PRESET_NAMES as readonly string[]).includes(preset)) {
+      parsed.push({ kind: 'preset', preset: preset as TrackPresetName });
+    } else if (typeof name === 'string') {
+      parsed.push({
+        kind: 'drawn',
+        name: name.slice(0, TRACK_NAME_LENGTH.max),
+        points: parseTrackValue(round),
+      });
+    }
+  }
+  return parsed;
+}
+
+/** The field value for the rounds: `undefined` (an empty field) when there are none. */
+export function toCupValue(rounds: readonly EditorRound[]): CupValue | undefined {
+  if (rounds.length === 0) return undefined;
+  return {
+    rounds: rounds.map((round) =>
+      round.kind === 'preset'
+        ? { preset: round.preset }
+        : {
+            name: round.name.trim(),
+            points: round.points.map(([x, y]): [number, number] => [Math.round(x), Math.round(y)]),
+          },
+    ),
+  };
 }
 
 /** Issues after which building the full geometry would be slow (folds, tangles) or meaningless. */

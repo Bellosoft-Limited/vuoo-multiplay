@@ -1,26 +1,31 @@
 // Super Autorama Display (GDD §7): the canvas with the track and the cars, and a DOM HUD on top (standings tower,
-// lap counter, lobby with lanes, waiting list and best laps, results, join QR Code). It draws only what the server
+// lap counter, lobby with lanes, waiting list, best laps and cup standings, results, cup podium, join QR Code). It draws only what the server
 // published, interpolated ~60 ms in the past, and decides nothing. The track comes from the configuration through
-// the same `rules/` code as the server. Every text goes through `t()`.
+// the same `rules/` code as the server (in a cup, the track of the round in the state). Every text goes through `t()`.
+// It is also the only screen with sound: effects from the events and the lights, the motors from the drawn cars, and
+// music by phase, with a button to turn it on (browsers wait for a click) and off.
 import { createJoinQr, type ExperienceUiContext } from '@vuoo/experience-sdk/client';
 import { formatNumber } from '@vuoo/i18n';
 
 import { TICKS_PER_SECOND, WIRE_SCALE, type SuperautoramaPublicState } from '../contracts.js';
 import { buildTrack } from '../rules/track.js';
-import { resolveTrackSpec } from '../rules/tracks/index.js';
+import { resolveRoomTracks, type RoomTrack } from '../rules/tracks/index.js';
 import { createCanvas2dRenderer } from './canvas2d-renderer.js';
 import { laneColor } from './colors.js';
 import { configurationOf } from './configuration.js';
 import { createDisplayModel, isPublicState } from './display-model.js';
 import { el, formatRaceTime, type Translate } from './dom.js';
-import { POWER_UP_ICONS } from './icons.js';
+import { POWER_UP_ICONS, SOUND_ICONS } from './icons.js';
 import type { Renderer } from './renderer.js';
+import { createWebAudioSoundBoard, type SoundBoard } from './sound-board.js';
+import { createSoundDirector, engineVoices, musicFor } from './sound-cues.js';
 import {
   buildScene,
   buildStaticScene,
   CAR_LENGTH,
   countdownLights,
   type SceneCar,
+  type StaticScene,
 } from './scene.js';
 
 const CSS = `
@@ -86,6 +91,16 @@ const CSS = `
 .sa-results td.sa-num, .sa-results th.sa-num { text-align: right; font-variant-numeric: tabular-nums; }
 .sa-results .sa-driver { display: flex; align-items: center; gap: 1.2vh; }
 .sa-results p { margin: 2vh 0 0; text-align: center; }
+.sa-round { position: absolute; top: 8.4vh; left: 50%; transform: translateX(-50%); padding: 0.4vh 1.8vh;
+  font-size: clamp(12px, 2.4vh, 26px); white-space: nowrap; }
+.sa-display[data-phase='countdown'] .sa-round { top: 19vh; }
+.sa-cup ol li { grid-template-columns: 2.6vh 2.6vh 1fr auto; }
+.sa-results td.sa-total { font-weight: 900; }
+.sa-results tr[data-position='1'] td { background: #fff3c4; }
+.sa-sound { position: absolute; top: 2vh; right: 1.6vh; display: flex; align-items: center; gap: 1vh;
+  padding: 0.6vh 1.4vh; border: 0; font: inherit; font-size: clamp(14px, 2.6vh, 28px); color: inherit; cursor: pointer; }
+.sa-sound[data-status='blocked'] { background: #fff3c4; }
+.sa-results .sa-sub { margin: -1vh 0 1.6vh; text-align: center; color: #6a7078; font-size: clamp(14px, 2.4vh, 26px); }
 `;
 
 type Context = ExperienceUiContext<SuperautoramaPublicState>;
@@ -95,14 +110,31 @@ export function mountSuperautoramaDisplay(
   element: HTMLElement,
   context: Context,
   createRenderer: (doc: Document) => Renderer = createCanvas2dRenderer,
+  createSound: (win: (Window & typeof globalThis) | null) => SoundBoard = createWebAudioSoundBoard,
 ): () => void {
   const doc = element.ownerDocument;
   const win = doc.defaultView;
   const t: Translate = (key, params) => context.t(key, params);
   const time = (ms: number) => formatRaceTime(t, context.locale, ms);
   const configuration = configurationOf(context.configuration);
-  const track = buildTrack(resolveTrackSpec(configuration), configuration.lanes);
-  const statics = buildStaticScene(track);
+  const roomTracks = resolveRoomTracks(configuration);
+  /** Static layers per track of the room, built the first time that track is shown. */
+  const staticsByTrack = new Map<number, StaticScene>();
+  const staticsFor = (index: number): StaticScene => {
+    const bounded = Math.min(Math.max(index, 0), roomTracks.length - 1);
+    let built = staticsByTrack.get(bounded);
+    if (!built) {
+      const spec = (roomTracks[bounded] ?? roomTracks[0])?.spec;
+      if (!spec) throw new Error('no track to draw');
+      built = buildStaticScene(buildTrack(spec, configuration.lanes));
+      staticsByTrack.set(bounded, built);
+    }
+    return built;
+  };
+  const trackLabel = (track: RoomTrack | undefined): string =>
+    track?.preset
+      ? t(`superautorama.track.${track.preset}`)
+      : (track?.name ?? t('superautorama.track.custom'));
   const model = createDisplayModel({ deslotPenaltyMs: configuration.deslotPenaltyMs });
 
   const style = el(doc, 'style');
@@ -114,6 +146,9 @@ export function mountSuperautoramaDisplay(
 
   const phase = el(doc, 'div', 'sa-phase sa-card');
   phase.dataset.testid = 'superautorama-phase';
+  // In a cup: the round and its track, under the phase.
+  const roundCard = el(doc, 'div', 'sa-round sa-card');
+  roundCard.dataset.testid = 'superautorama-round';
   const tower = el(doc, 'ol', 'sa-tower sa-card');
   tower.setAttribute('aria-label', t('superautorama.display.standings'));
   const banner = el(doc, 'div', 'sa-banner');
@@ -146,7 +181,12 @@ export function mountSuperautoramaDisplay(
     bestList,
     bestEmpty,
   );
-  side.append(lanesSection, waitingSection, bestSection);
+  const cupSection = el(doc, 'section', 'sa-card sa-cup');
+  cupSection.dataset.testid = 'superautorama-cup-standings';
+  const cupList = el(doc, 'ol');
+  const cupEmpty = el(doc, 'p', 'sa-muted', t('superautorama.display.cupEmpty'));
+  cupSection.append(el(doc, 'h2', '', t('superautorama.display.cupTitle')), cupList, cupEmpty);
+  side.append(lanesSection, waitingSection, cupSection, bestSection);
 
   const join = context.join ?? null;
   const bigJoin = el(doc, 'div', 'sa-join sa-card');
@@ -176,30 +216,95 @@ export function mountSuperautoramaDisplay(
   const results = el(doc, 'div', 'sa-results');
   results.dataset.testid = 'superautorama-results';
   const resultsCard = el(doc, 'div', 'sa-card');
+  const resultsTitle = el(doc, 'h1');
   const resultsBody = el(doc, 'tbody');
   const resultsBack = el(doc, 'p', 'sa-muted');
   const table = el(doc, 'table');
-  const head = el(doc, 'tr');
-  head.append(
-    el(doc, 'th', 'sa-num', t('superautorama.display.colPosition')),
-    el(doc, 'th', '', t('superautorama.display.colDriver')),
-    el(doc, 'th', 'sa-num', t('superautorama.display.colTime')),
-    el(doc, 'th', 'sa-num', t('superautorama.display.colBestLap')),
-  );
+  const resultsHead = el(doc, 'tr');
   const thead = el(doc, 'thead');
-  thead.append(head);
+  thead.append(resultsHead);
   table.append(thead, resultsBody);
-  resultsCard.append(
-    el(doc, 'h1', '', t('superautorama.display.resultsTitle')),
-    table,
-    resultsBack,
-  );
+  resultsCard.append(resultsTitle, table, resultsBack);
   results.append(resultsCard);
 
+  // The cup podium: the final standings with the points of every round.
+  const podium = el(doc, 'div', 'sa-results');
+  podium.dataset.testid = 'superautorama-podium';
+  const podiumCard = el(doc, 'div', 'sa-card');
+  const podiumSub = el(doc, 'p', 'sa-sub');
+  const podiumHead = el(doc, 'tr');
+  const podiumBody = el(doc, 'tbody');
+  const podiumBack = el(doc, 'p', 'sa-muted');
+  const podiumTable = el(doc, 'table');
+  const podiumThead = el(doc, 'thead');
+  podiumThead.append(podiumHead);
+  podiumTable.append(podiumThead, podiumBody);
+  podiumCard.append(
+    el(doc, 'h1', '', t('superautorama.display.phase.podium')),
+    podiumSub,
+    podiumTable,
+    podiumBack,
+  );
+  podium.append(podiumCard);
+
   // Nothing but the track until the first state arrives.
-  for (const node of [tower, banner, hudLights, lobby, miniJoin, results]) node.hidden = true;
-  root.append(tower, phase, hudLights, banner, lobby, miniJoin, results);
+  for (const node of [tower, roundCard, banner, hudLights, lobby, miniJoin, results, podium]) {
+    node.hidden = true;
+  }
+  // Last, so it stays clickable above the results and the podium.
+  const soundButton = el(doc, 'button', 'sa-sound sa-card');
+  soundButton.type = 'button';
+  soundButton.dataset.testid = 'superautorama-sound';
+  root.append(
+    tower,
+    phase,
+    roundCard,
+    hudLights,
+    banner,
+    lobby,
+    miniJoin,
+    results,
+    podium,
+    soundButton,
+  );
   element.append(style, root);
+
+  const sound = createSound(win);
+  const director = createSoundDirector();
+  function renderSound(): void {
+    const status = sound.status();
+    soundButton.hidden = status === 'unavailable';
+    soundButton.dataset.status = status;
+    const label =
+      status === 'on'
+        ? t('superautorama.display.soundMute')
+        : status === 'muted'
+          ? t('superautorama.display.soundUnmute')
+          : t('superautorama.display.soundBlocked');
+    soundButton.title = label;
+    soundButton.setAttribute('aria-label', label);
+    soundButton.setAttribute('aria-pressed', String(status === 'on'));
+    // Icon only once the sound works; while blocked, say what to do.
+    soundButton.textContent =
+      status === 'blocked'
+        ? `${SOUND_ICONS.off} ${label}`
+        : status === 'on'
+          ? SOUND_ICONS.on
+          : SOUND_ICONS.off;
+  }
+  soundButton.addEventListener('click', () => {
+    if (sound.status() === 'on') sound.mute();
+    else sound.enable();
+  });
+  // Any gesture on the page lifts the browser's block, but never undoes a mute.
+  const onGesture = (event: Event) => {
+    if (event.target instanceof Node && soundButton.contains(event.target)) return;
+    if (sound.status() === 'blocked') sound.enable();
+  };
+  doc.addEventListener('pointerdown', onGesture);
+  doc.addEventListener('keydown', onGesture);
+  const offSound = sound.onChange(renderSound);
+  renderSound();
 
   const swatch = (lane: number) => {
     const node = el(doc, 'span', 'sa-swatch');
@@ -249,6 +354,21 @@ export function mountSuperautoramaDisplay(
         item.append(
           el(doc, 'span', 'sa-pos', formatNumber(context.locale, index + 1)),
           el(doc, 'span', 'sa-name', entry.nickname),
+        );
+        return item;
+      }),
+    );
+    cupSection.hidden = state.cup === null;
+    const lines = state.cup?.standings.slice(0, 8) ?? [];
+    cupEmpty.hidden = lines.length > 0;
+    cupList.replaceChildren(
+      ...lines.map((line) => {
+        const item = el(doc, 'li');
+        item.append(
+          el(doc, 'span', 'sa-pos', formatNumber(context.locale, line.position)),
+          swatch(line.lane),
+          driver(line.nickname, line.lane),
+          el(doc, 'span', 'sa-tag', t('superautorama.display.points', { count: line.points })),
         );
         return item;
       }),
@@ -316,7 +436,20 @@ export function mountSuperautoramaDisplay(
     );
   }
 
+  const headCell = (text: string, className = '') => el(doc, 'th', className, text);
+
   function renderResults(state: SuperautoramaPublicState): void {
+    const cup = state.cup;
+    resultsTitle.textContent = cup
+      ? t('superautorama.display.roundResultsTitle', { round: cup.round + 1, rounds: cup.rounds })
+      : t('superautorama.display.resultsTitle');
+    resultsHead.replaceChildren(
+      headCell(t('superautorama.display.colPosition'), 'sa-num'),
+      headCell(t('superautorama.display.colDriver')),
+      headCell(t('superautorama.display.colTime'), 'sa-num'),
+      headCell(t('superautorama.display.colBestLap'), 'sa-num'),
+      ...(cup ? [headCell(t('superautorama.display.colPoints'), 'sa-num')] : []),
+    );
     const rows = [...(state.results ?? [])].sort((a, b) => a.position - b.position);
     resultsBody.replaceChildren(
       ...rows.map((row) => {
@@ -340,6 +473,16 @@ export function mountSuperautoramaDisplay(
             'sa-num',
             row.bestLapMs === null ? t('superautorama.display.noTime') : time(row.bestLapMs),
           ),
+          ...(cup
+            ? [
+                el(
+                  doc,
+                  'td',
+                  'sa-num sa-total',
+                  t('superautorama.display.points', { count: row.points ?? 0 }),
+                ),
+              ]
+            : []),
         );
         return tr;
       }),
@@ -349,7 +492,66 @@ export function mountSuperautoramaDisplay(
         ? 0
         : Math.max(0, Math.ceil((state.resultsEndTick - state.tick) / TICKS_PER_SECOND));
     resultsBack.hidden = state.resultsEndTick === null;
-    resultsBack.textContent = t('superautorama.display.resultsBack', { count: left });
+    // After the last round of a cup the podium follows, not the lobby.
+    resultsBack.textContent =
+      cup && cup.done >= cup.rounds
+        ? t('superautorama.display.resultsPodium', { count: left })
+        : t('superautorama.display.resultsBack', { count: left });
+  }
+
+  function renderPodium(state: SuperautoramaPublicState): void {
+    const cup = state.cup;
+    if (!cup) return;
+    podiumSub.hidden = cup.done >= cup.rounds;
+    podiumSub.textContent = t('superautorama.display.podiumEnded', {
+      done: cup.done,
+      rounds: cup.rounds,
+    });
+    podiumHead.replaceChildren(
+      headCell(t('superautorama.display.colPosition'), 'sa-num'),
+      headCell(t('superautorama.display.colDriver')),
+      ...Array.from({ length: cup.done }, (_, round) =>
+        headCell(t('superautorama.display.colRound', { round: round + 1 }), 'sa-num'),
+      ),
+      headCell(t('superautorama.display.colTotal'), 'sa-num'),
+    );
+    podiumBody.replaceChildren(
+      ...cup.standings.map((line) => {
+        const tr = el(doc, 'tr');
+        tr.dataset.position = String(line.position);
+        const driverCell = el(doc, 'td');
+        const inner = el(doc, 'span', 'sa-driver');
+        inner.append(swatch(line.lane), driver(line.nickname, line.lane));
+        driverCell.append(inner);
+        tr.append(
+          el(doc, 'td', 'sa-num', formatNumber(context.locale, line.position)),
+          driverCell,
+          ...Array.from({ length: cup.done }, (_, round) => {
+            const points = line.rounds[round] ?? null;
+            return el(
+              doc,
+              'td',
+              'sa-num',
+              points === null
+                ? t('superautorama.display.noTime')
+                : formatNumber(context.locale, points),
+            );
+          }),
+          el(
+            doc,
+            'td',
+            'sa-num sa-total',
+            t('superautorama.display.points', { count: line.points }),
+          ),
+        );
+        return tr;
+      }),
+    );
+    const left =
+      cup.podiumEndTick === null
+        ? 0
+        : Math.max(0, Math.ceil((cup.podiumEndTick - state.tick) / TICKS_PER_SECOND));
+    podiumBack.textContent = t('superautorama.display.podiumBack', { count: left });
   }
 
   function leaderLap(state: SuperautoramaPublicState): number {
@@ -369,6 +571,7 @@ export function mountSuperautoramaDisplay(
     const state = snapshot.publicState;
     latest = state;
     model.push(state, performance.now());
+    sound.setMusic(musicFor(state.phase));
 
     const sinceGo = state.goTick === null ? -1 : state.tick - state.goTick;
     const graceLeft =
@@ -379,6 +582,10 @@ export function mountSuperautoramaDisplay(
       state.resultsEndTick === null
         ? null
         : Math.ceil((state.resultsEndTick - state.tick) / TICKS_PER_SECOND);
+    const podiumLeft =
+      state.cup?.podiumEndTick == null
+        ? null
+        : Math.ceil((state.cup.podiumEndTick - state.tick) / TICKS_PER_SECOND);
     const key = JSON.stringify([
       state.phase,
       state.raceId,
@@ -388,8 +595,10 @@ export function mountSuperautoramaDisplay(
       state.bestLaps,
       state.cars.map((car) => [car.lane, car.position, car.lap, car.status]),
       state.results,
+      state.cup && { ...state.cup, podiumEndTick: null },
       graceLeft,
       resultsLeft,
+      podiumLeft,
       sinceGo >= 0 && sinceGo < TICKS_PER_SECOND,
     ]);
     if (key === hudKey) return;
@@ -402,14 +611,26 @@ export function mountSuperautoramaDisplay(
         ? t('superautorama.display.phase.racing', { lap: leaderLap(state), laps: state.laps })
         : t(`superautorama.display.phase.${state.phase}`);
 
+    const cup = state.cup;
+    roundCard.hidden = cup === null || state.phase === 'podium';
+    if (cup) {
+      roundCard.textContent = t('superautorama.display.cupRound', {
+        round: cup.round + 1,
+        rounds: cup.rounds,
+        track: trackLabel(roomTracks[cup.round]),
+      });
+    }
+
     const inLobby = state.phase === 'lobby';
     lobby.hidden = !inLobby;
     bigJoin.hidden = join === null;
     miniJoin.hidden = join === null || inLobby;
     results.hidden = state.phase !== 'results';
+    podium.hidden = state.phase !== 'podium';
     if (inLobby) renderLobby(state);
     renderTower(state);
     if (state.phase === 'results') renderResults(state);
+    if (state.phase === 'podium') renderPodium(state);
 
     if (state.phase === 'racing' && sinceGo >= 0 && sinceGo < TICKS_PER_SECOND) {
       banner.hidden = false;
@@ -443,6 +664,7 @@ export function mountSuperautoramaDisplay(
     const now = performance.now();
     const frame = model.sample(now);
     const state = frame?.state ?? latest;
+    const statics = staticsFor(state?.cup?.round ?? 0);
     const cars: readonly SceneCar[] =
       frame && frame.cars.length > 0 ? frame.cars : state?.phase === 'lobby' ? gridCars(state) : [];
     const lights =
@@ -455,6 +677,8 @@ export function mountSuperautoramaDisplay(
       s: banana.s / WIRE_SCALE,
     }));
     renderer.draw(buildScene(statics, { cars, timeMs: now, lights, bananas }));
+    for (const cue of director.lights(lights)) sound.play(cue);
+    sound.setEngines(engineVoices(frame?.state.phase, frame?.cars ?? []));
     const lightsKey =
       statics.lightsAt === null && lights ? `${String(lights.red)}:${String(lights.green)}` : '';
     if (lightsKey !== shownLights) {
@@ -479,9 +703,17 @@ export function mountSuperautoramaDisplay(
   readSnapshot();
   frameId = raf(loop);
   const unsubscribe = context.subscribe(readSnapshot);
+  const offEvent = context.onEvent((event) => {
+    for (const cue of director.event(event, latest)) sound.play(cue);
+  });
 
   return () => {
     unsubscribe();
+    offEvent();
+    offSound();
+    doc.removeEventListener('pointerdown', onGesture);
+    doc.removeEventListener('keydown', onGesture);
+    sound.destroy();
     (win ?? window).cancelAnimationFrame(frameId);
     win?.removeEventListener('resize', onResize);
     renderer.destroy();

@@ -7,3 +7,6 @@ export const POWER_UP_ICONS: Readonly<Record<PowerUp, string>> = {
   banana: '🍌',
   boost: '⚡',
 };
+
+/** The Display's sound button: speaker on, speaker off. Its label goes through the catalogs. */
+export const SOUND_ICONS = { on: '🔊', off: '🔇' } as const;

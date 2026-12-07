@@ -13,10 +13,18 @@ import { z } from 'zod';
 export const TRACK_SPACE = { width: 1600, height: 900 } as const;
 
 /** Built-in tracks; their layouts are in `rules/tracks/`. */
-export const TRACK_PRESET_NAMES = ['classic', 'oval', 'figure8', 'hairpins', 'grandprix'] as const;
+export const TRACK_PRESET_NAMES = [
+  'classic',
+  'rectangle',
+  'figure8',
+  'hairpins',
+  'grandprix',
+] as const;
 export type TrackPresetName = (typeof TRACK_PRESET_NAMES)[number];
 
-export const TRACK_PRESETS_AND_CUSTOM = [...TRACK_PRESET_NAMES, 'custom'] as const;
+/** What the Track field selects: a preset, the custom `track`, or the rounds of a `cup` (GDD §14). */
+export const TRACK_CHOICES = [...TRACK_PRESET_NAMES, 'custom', 'cup'] as const;
+export type TrackChoice = (typeof TRACK_CHOICES)[number];
 export const THROTTLE_MODES = ['hold', 'analog'] as const;
 export const FINISH_RULES = ['first', 'grace', 'all'] as const;
 export const MAX_LANES = 5;
@@ -27,17 +35,37 @@ export type PowerUp = (typeof POWER_UPS)[number];
 export const DESLOT_CAUSES = ['curve', 'banana'] as const;
 export type DeslotCause = (typeof DESLOT_CAUSES)[number];
 
-export const trackSpecSchema = z.strictObject({
-  points: z
-    .array(
-      z.tuple([
-        z.number().min(0).max(TRACK_SPACE.width),
-        z.number().min(0).max(TRACK_SPACE.height),
-      ]),
-    )
-    .min(4)
-    .max(64),
+const trackPointsSchema = z
+  .array(
+    z.tuple([z.number().min(0).max(TRACK_SPACE.width), z.number().min(0).max(TRACK_SPACE.height)]),
+  )
+  .min(4)
+  .max(64);
+
+export const trackSpecSchema = z.strictObject({ points: trackPointsSchema });
+
+/** Rounds of a cup (GDD §14). */
+export const CUP_ROUNDS = { min: 2, max: 8 } as const;
+/** Length of the name of a drawn track, in a cup round or saved in the browser (GDD §6). */
+export const TRACK_NAME_LENGTH = { min: 1, max: 40 } as const;
+
+export const trackNameSchema = z
+  .string()
+  .trim()
+  .min(TRACK_NAME_LENGTH.min)
+  .max(TRACK_NAME_LENGTH.max);
+
+/** One round of a cup: a preset, or a drawn track with the name the big screen shows. */
+export const cupRoundSchema = z.union([
+  z.strictObject({ preset: z.enum(TRACK_PRESET_NAMES) }),
+  z.strictObject({ name: trackNameSchema, points: trackPointsSchema }),
+]);
+export type CupRound = z.infer<typeof cupRoundSchema>;
+
+export const cupSpecSchema = z.strictObject({
+  rounds: z.array(cupRoundSchema).min(CUP_ROUNDS.min).max(CUP_ROUNDS.max),
 });
+export type CupSpec = z.infer<typeof cupSpecSchema>;
 
 /** The form texts of a configuration field: catalog keys (ADR-0018). */
 const formText = (field: string) => ({
@@ -55,15 +83,16 @@ const optionLabels = (field: string, options: readonly string[]) => ({
 export const superautoramaConfigurationSchema = z
   .strictObject({
     trackPreset: z
-      .enum(TRACK_PRESETS_AND_CUSTOM)
+      .enum(TRACK_CHOICES)
       .default('classic')
       .meta({
         ...formText('trackPreset'),
-        ...optionLabels('trackPreset', TRACK_PRESETS_AND_CUSTOM),
+        ...optionLabels('trackPreset', TRACK_CHOICES),
       }),
     track: trackSpecSchema
       .optional()
       .meta({ ...formText('track'), [CONFIG_EDITOR_META_KEY]: 'track' }),
+    cup: cupSpecSchema.optional().meta({ ...formText('cup'), [CONFIG_EDITOR_META_KEY]: 'cup' }),
     lanes: z.int().min(1).max(MAX_LANES).default(MAX_LANES).meta(formText('lanes')),
     laps: z.int().min(1).max(20).default(7).meta(formText('laps')),
     difficulty: z.number().min(0.5).max(2).default(1).meta(formText('difficulty')),
@@ -96,6 +125,17 @@ export const superautoramaConfigurationSchema = z
       });
       return;
     }
+    if (config.trackPreset === 'cup' && !config.cup) {
+      ctx.addIssue({ code: 'custom', path: ['cup'], message: 'Track = cup needs the cup rounds.' });
+      return;
+    }
+    if (config.trackPreset !== 'cup' && config.cup) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['cup'],
+        message: 'Cup rounds are used only with Track = cup.',
+      });
+    }
   });
 export type SuperautoramaConfiguration = z.infer<typeof superautoramaConfigurationSchema>;
 export type ThrottleMode = (typeof THROTTLE_MODES)[number];
@@ -113,6 +153,8 @@ export const SUPERAUTORAMA_COMMANDS = {
   raceStart: 'superautorama.race.start',
   /** Host action: abort the countdown or the race and go back to the lobby. */
   raceAbort: 'superautorama.race.abort',
+  /** Host action: end the cup now and show the podium with the standings so far (GDD §14). */
+  cupEnd: 'superautorama.cup.end',
 } as const;
 
 export const SUPERAUTORAMA_EVENTS = {
@@ -124,6 +166,7 @@ export const SUPERAUTORAMA_EVENTS = {
   powerUpAwarded: 'superautorama.powerup.awarded',
   powerUpUsed: 'superautorama.powerup.used',
   bananaResolved: 'superautorama.banana.resolved',
+  cupFinished: 'superautorama.cup.finished',
 } as const;
 
 /** Throttle steps: `hold` sends 0 or `THROTTLE_MAX`; `analog` any step in between. */
@@ -146,8 +189,18 @@ const laneSchema = z
   .max(MAX_LANES - 1);
 const raceIdSchema = z.int().min(1);
 
+/** A round of a cup, from 0; `null` in a room without a cup. */
+const roundSchema = z
+  .int()
+  .min(0)
+  .max(CUP_ROUNDS.max - 1)
+  .nullable();
+/** Points of one cup round for one car (GDD §14). */
+export const CUP_POINTS = [10, 8, 6, 4, 2] as const;
+
 export const raceStartedPayloadSchema = z.strictObject({
   raceId: raceIdSchema,
+  round: roundSchema,
   lanes: z
     .array(z.strictObject({ participantId: participantIdSchema, lane: laneSchema }))
     .max(MAX_LANES),
@@ -184,6 +237,8 @@ export const raceResultRowSchema = z.strictObject({
   /** `null` when the car did not finish (DNF). */
   raceMs: z.int().min(0).nullable(),
   bestLapMs: z.int().min(0).nullable(),
+  /** Cup points this race gave the car; `null` in a room without a cup. */
+  points: z.int().min(0).nullable(),
 });
 export type RaceResultRow = z.infer<typeof raceResultRowSchema>;
 
@@ -225,6 +280,28 @@ export const bananaResolvedPayloadSchema = z.strictObject({
 });
 export type BananaResolvedPayload = z.infer<typeof bananaResolvedPayloadSchema>;
 
+export const cupFinishedPayloadSchema = z.strictObject({
+  /** Increases with every cup of the room, from 1. */
+  cupId: z.int().min(1),
+  /** Rounds raced: 0 when the host ended the cup before its first round finished. */
+  rounds: z.int().min(0).max(CUP_ROUNDS.max),
+  /** `false` when the host ended the cup before its last round. */
+  complete: z.boolean(),
+  standings: z
+    .array(
+      z.strictObject({
+        /** `''` for a player who left the room (ADR-0012). */
+        participantId: z.string().max(64),
+        lane: laneSchema,
+        position: z.int().min(1),
+        points: z.int().min(0),
+      }),
+    )
+    // Players can come and go between rounds, so a cup can have more entries than lanes.
+    .max(64),
+});
+export type CupFinishedPayload = z.infer<typeof cupFinishedPayloadSchema>;
+
 // ---------------------------------------------------------------------------------------------------------------
 // State on the wire (GDD §10, "State"). Times are simulation ticks (60 per second) unless named `…Ms`.
 
@@ -234,7 +311,8 @@ export const TICKS_PER_SECOND = 60;
 /** Distances on the wire are integers in 1/`WIRE_SCALE` virtual pixel. */
 export const WIRE_SCALE = 4;
 
-export type RacePhase = 'lobby' | 'countdown' | 'racing' | 'results';
+/** `podium`: the final standings of a cup (GDD §14). */
+export type RacePhase = 'lobby' | 'countdown' | 'racing' | 'results' | 'podium';
 
 /** `run` racing, `off` deslotted (serving the penalty), `fin` finished, `dnf` did not finish. */
 export type CarStatus = 'run' | 'off' | 'fin' | 'dnf';
@@ -301,6 +379,30 @@ export interface ResultWire extends RaceResultRow {
   nickname: string;
 }
 
+/** A player's line in the cup standings (GDD §14). One who left keeps it with `participantId` and `nickname` `''`. */
+export interface StandingWire {
+  participantId: string;
+  nickname: string;
+  lane: number;
+  position: number;
+  points: number;
+  /** Points of each round raced so far, in order; `null` for a round the player did not race. */
+  rounds: (number | null)[];
+}
+
+export interface CupWire {
+  cupId: number;
+  /** The round being raced or, in the lobby, the next one; from 0. On the podium, the last one raced. */
+  round: number;
+  rounds: number;
+  /** Rounds finished in this cup. */
+  done: number;
+  /** By position. */
+  standings: StandingWire[];
+  /** Tick when the podium returns to the lobby; `null` outside the podium. */
+  podiumEndTick: number | null;
+}
+
 /** Public state (`updateState`): every screen receives it. */
 export interface SuperautoramaPublicState {
   phase: RacePhase;
@@ -323,8 +425,10 @@ export interface SuperautoramaPublicState {
   bananas: BananaWire[];
   /** Results of the race just finished, while `phase` is `results`. */
   results: ResultWire[] | null;
-  /** Room leaderboard: best lap per player for the room session, fastest first. */
+  /** Room leaderboard: best lap per player for the room session, fastest first; in a cup, of the current round. */
   bestLaps: BestLapWire[];
+  /** The cup, in a room with one (GDD §14); otherwise `null`. */
+  cup: CupWire | null;
 }
 
 /** Private state (`updateParticipantState`): enough for a reloaded phone to resume. */
@@ -348,6 +452,13 @@ export interface SuperautoramaPrivateState {
   powerUp: PowerUp | null;
   shieldTicks: number;
   boostTicks: number;
-  /** The player's result while `phase` is `results`. */
-  result: { position: number; raceMs: number | null; bestLapMs: number | null } | null;
+  /** The player's result while `phase` is `results`; `points` only in a cup. */
+  result: {
+    position: number;
+    raceMs: number | null;
+    bestLapMs: number | null;
+    points: number | null;
+  } | null;
+  /** In a cup: the round (from 0) and rounds, and the player's place in the standings. */
+  cup: { round: number; rounds: number; position: number; points: number } | null;
 }

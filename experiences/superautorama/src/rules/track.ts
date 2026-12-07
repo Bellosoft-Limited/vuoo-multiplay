@@ -202,14 +202,19 @@ class SampleGrid {
     }
   }
 
-  /** Every index filed in a cell touched by the box (an index may come back more than once). */
-  *query(x0: number, y0: number, x1: number, y1: number): Generator<number> {
+  /**
+   * The cells touched by the box, each a list of indexes (an index may be in more than one). Whole cells rather than
+   * one index at a time: validation walks them for every sample, and a generator per index costs more than the checks.
+   */
+  cellsIn(x0: number, y0: number, x1: number, y1: number): number[][] {
+    const found: number[][] = [];
     for (let cx = Math.floor(x0 / this.size); cx <= Math.floor(x1 / this.size); cx++) {
       for (let cy = Math.floor(y0 / this.size); cy <= Math.floor(y1 / this.size); cy++) {
         const cell = this.cells.get(SampleGrid.key(cx, cy));
-        if (cell) yield* cell;
+        if (cell) found.push(cell);
       }
     }
+    return found;
   }
 }
 
@@ -249,22 +254,24 @@ function findCrossings(
       Math.max(a.x, b.x),
       Math.max(a.y, b.y),
     ] as const;
-    for (const j of grid.query(...box)) {
-      if (j < i + minGap || n - (j - i) < minGap || seen[j] === i) continue;
-      seen[j] = i;
-      const c = ring(samples, j);
-      const d = ring(samples, j + 1);
-      const hit = segmentIntersection(a, b, c, d);
-      if (!hit) continue;
-      const angle = Math.abs(wrapAngle(c.heading - a.heading));
-      crossings.push({
-        x: hit.x,
-        y: hit.y,
-        sUnder: a.s + hit.t * step,
-        sOver: c.s + hit.u * step,
-        angle: angle > Math.PI / 2 ? Math.PI - angle : angle,
-      });
-      if (crossings.length >= stopAfter) return crossings;
+    for (const cell of grid.cellsIn(...box)) {
+      for (const j of cell) {
+        if (j < i + minGap || n - (j - i) < minGap || seen[j] === i) continue;
+        seen[j] = i;
+        const c = ring(samples, j);
+        const d = ring(samples, j + 1);
+        const hit = segmentIntersection(a, b, c, d);
+        if (!hit) continue;
+        const angle = Math.abs(wrapAngle(c.heading - a.heading));
+        crossings.push({
+          x: hit.x,
+          y: hit.y,
+          sUnder: a.s + hit.t * step,
+          sOver: c.s + hit.u * step,
+          angle: angle > Math.PI / 2 ? Math.PI - angle : angle,
+        });
+        if (crossings.length >= stopAfter) return crossings;
+      }
     }
   }
   return crossings.sort((p, q) => p.sUnder - q.sUnder || p.sOver - q.sOver);
@@ -625,7 +632,8 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
     });
   }
 
-  const overlap = firstOverlap(track, crossings);
+  const first = overlaps(track, crossings).next();
+  const overlap = first.done ? undefined : first.value;
   if (overlap) {
     issues.push({
       code: 'OVERLAP',
@@ -641,15 +649,91 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
   return issues;
 }
 
+/** What `trackViolation` gives a track it cannot measure: too few or too many points, or far too long. */
+export const UNMEASURABLE_VIOLATION = 1e9;
+
+/** Weight of each crossover beyond `maxCrossings`, in the units of `trackViolation`. */
+const EXTRA_CROSSING_WEIGHT = 100;
+
+/** Added while a track is too tight: the crossover and overlap rules it has yet to pass, unmeasured. */
+const TIGHT_WEIGHT = 150;
+
+/** Crossings counted at most when measuring a tangle, so a track that folds onto itself stays cheap to measure. */
+const COUNTED_CROSSINGS = TRACK_LIMITS.maxCrossings + 4;
+
 /**
- * The first pair (in race order) of non-neighbouring parts of the track whose centre lines are nearer than the track
- * width plus `overlapGap`, ignoring the crossovers themselves. A pair counts when `b` is the nearest point to `a` on its own
+ * How far a track is from passing `validateTrack`, as one number: 0 exactly when it passes, larger the more it misses.
+ * Unlike the issues, which name the worst place of each rule, it adds up every rule over the whole track (each
+ * sample's shortfall, in virtual pixels, per 100 px of track), so a change that mends one of several bad spots
+ * counts as progress. It also measures the crossovers and overlaps of a track that is still too tight, which
+ * `validateTrack` leaves unchecked. The track editor ranks its fix suggestions with it (GDD §6).
+ */
+export function trackViolation(spec: TrackSpec, lanes: number): number {
+  const L = TRACK_LIMITS;
+  const count = spec.points.length;
+  if (count < L.minPoints || count > L.maxPoints) return UNMEASURABLE_VIOLATION;
+  if (!spec.points.every(([x, y]) => Number.isFinite(x) && Number.isFinite(y))) {
+    return UNMEASURABLE_VIOLATION;
+  }
+  let polygon = 0;
+  for (let i = 0; i < count; i++) {
+    const [x0, y0] = ring(spec.points, i);
+    const [x1, y1] = ring(spec.points, i + 1);
+    polygon += Math.hypot(x1 - x0, y1 - y0);
+  }
+  if (polygon > L.maxLength) return UNMEASURABLE_VIOLATION + polygon;
+
+  const centreLine = sampleTrack(spec, lanes, 0);
+  const { samples, length, halfWidth } = centreLine;
+  if (!(length >= 8 * SAMPLE_STEP)) return UNMEASURABLE_VIOLATION;
+  const step = length / samples.length;
+  /** A shortfall that applies along the track, per 100 px of it. */
+  const along = (shortfall: number): number => (shortfall * step) / 100;
+
+  let total = Math.max(0, L.minLength - length);
+
+  const room = halfWidth + L.boundsMargin;
+  const minRadius = halfWidth + L.radiusMargin;
+  let tight = 0;
+  for (const p of samples) {
+    const edge = Math.min(p.x, p.y, TRACK_SPACE.width - p.x, TRACK_SPACE.height - p.y);
+    if (edge < room) total += along(room - edge);
+    const curvature = Math.abs(p.curvature);
+    if (curvature * minRadius > 1) tight += along(minRadius - 1 / curvature);
+  }
+  // As in `validateTrack`, a track that folds onto itself is not searched for crossovers and overlaps: slow, and
+  // meaningless until the curves open up. Their weight stands in for what is left to check.
+  if (tight > 0) return total + tight + TIGHT_WEIGHT;
+
+  const crossings = findCrossings(samples, step, COUNTED_CROSSINGS);
+  total += Math.max(0, crossings.length - L.maxCrossings) * EXTRA_CROSSING_WEIGHT;
+  const track: TrackGeometry = { ...centreLine, crossings };
+  for (const c of crossings) {
+    if (c.angle < L.minCrossingAngle) total += ((L.minCrossingAngle - c.angle) * 180) / Math.PI;
+    const reach = bridgeHalfLength(halfWidth, c.angle) + L.crossingRunOff;
+    for (const s of [c.sUnder, c.sOver]) {
+      for (let d = -reach; d <= reach; d += step) {
+        const curvature = curvatureAt(track, s + d);
+        if (curvature * L.crossingMinRadius > 1) {
+          total += along(L.crossingMinRadius - 1 / curvature);
+        }
+      }
+      total += Math.max(0, L.crossingStartClearance - Math.min(s, length - s));
+    }
+  }
+  for (const { distance, limit } of overlaps(track, crossings)) total += along(limit - distance);
+  return total;
+}
+
+/**
+ * The pairs (in race order) of non-neighbouring parts of the track whose centre lines are nearer than the track width
+ * plus `overlapGap`, ignoring the crossovers themselves. A pair counts when `b` is the nearest point to `a` on its own
  * part of the track (a local minimum of the distance), so a curve is never compared with itself.
  */
-function firstOverlap(
+function* overlaps(
   track: TrackGeometry,
   crossings: readonly TrackCrossing[],
-): { a: TrackSample; b: TrackSample; distance: number; limit: number } | undefined {
+): Generator<{ a: TrackSample; b: TrackSample; distance: number; limit: number }, void> {
   const { samples, length, halfWidth } = track;
   const n = samples.length;
   const limit = 2 * halfWidth + TRACK_LIMITS.overlapGap;
@@ -669,21 +753,27 @@ function firstOverlap(
         (arcGap(a.s, c.sOver, length) < reach && arcGap(b.s, c.sUnder, length) < reach),
     );
 
+  // The inner loop runs for every sample against all its neighbours in the grid, so it first drops its own stretch of
+  // track by index (a sample is `step` long), then compares squared distances.
+  const limitSquared = limit * limit;
+  const ownStretch = Math.floor(limit / (length / n)) - 1;
   for (let i = 0; i < n; i++) {
     const a = ring(samples, i);
-    const distanceTo = (j: number): number => {
+    const squaredTo = (j: number): number => {
       const b = ring(samples, j);
-      return Math.hypot(b.x - a.x, b.y - a.y);
+      return (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
     };
-    for (const j of grid.query(a.x - limit, a.y - limit, a.x + limit, a.y + limit)) {
-      const b = ring(samples, j);
-      if (arcGap(a.s, b.s, length) <= limit) continue;
-      const distance = distanceTo(j);
-      if (distance >= limit) continue;
-      if (distanceTo(j - 1) < distance || distanceTo(j + 1) < distance) continue;
-      if (excused(a, b)) continue;
-      return { a, b, distance, limit };
+    for (const cell of grid.cellsIn(a.x - limit, a.y - limit, a.x + limit, a.y + limit)) {
+      for (const j of cell) {
+        const apart = Math.abs(i - j);
+        if (apart <= ownStretch || n - apart <= ownStretch) continue;
+        const b = ring(samples, j);
+        const squared = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+        if (squared >= limitSquared || arcGap(a.s, b.s, length) <= limit) continue;
+        if (squaredTo(j - 1) < squared || squaredTo(j + 1) < squared) continue;
+        if (excused(a, b)) continue;
+        yield { a, b, distance: Math.sqrt(squared), limit };
+      }
     }
   }
-  return undefined;
 }

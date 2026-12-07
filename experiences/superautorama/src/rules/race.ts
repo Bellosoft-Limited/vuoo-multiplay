@@ -1,5 +1,6 @@
-// The race state machine (GDD §2, §3, §8, §13): seats and lanes, lobby → countdown → racing → results → lobby, the
-// end rules, ranking, best laps, the room leaderboard and, when the room turns them on, power-ups. Pure: time is the integer step counter `tick` (60 per second),
+// The race state machine (GDD §2, §3, §8, §13, §14): seats and lanes, lobby → countdown → racing → results → lobby,
+// the end rules, ranking, best laps, the room leaderboard, power-ups when the room turns them on and, in a cup, the
+// rounds, their points and the podium. Pure: time is the integer step counter `tick` (60 per second),
 // advanced only by `stepRace`; the server adapter owns the clock, publishing and errors.
 import {
   SUPERAUTORAMA_EVENTS,
@@ -8,6 +9,8 @@ import {
   WIRE_SCALE,
   type BananaResolvedPayload,
   type CarDeslottedPayload,
+  type CupFinishedPayload,
+  type CupWire,
   type CarStatus,
   type DeslotCause,
   type FinishRule,
@@ -48,12 +51,15 @@ import {
   type DrawPlace,
   type Rng,
 } from './powerups.js';
+import { rankStandings, roundPoints, totalPoints } from './cup.js';
 import { wrapS, type TrackGeometry } from './track.js';
 
 /** Countdown lights 3-2-1-go. */
 export const COUNTDOWN_TICKS = 3 * TICKS_PER_SECOND;
 /** How long the results stay up before the lobby returns. */
 export const RESULTS_TICKS = 10 * TICKS_PER_SECOND;
+/** How long the final standings of a cup stay up before a new cup starts (GDD §14). */
+export const PODIUM_TICKS = 15 * TICKS_PER_SECOND;
 /**
  * A disconnected car keeps holding the race open this long (a locked screen, a Wi-Fi blip); after a continuous
  * disconnection this long it stops holding it. A reconnection in time resets it.
@@ -108,6 +114,8 @@ interface Car {
   powerUps: CarPowerUps;
   /** What deslotted the car, while it is off. */
   offCause: DeslotCause | null;
+  /** The player's line in the cup standings; `null` without a cup. Kept even after the player leaves. */
+  standing: Standing | null;
 }
 
 interface Result {
@@ -117,6 +125,8 @@ interface Result {
   position: number;
   raceTicks: number | null;
   bestLapTicks: number | null;
+  /** Cup points of this race; `null` without a cup. */
+  points: number | null;
 }
 
 interface BestLap {
@@ -127,9 +137,32 @@ interface BestLap {
   lapTicks: number;
 }
 
+/** A player's line in the cup standings (GDD §14). */
+interface Standing {
+  /** `null` once the player left the room: the line stays, without who it was (ADR-0012). */
+  participantId: string | null;
+  nickname: string;
+  lane: number;
+  /** Points of each round of the cup finished so far; `null` for a round the player did not race. */
+  rounds: (number | null)[];
+}
+
+interface Cup {
+  cupId: number;
+  /** The round being raced, or the next one in the lobby; from 0. */
+  round: number;
+  /** Rounds finished in this cup. */
+  done: number;
+  standings: Standing[];
+  podiumEndTick: number | null;
+}
+
 export interface Race {
   readonly settings: RaceSettings;
-  readonly track: TrackGeometry;
+  /** The tracks of the room in race order: one, or one per round of a cup. */
+  readonly tracks: readonly TrackGeometry[];
+  /** The track of the current (or next) race. */
+  track: TrackGeometry;
   phase: RacePhase;
   raceId: number;
   /** Steps simulated by this room; only advances outside the lobby. */
@@ -146,8 +179,10 @@ export interface Race {
   /** Lanes of cars whose player left during the race: not free until the race ends. */
   readonly heldLanes: Set<number>;
   results: Result[] | null;
-  /** Room leaderboard, fastest first. */
-  bestLaps: BestLap[];
+  /** Room leaderboard per track of `tracks`, fastest first. */
+  readonly leaderboards: BestLap[][];
+  /** The cup, in a room that races one (GDD §14). */
+  readonly cup: Cup | null;
   /** Bananas on the track in the current race. */
   bananas: Banana[];
   /** Draws power-ups; seeded once for the room. */
@@ -163,7 +198,8 @@ export type RaceEvent =
   | { type: typeof SUPERAUTORAMA_EVENTS.raceAborted; payload: RaceAbortedPayload }
   | { type: typeof SUPERAUTORAMA_EVENTS.powerUpAwarded; payload: PowerUpAwardedPayload }
   | { type: typeof SUPERAUTORAMA_EVENTS.powerUpUsed; payload: PowerUpUsedPayload }
-  | { type: typeof SUPERAUTORAMA_EVENTS.bananaResolved; payload: BananaResolvedPayload };
+  | { type: typeof SUPERAUTORAMA_EVENTS.bananaResolved; payload: BananaResolvedPayload }
+  | { type: typeof SUPERAUTORAMA_EVENTS.cupFinished; payload: CupFinishedPayload };
 
 /** A command the race refuses now (`COMMAND_NOT_ALLOWED`). */
 export interface RaceRefusal {
@@ -172,9 +208,30 @@ export interface RaceRefusal {
 
 /** `seed` feeds the power-up draw; the server picks one per room. */
 export function createRace(settings: RaceSettings, track: TrackGeometry, seed = 0): Race {
+  return newRace(settings, [track], seed, false);
+}
+
+/** A room racing a cup (GDD §14): one track per round, in order. */
+export function createCupRace(
+  settings: RaceSettings,
+  tracks: readonly TrackGeometry[],
+  seed = 0,
+): Race {
+  return newRace(settings, tracks, seed, true);
+}
+
+function newRace(
+  settings: RaceSettings,
+  tracks: readonly TrackGeometry[],
+  seed: number,
+  cup: boolean,
+): Race {
+  const first = tracks[0];
+  if (!first) throw new Error('a race needs a track');
   return {
     settings,
-    track,
+    tracks,
+    track: first,
     phase: 'lobby',
     raceId: 0,
     tick: 0,
@@ -186,10 +243,43 @@ export function createRace(settings: RaceSettings, track: TrackGeometry, seed = 
     cars: [],
     heldLanes: new Set(),
     results: null,
-    bestLaps: [],
+    leaderboards: tracks.map(() => []),
+    cup: cup ? { cupId: 1, round: 0, done: 0, standings: [], podiumEndTick: null } : null,
     bananas: [],
     rng: createRng(seed),
   };
+}
+
+/** The index of the current (or next) track in `tracks`. */
+const trackIndex = (race: Race): number => race.cup?.round ?? 0;
+
+/** The leaderboard of the current (or next) track. */
+function bestLapsOf(race: Race): BestLap[] {
+  return race.leaderboards[trackIndex(race)] ?? [];
+}
+
+/**
+ * A player took a lane: in a cup, they get a line on 0 points (or their own line back, with the nickname they have
+ * now). Not on the podium, whose standings are final; the next cup starts with every seated player.
+ */
+function joinStandings(
+  race: Race,
+  seat: { participantId: string; nickname: string; lane: number },
+): void {
+  const cup = race.cup;
+  if (!cup || race.phase === 'podium') return;
+  const line = cup.standings.find((entry) => entry.participantId === seat.participantId);
+  if (line) {
+    line.nickname = seat.nickname;
+    line.lane = seat.lane;
+    return;
+  }
+  cup.standings.push({
+    participantId: seat.participantId,
+    nickname: seat.nickname,
+    lane: seat.lane,
+    rounds: Array.from({ length: cup.done }, () => null),
+  });
 }
 
 const inProgress = (race: Race) => race.phase === 'countdown' || race.phase === 'racing';
@@ -216,6 +306,7 @@ function promoteWaiting(race: Race): void {
       seq: -1,
       offlineSinceTick: next.online ? null : race.tick,
     });
+    joinStandings(race, { ...next, lane });
   }
 }
 
@@ -233,6 +324,7 @@ export function connectParticipant(
     seat.offlineSinceTick = null;
     seat.nickname = participant.nickname;
     seat.seq = -1;
+    joinStandings(race, seat);
     return;
   }
   const waiting = race.waiting.find((entry) => entry.participantId === participant.participantId);
@@ -253,6 +345,7 @@ export function connectParticipant(
     offlineSinceTick: null,
     seq: -1,
   });
+  joinStandings(race, { ...participant, lane });
 }
 
 /** A short disconnection: the seat stays; the car loses its throttle and slows to a stop. */
@@ -290,13 +383,34 @@ export function removeParticipant(race: Race, participantId: string): void {
   for (const result of race.results ?? []) {
     if (result.participantId === participantId) result.nickname = '';
   }
-  for (const entry of race.bestLaps) {
+  for (const entry of race.leaderboards.flat()) {
     if (entry.participantId === participantId) {
       entry.participantId = null;
       entry.nickname = '';
     }
   }
+  leaveStandings(race, participantId);
   if (seat) promoteWaiting(race);
+}
+
+/**
+ * The player left: their cup line keeps the points under their colour, without who they were (ADR-0012); a line
+ * without points is dropped, unless the standings are final (the podium) or the player is in the race now (the
+ * round still scores the car).
+ */
+function leaveStandings(race: Race, participantId: string): void {
+  const cup = race.cup;
+  if (!cup) return;
+  const line = cup.standings.find((entry) => entry.participantId === participantId);
+  if (!line) return;
+  // Only a round still running scores the car; once its results are up the line already has its points.
+  const racingNow = inProgress(race) && race.cars.some((car) => car.standing === line);
+  if (totalPoints(line) === 0 && race.phase !== 'podium' && !racingNow) {
+    cup.standings = cup.standings.filter((entry) => entry !== line);
+    return;
+  }
+  line.participantId = null;
+  line.nickname = '';
 }
 
 /** Host action: from the lobby, with at least one player in a lane. */
@@ -304,6 +418,7 @@ export function startRace(race: Race): RaceEvent | RaceRefusal {
   if (race.phase !== 'lobby') return { refused: `race.start in ${race.phase}` };
   const seats = [...race.seats.values()].sort((a, b) => a.lane - b.lane);
   if (seats.length === 0) return { refused: 'nobody in a lane' };
+  const cup = race.cup;
   race.raceId += 1;
   race.phase = 'countdown';
   race.goTick = race.tick + COUNTDOWN_TICKS;
@@ -323,12 +438,14 @@ export function startRace(race: Race): RaceEvent | RaceRefusal {
     finishTick: null,
     powerUps: createCarPowerUps(),
     offCause: null,
+    standing: cup?.standings.find((line) => line.participantId === seat.participantId) ?? null,
   }));
   race.bananas = [];
   return {
     type: SUPERAUTORAMA_EVENTS.raceStarted,
     payload: {
       raceId: race.raceId,
+      round: cup ? cup.round : null,
       lanes: race.cars.map((car) => ({ participantId: car.participantId, lane: car.lane })),
     },
   };
@@ -611,12 +728,13 @@ function raceOver(race: Race): boolean {
 }
 
 function mergeBestLaps(race: Race): void {
+  const bestLaps = bestLapsOf(race);
   for (const car of race.cars) {
     if (car.bestLapTicks === null) continue;
     const id = car.left ? null : car.participantId;
-    const entry = id === null ? undefined : race.bestLaps.find((row) => row.participantId === id);
+    const entry = id === null ? undefined : bestLaps.find((row) => row.participantId === id);
     if (!entry) {
-      race.bestLaps.push({
+      bestLaps.push({
         participantId: id,
         nickname: car.nickname,
         lane: car.lane,
@@ -628,7 +746,24 @@ function mergeBestLaps(race: Race): void {
       entry.nickname = car.nickname;
     }
   }
-  race.bestLaps.sort((a, b) => a.lapTicks - b.lapTicks);
+  bestLaps.sort((a, b) => a.lapTicks - b.lapTicks);
+}
+
+/** A round of the cup finished: every line gets its points for it, or `null` if the player did not race it. */
+function scoreRound(race: Race, positions: ReadonlyMap<Car, number>): void {
+  const cup = race.cup;
+  if (!cup) return;
+  const scored = new Map<Standing, number>();
+  for (const car of race.cars) {
+    if (car.standing)
+      scored.set(car.standing, roundPoints(positions.get(car) ?? race.cars.length, car.left));
+  }
+  for (const line of cup.standings) line.rounds.push(scored.get(line) ?? null);
+  // A player who left during the round without scoring now has a line with no points: dropped, as in the lobby.
+  cup.standings = cup.standings.filter(
+    (line) => line.participantId !== null || totalPoints(line) > 0,
+  );
+  cup.done += 1;
 }
 
 function finishRace(race: Race): RaceEvent {
@@ -642,15 +777,18 @@ function finishRace(race: Race): RaceEvent {
     if (car.status !== 'fin') car.status = 'dnf';
     car.physics.warn = false;
     clearPowerUps(car.powerUps);
+    const position = positions.get(car) ?? race.cars.length;
     return {
       participantId: car.participantId,
       nickname: car.nickname,
       lane: car.lane,
-      position: positions.get(car) ?? race.cars.length,
+      position,
       raceTicks: car.finishTick === null ? null : car.finishTick - goTick,
       bestLapTicks: car.bestLapTicks,
+      points: race.cup ? roundPoints(position, car.left) : null,
     };
   });
+  scoreRound(race, positions);
   mergeBestLaps(race);
   race.heldLanes.clear();
   promoteWaiting(race);
@@ -664,9 +802,83 @@ function finishRace(race: Race): RaceEvent {
         position: row.position,
         raceMs: row.raceTicks === null ? null : ticksToMs(row.raceTicks),
         bestLapMs: row.bestLapTicks === null ? null : ticksToMs(row.bestLapTicks),
+        points: row.points,
       })),
     },
   };
+}
+
+/** The final standings go up (GDD §14): the last round's results ended, or the host ended the cup. */
+function toPodium(race: Race, cup: Cup): RaceEvent {
+  race.phase = 'podium';
+  race.cars = [];
+  race.results = null;
+  race.goTick = null;
+  race.graceEndTick = null;
+  race.resultsEndTick = null;
+  race.heldLanes.clear();
+  race.bananas = [];
+  cup.podiumEndTick = race.tick + PODIUM_TICKS;
+  promoteWaiting(race);
+  return {
+    type: SUPERAUTORAMA_EVENTS.cupFinished,
+    payload: {
+      cupId: cup.cupId,
+      rounds: cup.done,
+      complete: cup.done === race.tracks.length,
+      standings: rankStandings(cup.standings).map(({ standing, position }) => ({
+        participantId: standing.participantId ?? '',
+        lane: standing.lane,
+        position,
+        points: totalPoints(standing),
+      })),
+    },
+  };
+}
+
+/** After the podium: a new cup from round 1, every seated player on 0 points. */
+function newCup(race: Race, cup: Cup): void {
+  cup.cupId += 1;
+  cup.round = 0;
+  cup.done = 0;
+  cup.podiumEndTick = null;
+  cup.standings = [];
+  race.track = race.tracks[0] ?? race.track;
+  backToLobby(race);
+  for (const seat of [...race.seats.values()].sort((a, b) => a.lane - b.lane)) {
+    joinStandings(race, seat);
+  }
+}
+
+/** The results ended: the lobby for the next race or round, or the podium after the last round of a cup. */
+function afterResults(race: Race): RaceEvent[] {
+  const cup = race.cup;
+  if (!cup) {
+    backToLobby(race);
+    return [];
+  }
+  if (cup.done >= race.tracks.length) return [toPodium(race, cup)];
+  cup.round = cup.done;
+  race.track = race.tracks[cup.round] ?? race.track;
+  backToLobby(race);
+  return [];
+}
+
+/**
+ * Host action (GDD §14): ends the cup now, from any phase but the podium. A round in progress is aborted without
+ * points; the podium shows the standings so far (everyone on 0 before the first round has finished).
+ */
+export function endCup(race: Race): RaceEvent[] | RaceRefusal {
+  const cup = race.cup;
+  if (!cup) return { refused: 'no cup in this room' };
+  if (race.phase === 'podium') return { refused: 'cup.end on the podium' };
+  const events: RaceEvent[] = [];
+  if (inProgress(race)) {
+    const aborted = abortRace(race);
+    if (!('refused' in aborted)) events.push(aborted);
+  }
+  events.push(toPodium(race, cup));
+  return events;
 }
 
 /** One 60 Hz step outside the lobby. Returns the events of the step, in order. */
@@ -685,7 +897,10 @@ export function stepRace(race: Race): RaceEvent[] {
     case 'results':
       // Finished cars roll to a stop under the results.
       stepCars(race, events);
-      if (race.tick >= (race.resultsEndTick ?? race.tick)) backToLobby(race);
+      if (race.tick >= (race.resultsEndTick ?? race.tick)) events.push(...afterResults(race));
+      break;
+    case 'podium':
+      if (race.cup && race.tick >= (race.cup.podiumEndTick ?? race.tick)) newCup(race, race.cup);
       break;
   }
   return events;
@@ -758,14 +973,36 @@ export function publicStateOf(race: Race): SuperautoramaPublicState {
             position: row.position,
             raceMs: row.raceTicks === null ? null : ticksToMs(row.raceTicks),
             bestLapMs: row.bestLapTicks === null ? null : ticksToMs(row.bestLapTicks),
+            points: row.points,
           }))
         : null,
-    bestLaps: race.bestLaps.map((entry) => ({
+    bestLaps: bestLapsOf(race).map((entry) => ({
       participantId: entry.participantId ?? '',
       nickname: entry.nickname,
       lane: entry.lane,
       lapMs: ticksToMs(entry.lapTicks),
     })),
+    cup: cupWireOf(race),
+  };
+}
+
+function cupWireOf(race: Race): CupWire | null {
+  const cup = race.cup;
+  if (!cup) return null;
+  return {
+    cupId: cup.cupId,
+    round: cup.round,
+    rounds: race.tracks.length,
+    done: cup.done,
+    standings: rankStandings(cup.standings).map(({ standing, position }) => ({
+      participantId: standing.participantId ?? '',
+      nickname: standing.nickname,
+      lane: standing.lane,
+      position,
+      points: totalPoints(standing),
+      rounds: [...standing.rounds],
+    })),
+    podiumEndTick: cup.podiumEndTick,
   };
 }
 
@@ -803,7 +1040,25 @@ export function privateStateOf(
           position: result.position,
           raceMs: result.raceTicks === null ? null : ticksToMs(result.raceTicks),
           bestLapMs: result.bestLapTicks === null ? null : ticksToMs(result.bestLapTicks),
+          points: result.points,
         }
       : null,
+    cup: cupStandingOf(race, participantId),
+  };
+}
+
+/** The player's round and place in the cup, for the phone; `null` without a cup or a line in it. */
+function cupStandingOf(race: Race, participantId: string): SuperautoramaPrivateState['cup'] {
+  const cup = race.cup;
+  if (!cup) return null;
+  const ranked = rankStandings(cup.standings).find(
+    ({ standing }) => standing.participantId === participantId,
+  );
+  if (!ranked) return null;
+  return {
+    round: cup.round,
+    rounds: race.tracks.length,
+    position: ranked.position,
+    points: totalPoints(ranked.standing),
   };
 }

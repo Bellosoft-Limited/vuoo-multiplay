@@ -167,6 +167,7 @@
   "admin.error.displayNotConnected": "Connect the big screen to this room before starting.",
   "admin.error.displayNotUsed": "This game does not use a big screen.",
   "admin.error.server": "Something went wrong on the server. Try again.",
+  "admin.error.actionNotAllowed": "The game cannot do that right now. Check the room and try again later.",
   "admin.error.emailInUse": "This email already has an account. Sign in instead.",
   "admin.error.weakPassword": "The password needs at least 8 characters, an uppercase letter and a number.",
   "admin.error.guestAccount": "Guest accounts cannot sign in here.",

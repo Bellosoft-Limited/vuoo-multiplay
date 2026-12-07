@@ -1,6 +1,6 @@
 // Super Autorama server module (GDD §5, §10, §11): all authority lives here. Phones send only a throttle level; the
 // rules in `rules/` simulate every car at a fixed 60 Hz and the state goes out at 20 Hz. The loop runs only while a
-// countdown, race or results screen is up; the lobby is idle. State lives only in the instance (ADR-0007).
+// countdown, race, results or cup podium screen is up; the lobby is idle. State lives only in the instance (ADR-0007).
 import {
   ExperienceError,
   type Experience,
@@ -19,8 +19,10 @@ import { STEP_DT } from '../rules/physics.js';
 import {
   abortRace,
   connectParticipant,
+  createCupRace,
   createRace,
   disconnectParticipant,
+  endCup,
   presentParticipants,
   privateStateOf,
   publicStateOf,
@@ -34,7 +36,7 @@ import {
   type RaceRefusal,
 } from '../rules/race.js';
 import { buildTrack } from '../rules/track.js';
-import { resolveTrackSpec } from '../rules/tracks/index.js';
+import { resolveRoomTracks } from '../rules/tracks/index.js';
 
 /** Repeats `run` every `ms` milliseconds until the returned function is called. */
 export interface Scheduler {
@@ -241,6 +243,17 @@ export function createSuperautorama(
     });
   }
 
+  async function finishCup(): Promise<void> {
+    const outcome = endCup(currentRace());
+    if (refusal(outcome)) throw new ExperienceError('COMMAND_NOT_ALLOWED', outcome.refused);
+    // The podium counts down, so the loop runs (it may have been idle in the lobby).
+    startLoop();
+    await send(async () => {
+      await emitAll(outcome);
+      await publish();
+    });
+  }
+
   async function connect(participant: ParticipantInfo): Promise<void> {
     connectParticipant(currentRace(), participant);
     if (started) await send(publish);
@@ -250,20 +263,25 @@ export function createSuperautorama(
     initialize(received) {
       context = received;
       const { configuration } = received;
-      race = createRace(
-        {
-          lanes: configuration.lanes,
-          laps: configuration.laps,
-          difficulty: configuration.difficulty,
-          deslotPenaltyMs: configuration.deslotPenaltyMs,
-          finish: configuration.finish,
-          graceMs: configuration.graceMs,
-          throttleMode: configuration.throttleMode,
-          powerUps: configuration.powerUps,
-        },
-        buildTrack(resolveTrackSpec(configuration), configuration.lanes),
-        seed(),
+      const settings = {
+        lanes: configuration.lanes,
+        laps: configuration.laps,
+        difficulty: configuration.difficulty,
+        deslotPenaltyMs: configuration.deslotPenaltyMs,
+        finish: configuration.finish,
+        graceMs: configuration.graceMs,
+        throttleMode: configuration.throttleMode,
+        powerUps: configuration.powerUps,
+      };
+      const tracks = resolveRoomTracks(configuration).map((track) =>
+        buildTrack(track.spec, configuration.lanes),
       );
+      const [track] = tracks;
+      if (!track) throw new ExperienceError('EXPERIENCE_NOT_READY', 'Super Autorama has no track');
+      race =
+        configuration.trackPreset === 'cup'
+          ? createCupRace(settings, tracks, seed())
+          : createRace(settings, track, seed());
       for (const participant of received.participants) connectParticipant(race, participant);
       return Promise.resolve();
     },
@@ -283,6 +301,8 @@ export function createSuperautorama(
           return start();
         case SUPERAUTORAMA_COMMANDS.raceAbort:
           return abort();
+        case SUPERAUTORAMA_COMMANDS.cupEnd:
+          return finishCup();
         default:
           throw new ExperienceError('INVALID_COMMAND', command.type);
       }

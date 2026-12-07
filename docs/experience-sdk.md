@@ -413,7 +413,9 @@ repeated or missing mandatory capability is `INVALID_MANIFEST`; a capability tha
 **Form texts (ADR-0018):** the room creation form shows each field with the `title` and `description` of its
 `.meta()`, and an enum field's options with the labels of `x-vuoo-option-labels` (`CONFIG_OPTION_LABELS_META_KEY`).
 All of them are keys of the experience catalogs, in its namespace; the admin app resolves them with those catalogs
-only, in its interface language, and shows any other text as it is.
+only, in its interface language, and shows any other text as it is. A field starts with its `.default()`. A field
+the schema does not require is marked optional, except an enum field with a default: it always holds one of its
+options, so it offers no empty choice. An enum field without a default offers an empty "Choose…" first.
 
 ```ts
 throttleMode: z.enum(['hold', 'analog']).default('hold').meta({

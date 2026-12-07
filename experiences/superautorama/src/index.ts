@@ -5,6 +5,7 @@ import { defineExperience, SDK_VERSION } from '@vuoo/experience-sdk';
 import {
   bananaResolvedPayloadSchema,
   carDeslottedPayloadSchema,
+  cupFinishedPayloadSchema,
   emptyPayloadSchema,
   lapCompletedPayloadSchema,
   powerUpAwardedPayloadSchema,
@@ -27,12 +28,26 @@ export * from './rules/tracks/index.js';
 export { createSuperautorama, type SuperautoramaOptions } from './server/superautorama.js';
 export { catalogs, type SuperautoramaKey } from './catalogs.js';
 
-/** The configuration schema plus the track geometry check (GDD §6), refused as `INVALID_CONFIGURATION`. */
+/**
+ * The configuration schema plus the track geometry check (GDD §6) of the custom track and of every drawn round of a
+ * cup (GDD §14), refused as `INVALID_CONFIGURATION` with the path of what failed.
+ */
 const configurationSchema = superautoramaConfigurationSchema.superRefine((config, ctx) => {
-  if (!config.track) return;
-  for (const issue of validateTrack(config.track, config.lanes)) {
-    ctx.addIssue({ code: 'custom', path: ['track'], message: issue.message });
+  if (config.track) {
+    for (const issue of validateTrack(config.track, config.lanes)) {
+      ctx.addIssue({ code: 'custom', path: ['track'], message: issue.message });
+    }
   }
+  config.cup?.rounds.forEach((round, index) => {
+    if (!('points' in round)) return;
+    for (const issue of validateTrack(round, config.lanes)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['cup', 'rounds', index, 'points'],
+        message: issue.message,
+      });
+    }
+  });
 });
 
 export function defineSuperautorama(options: SuperautoramaOptions = {}) {
@@ -40,7 +55,7 @@ export function defineSuperautorama(options: SuperautoramaOptions = {}) {
     manifest: {
       key: 'vuoo.superautorama',
       name: 'Super Autorama',
-      version: '0.2.0',
+      version: '0.3.0',
       sdkVersion: SDK_VERSION,
       locales: ['pt-BR', 'en-GB'],
       catalog: {
@@ -65,6 +80,15 @@ export function defineSuperautorama(options: SuperautoramaOptions = {}) {
             action: 'superautorama.admin.abortConfirm',
           },
         },
+        {
+          command: SUPERAUTORAMA_COMMANDS.cupEnd,
+          label: 'superautorama.admin.endCup',
+          confirm: {
+            title: 'superautorama.admin.endCupTitle',
+            description: 'superautorama.admin.endCupBody',
+            action: 'superautorama.admin.endCupConfirm',
+          },
+        },
       ],
       capabilities: ['multiplayer', 'controller'],
       entrypoints: { server: 'server', display: 'display', controller: 'controller' },
@@ -79,6 +103,7 @@ export function defineSuperautorama(options: SuperautoramaOptions = {}) {
       [SUPERAUTORAMA_COMMANDS.powerUpUse]: { actors: ['participant'], payload: emptyPayloadSchema },
       [SUPERAUTORAMA_COMMANDS.raceStart]: { actors: ['host'], payload: emptyPayloadSchema },
       [SUPERAUTORAMA_COMMANDS.raceAbort]: { actors: ['host'], payload: emptyPayloadSchema },
+      [SUPERAUTORAMA_COMMANDS.cupEnd]: { actors: ['host'], payload: emptyPayloadSchema },
     },
     events: {
       [SUPERAUTORAMA_EVENTS.raceStarted]: { payload: raceStartedPayloadSchema },
@@ -89,6 +114,7 @@ export function defineSuperautorama(options: SuperautoramaOptions = {}) {
       [SUPERAUTORAMA_EVENTS.powerUpAwarded]: { payload: powerUpAwardedPayloadSchema },
       [SUPERAUTORAMA_EVENTS.powerUpUsed]: { payload: powerUpUsedPayloadSchema },
       [SUPERAUTORAMA_EVENTS.bananaResolved]: { payload: bananaResolvedPayloadSchema },
+      [SUPERAUTORAMA_EVENTS.cupFinished]: { payload: cupFinishedPayloadSchema },
     },
     create: () => createSuperautorama(options),
   });

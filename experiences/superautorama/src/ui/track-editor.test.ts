@@ -198,7 +198,7 @@ describe('track editor', () => {
     mount(h, fake.renderer);
     await frame();
     expect(issueCodes()).toEqual(['TOO_TIGHT']);
-    expect(q('superautorama-editor-suggestion')?.textContent).toContain('Looking for a change');
+    expect(q('superautorama-editor-suggestion')?.textContent).toContain('Looking for changes');
     await vi.waitFor(
       () => {
         expect(q('superautorama-editor-suggestion')?.dataset.state).toBe('found');
@@ -219,6 +219,52 @@ describe('track editor', () => {
     await frame();
     expect(q('superautorama-editor-status')?.dataset.valid).toBe('true');
     expect(q('superautorama-editor-suggestion')).toBeNull();
+  });
+
+  it('suggests several changes at once when one is not enough, and applies them all', async () => {
+    // Clicked into the corners of the space: every corner is out of bounds.
+    const corners = [
+      [60, 40],
+      [1540, 40],
+      [1540, 860],
+      [60, 860],
+    ];
+    const h = harness({ value: { points: corners }, values: { trackPreset: 'custom', lanes: 5 } });
+    const fake = fakeRenderer();
+    mount(h, fake.renderer);
+    await frame();
+    expect(issueCodes()).toEqual(['OUT_OF_BOUNDS']);
+    await vi.waitFor(
+      () => {
+        expect(q('superautorama-editor-suggestion')?.dataset.state).toBe('found');
+      },
+      { timeout: 5000, interval: 20 },
+    );
+    // One sentence per message: how many changes, what they are, and what they do together.
+    const sentences = [
+      ...(q('superautorama-editor-suggestion')?.querySelectorAll('p > span') ?? []),
+    ].map((node) => node.textContent);
+    expect(sentences).toEqual([
+      expect.stringMatching(/^Suggestion: \d+ changes, shown in green\.$/),
+      expect.stringMatching(/^Move \d+ points to their green marks\.$/),
+      'Together they make the track valid; the dashed green line shows it.',
+    ]);
+    // The suggested track is drawn as a closed dashed green line under the marks.
+    await frame();
+    const shapes = fake.scenes.at(-1)?.layers.at(-1)?.shapes ?? [];
+    expect(
+      shapes.some(
+        (shape) =>
+          shape.kind === 'polyline' && shape.closed && shape.stroke?.color === 'rgb(46,204,113)',
+      ),
+    ).toBe(true);
+
+    q('superautorama-editor-apply')?.click();
+    const applied = h.changes.at(-1) as { points: [number, number][] };
+    expect(applied.points).toHaveLength(4);
+    expect(validateTrack(applied, 5)).toEqual([]);
+    await frame();
+    expect(q('superautorama-editor-status')?.dataset.valid).toBe('true');
   });
 
   it('drags a point and emits once, when the drag ends', () => {
@@ -271,19 +317,19 @@ describe('track editor', () => {
     expect([...select.options].map((option) => option.textContent)).toEqual([
       'Choose a track…',
       'Classic',
-      'Oval',
+      'Rectangle',
       'Figure eight',
       'Hairpins',
       'Grand Prix',
     ]);
-    select.value = 'oval';
+    select.value = 'rectangle';
     select.dispatchEvent(new Event('change'));
-    expect(h.changes.at(-1)).toEqual({ points: TRACK_PRESETS.oval.points });
+    expect(h.changes.at(-1)).toEqual({ points: TRACK_PRESETS.rectangle.points });
     expect(select.value).toBe('');
     q('superautorama-editor-reverse')?.click();
     const reversed = (h.changes.at(-1) as { points: number[][] }).points;
-    expect(reversed[0]).toEqual(TRACK_PRESETS.oval.points[0]);
-    expect(reversed[1]).toEqual(TRACK_PRESETS.oval.points.at(-1));
+    expect(reversed[0]).toEqual(TRACK_PRESETS.rectangle.points[0]);
+    expect(reversed[1]).toEqual(TRACK_PRESETS.rectangle.points.at(-1));
     q('superautorama-editor-clear')?.click();
     expect(h.changes.at(-1)).toBeUndefined();
     expect(h.changes).toHaveLength(3);
@@ -291,7 +337,7 @@ describe('track editor', () => {
   });
 
   it('says when the drawn track is not used and follows the other fields', async () => {
-    const h = harness({ value: ELLIPSE, values: { trackPreset: 'oval', lanes: 5 } });
+    const h = harness({ value: ELLIPSE, values: { trackPreset: 'rectangle', lanes: 5 } });
     const fake = fakeRenderer();
     mount(h, fake.renderer);
     const notice = q('superautorama-editor-notice');
@@ -325,14 +371,94 @@ describe('track editor', () => {
     mount(h, fake.renderer);
     await frame();
     expect(issueCodes()).toEqual(['OUT_OF_BOUNDS']);
-    expect(q('superautorama-editor-status')?.textContent).toContain(
-      'A pista está perto demais da borda',
-    );
+    // The pt-BR message, up to its first parameter.
+    const message = catalogs['pt-BR']['superautorama.editor.issue.outOfBounds'].split('{')[0] ?? '';
+    expect(message).not.toBe('');
+    expect(q('superautorama-editor-status')?.textContent).toContain(message);
     const marks = fake.scenes
       .at(-1)
       ?.layers.at(-1)
       ?.shapes.filter((shape) => shape.kind === 'circle');
     expect(marks?.length).toBe(2);
+  });
+
+  it('previews the preset Track selects, read-only, and follows Track', async () => {
+    const h = harness({ values: { trackPreset: 'figure8', lanes: 5 } });
+    const fake = fakeRenderer();
+    mount(h, fake.renderer);
+    expect(handles()).toHaveLength(0);
+    expect(q('superautorama-editor-caption')?.textContent).toContain('Figure eight');
+    expect(q('superautorama-editor-preset')?.closest('[hidden]')).not.toBeNull();
+    expect(q('superautorama-editor-notice')?.hidden).toBe(true);
+    await frame();
+    // The real track with its bridge, and the direction arrows over it.
+    expect(fake.scenes.at(-1)?.layers.map((layer) => layer.name)).toEqual([
+      'grass',
+      'track',
+      'bridges',
+      'scenery',
+      'overlays',
+    ]);
+    // Clicking the preview adds nothing.
+    sizeStage();
+    q('superautorama-editor-stage')?.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, clientX: 100, clientY: 100 }),
+    );
+    expect(h.changes).toEqual([]);
+
+    h.setValues({ trackPreset: 'custom', lanes: 5 });
+    expect(q('superautorama-editor-caption')?.hidden).toBe(true);
+    expect(q('superautorama-editor-preset')?.closest('[hidden]')).toBeNull();
+    h.setValues({ trackPreset: 'cup', lanes: 5 });
+    expect(q('superautorama-editor-caption')?.textContent).toContain('Cup field');
+    expect(q('superautorama-editor-stage')?.closest('[hidden]')).not.toBeNull();
+  });
+
+  it('clears a drawing left in the field while Track is a preset', () => {
+    const h = harness({ value: ELLIPSE, values: { trackPreset: 'rectangle', lanes: 5 } });
+    mount(h);
+    q('superautorama-editor-discard')?.click();
+    expect(h.changes).toEqual([undefined]);
+    expect(q('superautorama-editor-notice')?.hidden).toBe(true);
+  });
+
+  it('saves the drawing by name, asks before replacing it, and starts from it again', () => {
+    const h = harness({ value: ELLIPSE });
+    mount(h);
+    const name = q('superautorama-editor-name') as HTMLInputElement | null;
+    if (!name) throw new Error('no name input');
+    const message = () => q('superautorama-editor-save-message')?.textContent;
+    name.value = 'Ellipse';
+    name.dispatchEvent(new Event('input'));
+    q('superautorama-editor-save-button')?.click();
+    expect(message()).toBe('Saved “Ellipse” in this browser.');
+    const select = q('superautorama-editor-preset') as HTMLSelectElement | null;
+    if (!select) throw new Error('no select');
+    expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
+      'Built-in tracks',
+      'Saved tracks',
+    ]);
+
+    q('superautorama-editor-clear')?.click();
+    q('superautorama-editor-save-button')?.click();
+    // Nothing to save: the button is disabled while the drawing is empty.
+    expect(message()).toBe('Saved “Ellipse” in this browser.');
+
+    select.value = 'saved:Ellipse';
+    select.dispatchEvent(new Event('change'));
+    expect(h.changes.at(-1)).toEqual(ELLIPSE);
+    expect(handles()).toHaveLength(16);
+    expect(name.value).toBe('Ellipse');
+
+    q('superautorama-editor-save-button')?.click();
+    expect(message()).toContain('already saved');
+    expect(q('superautorama-editor-replace')?.hidden).toBe(false);
+    q('superautorama-editor-cancel')?.click();
+    expect(q('superautorama-editor-replace')?.hidden).toBe(true);
+    q('superautorama-editor-delete-saved')?.click();
+    expect(message()).toBe('Deleted “Ellipse”.');
+    expect(select.querySelectorAll('optgroup')).toHaveLength(1);
+    window.localStorage.clear();
   });
 
   it('removes everything it created on unmount', async () => {

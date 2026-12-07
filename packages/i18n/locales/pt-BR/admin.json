@@ -167,6 +167,7 @@
   "admin.error.displayNotConnected": "Conecte a tela grande a esta sala antes de iniciar.",
   "admin.error.displayNotUsed": "Este jogo não usa tela grande.",
   "admin.error.server": "Algo deu errado no servidor. Tente de novo.",
+  "admin.error.actionNotAllowed": "O jogo não pode fazer isso agora. Veja como está a sala e tente de novo depois.",
   "admin.error.emailInUse": "Este e-mail já tem conta. Entre com ele.",
   "admin.error.weakPassword": "A senha precisa de pelo menos 8 caracteres, uma letra maiúscula e um número.",
   "admin.error.guestAccount": "Contas de convidado não entram aqui.",

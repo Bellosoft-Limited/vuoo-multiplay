@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type {
+  ExperienceEvent,
   ExperienceUiContext,
   ExperienceUiJoin,
   ExperienceUiSnapshot,
@@ -14,6 +15,8 @@ import { mount } from './display.js';
 import { mountSuperautoramaDisplay } from './display-view.js';
 import type { Renderer } from './renderer.js';
 import type { Scene } from './scene.js';
+import type { SoundBoard, SoundStatus } from './sound-board.js';
+import type { Cue, EngineVoice, MusicMode } from './sound-cues.js';
 
 const JOIN: ExperienceUiJoin = { url: 'https://play.example/?code=ABC234', publicCode: 'ABC234' };
 
@@ -54,6 +57,7 @@ function publicState(overrides: Partial<SuperautoramaPublicState> = {}): Superau
     bananas: [],
     results: null,
     bestLaps: [{ participantId: 'p-ana', nickname: 'Ana', lane: 0, lapMs: 9876 }],
+    cup: null,
     ...overrides,
   };
 }
@@ -82,6 +86,7 @@ function harness(
     privateState: null,
   };
   const listeners = new Set<() => void>();
+  const eventListeners = new Set<(event: ExperienceEvent) => void>();
   const context: ExperienceUiContext<SuperautoramaPublicState> = {
     role: 'display',
     experienceKey: 'vuoo.superautorama',
@@ -97,11 +102,22 @@ function harness(
         listeners.delete(listener);
       };
     },
-    onEvent: () => () => undefined,
+    onEvent: (listener) => {
+      eventListeners.add(listener);
+      return () => {
+        eventListeners.delete(listener);
+      };
+    },
     sendCommand: () => Promise.resolve({ ok: true }),
   };
   return {
     context,
+    emit(type: string, payload: unknown) {
+      eventListeners.forEach((listener) => {
+        listener({ type, eventId: 'e', payload });
+      });
+    },
+    eventListenerCount: () => eventListeners.size,
     update(next: SuperautoramaPublicState) {
       snapshot = { ...snapshot, publicState: next };
       listeners.forEach((listener) => {
@@ -121,6 +137,43 @@ function fakeRenderer() {
     destroy: () => calls.push('destroy'),
   };
   return { renderer, scenes, calls };
+}
+
+function fakeSound(initial: SoundStatus = 'blocked') {
+  let status = initial;
+  const listeners = new Set<() => void>();
+  const played: Cue[] = [];
+  const music: MusicMode[] = [];
+  const engines: (readonly EngineVoice[])[] = [];
+  const calls: string[] = [];
+  const set = (next: SoundStatus) => {
+    status = next;
+    listeners.forEach((listener) => {
+      listener();
+    });
+  };
+  const board: SoundBoard = {
+    status: () => status,
+    onChange: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    enable: () => {
+      calls.push('enable');
+      set('on');
+    },
+    mute: () => {
+      calls.push('mute');
+      set('muted');
+    },
+    play: (cue) => played.push(cue),
+    setEngines: (voices) => engines.push(voices),
+    setMusic: (mode) => {
+      if (music.at(-1) !== mode) music.push(mode);
+    },
+    destroy: () => calls.push('destroy'),
+  };
+  return { board, played, music, engines, calls };
 }
 
 const q = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
@@ -217,6 +270,7 @@ describe('display', () => {
             position: 1,
             raceMs: 61_000,
             bestLapMs: 19_500,
+            points: null,
           },
           {
             participantId: '',
@@ -225,6 +279,7 @@ describe('display', () => {
             position: 2,
             raceMs: null,
             bestLapMs: null,
+            points: null,
           },
         ],
       }),
@@ -235,6 +290,113 @@ describe('display', () => {
     const rows = [...(results?.querySelectorAll('tbody tr') ?? [])].map((row) => row.textContent);
     expect(rows).toEqual(['1Bia1:01.00019.500 s', '2OrangeDid not finish—']);
     expect(results?.textContent).toContain('Back to the lobby in 5 seconds');
+  });
+
+  describe('cup', () => {
+    const CUP_CONFIGURATION = {
+      lanes: 3,
+      trackPreset: 'cup',
+      cup: {
+        rounds: [
+          { preset: 'rectangle' },
+          {
+            name: 'Ellipse',
+            points: Array.from({ length: 16 }, (_, i) => {
+              const angle = (i / 16) * 2 * Math.PI;
+              return [
+                Math.round(800 + 600 * Math.cos(angle)),
+                Math.round(450 + 300 * Math.sin(angle)),
+              ];
+            }),
+          },
+        ],
+      },
+    };
+    const standings = [
+      {
+        participantId: 'p-bia',
+        nickname: 'Bia',
+        lane: 1,
+        position: 1,
+        points: 10,
+        rounds: [10],
+      },
+      { participantId: '', nickname: '', lane: 0, position: 2, points: 8, rounds: [8] },
+    ];
+    const cup = {
+      cupId: 1,
+      round: 1,
+      rounds: 2,
+      done: 1,
+      standings,
+      podiumEndTick: null,
+    };
+
+    it('lobby: the round with its track and the cup standings', () => {
+      const game = harness(publicState({ cup }), { configuration: CUP_CONFIGURATION });
+      mount(document.body, game.context);
+      expect(q('superautorama-round')?.textContent).toBe('Round 2 of 2: Ellipse');
+      const lines = [...(q('superautorama-cup-standings')?.querySelectorAll('li') ?? [])].map(
+        (line) => line.textContent,
+      );
+      expect(lines).toEqual(['1Bia10 pts', '2Orange8 pts']);
+    });
+
+    it('results: the points of the round, then the podium is announced after the last one', () => {
+      const game = harness(
+        publicState({
+          phase: 'results',
+          raceId: 2,
+          tick: 1000,
+          resultsEndTick: 1300,
+          cup: { ...cup, done: 2 },
+          results: [
+            {
+              participantId: 'p-bia',
+              nickname: 'Bia',
+              lane: 1,
+              position: 1,
+              raceMs: 61_000,
+              bestLapMs: 19_500,
+              points: 10,
+            },
+          ],
+        }),
+        { configuration: CUP_CONFIGURATION },
+      );
+      mount(document.body, game.context);
+      const results = q('superautorama-results');
+      expect(results?.querySelector('h1')?.textContent).toBe('Round 2 of 2: results');
+      expect(results?.querySelector('thead')?.textContent).toContain('Points');
+      expect(results?.querySelector('tbody tr')?.textContent).toBe('1Bia1:01.00019.500 s10 pts');
+      expect(results?.textContent).toContain('Cup results in 5 seconds');
+    });
+
+    it('podium: every round, the total and the new cup countdown', () => {
+      const game = harness(
+        publicState({
+          phase: 'podium',
+          tick: 1000,
+          cup: { ...cup, round: 0, rounds: 3, podiumEndTick: 1600 },
+        }),
+        {
+          configuration: {
+            ...CUP_CONFIGURATION,
+            cup: { rounds: [...CUP_CONFIGURATION.cup.rounds, { preset: 'rectangle' }] },
+          },
+        },
+      );
+      mount(document.body, game.context);
+      const podium = q('superautorama-podium');
+      expect(visible(podium)).toBe(true);
+      expect(visible(q('superautorama-round'))).toBe(false);
+      expect(podium?.textContent).toContain('Ended after 1 of 3 rounds');
+      expect(podium?.querySelector('thead')?.textContent).toBe('Pos.DriverR1Total');
+      expect(
+        [...(podium?.querySelectorAll('tbody tr') ?? [])].map((row) => row.textContent),
+      ).toEqual(['1Bia1010 pts', '2Orange88 pts']);
+      expect(podium?.textContent).toContain('New cup in 10 seconds');
+    });
   });
 
   it('shows no QR Code when the room has no public code', () => {
@@ -275,5 +437,124 @@ describe('display', () => {
     const cars = fake.scenes.at(-1)?.layers.find((layer) => layer.name === 'cars');
     // Two seats, one car each (its shadow is part of the body).
     expect(cars?.shapes).toHaveLength(2);
+  });
+
+  describe('sound', () => {
+    const mountWith = (game: ReturnType<typeof harness>, sound: ReturnType<typeof fakeSound>) =>
+      mountSuperautoramaDisplay(
+        document.body,
+        game.context,
+        () => fakeRenderer().renderer,
+        () => sound.board,
+      );
+
+    it('has no button when the browser has no Web Audio', () => {
+      mount(document.body, harness(publicState()).context);
+      expect(visible(q('superautorama-sound'))).toBe(false);
+    });
+
+    it('asks for a click while blocked, turns on from any gesture, and mutes only from its button', () => {
+      const sound = fakeSound('blocked');
+      mountWith(harness(publicState()), sound);
+      const button = q('superautorama-sound');
+      expect(visible(button)).toBe(true);
+      expect(button?.textContent).toContain('Click to turn the sound on');
+
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      expect(sound.calls).toEqual(['enable']);
+      expect(button?.getAttribute('aria-label')).toBe('Turn the sound off');
+      expect(button?.getAttribute('aria-pressed')).toBe('true');
+
+      // A click elsewhere never turns the sound off; the button does, and turns it back on.
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      button?.click();
+      expect(sound.calls).toEqual(['enable', 'mute']);
+      expect(button?.getAttribute('aria-label')).toBe('Turn the sound on');
+      document.body.dispatchEvent(new Event('keydown', { bubbles: true }));
+      expect(sound.calls).toEqual(['enable', 'mute']);
+      button?.click();
+      expect(sound.calls).toEqual(['enable', 'mute', 'enable']);
+    });
+
+    it('a click on the button while blocked turns the sound on, not off', () => {
+      const sound = fakeSound('blocked');
+      mountWith(harness(publicState()), sound);
+      const button = q('superautorama-sound');
+      button?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      button?.click();
+      expect(sound.calls).toEqual(['enable']);
+    });
+
+    it('labels the button in the room locale', () => {
+      mountWith(harness(publicState(), { locale: 'pt-BR' }), fakeSound('blocked'));
+      expect(q('superautorama-sound')?.textContent).toContain(
+        catalogs['pt-BR']['superautorama.display.soundBlocked'],
+      );
+    });
+
+    it('plays the game events and changes the music with the phase', () => {
+      const sound = fakeSound('on');
+      const game = harness(publicState({ laps: 3 }));
+      mountWith(game, sound);
+      expect(sound.music).toEqual(['lobby']);
+      game.update({ ...RACING, laps: 3 });
+      expect(sound.music).toEqual(['lobby', 'race']);
+
+      game.emit('superautorama.lap.completed', {
+        raceId: 1,
+        participantId: 'p-bia',
+        lane: 1,
+        lap: 2,
+        lapMs: 9000,
+      });
+      game.emit('superautorama.car.deslotted', {
+        raceId: 1,
+        participantId: 'p-ana',
+        lane: 0,
+        lap: 0,
+        s: 12,
+        cause: 'curve',
+      });
+      game.emit('superautorama.race.finished', { raceId: 1, results: [] });
+      expect(sound.played).toEqual(['finalLap', 'deslot', 'raceEnd']);
+      game.update({ ...RACING, phase: 'results', laps: 3 });
+      expect(sound.music.at(-1)).toBe('none');
+    });
+
+    it('beeps with the countdown lights and runs the motors of the cars still in the race', () => {
+      const sound = fakeSound('on');
+      const game = harness(
+        publicState({ phase: 'countdown', raceId: 1, tick: 100, goTick: 400, cars: RACING.cars }),
+      );
+      mountWith(game, sound);
+      vi.advanceTimersByTime(50);
+      expect(sound.played).toEqual([]);
+
+      game.update(
+        publicState({ phase: 'countdown', raceId: 1, tick: 340, goTick: 400, cars: RACING.cars }),
+      );
+      vi.advanceTimersByTime(50);
+      expect(sound.played).toEqual(['countdown']);
+
+      game.update(
+        publicState({ phase: 'racing', raceId: 1, tick: 410, goTick: 400, cars: RACING.cars }),
+      );
+      vi.advanceTimersByTime(50);
+      expect(sound.played).toEqual(['countdown', 'go']);
+      // Lane 0 is off the slot: only lane 1 is heard.
+      expect(sound.engines.at(-1)?.map((voice) => voice.lane)).toEqual([1]);
+    });
+
+    it('releases the sound and the event listener on unmount', () => {
+      const sound = fakeSound('blocked');
+      const game = harness(publicState());
+      const unmount = mountWith(game, sound);
+      expect(game.eventListenerCount()).toBe(1);
+      unmount();
+      expect(game.eventListenerCount()).toBe(0);
+      expect(sound.calls).toEqual(['destroy']);
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      expect(sound.calls).toEqual(['destroy']);
+    });
   });
 });

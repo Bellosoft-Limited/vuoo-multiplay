@@ -243,11 +243,11 @@ describe.each(TRACK_PRESET_NAMES)('full throttle at the lowest difficulty on %s'
 
 describe('a dead heat', () => {
   // Same throttle in every lane gives the same `s` on every step, so the cars cross the line together. No lane may
-  // break the tie: the first player to join must not always win. This happens in practice on the default settings
-  // (`hold` throttle, difficulty 1), where `oval` is flat out and two players who press before "go" and never lift
+  // break the tie: the first player to join must not always win. This happens in practice on an easy room (`hold`
+  // throttle, the lowest difficulty), where `rectangle` is flat out and two players who press before "go" and never lift
   // cross together.
   it.each([
-    { name: 'oval', difficulty: 1, throttleMode: 'hold' },
+    { name: 'rectangle', difficulty: MIN_DIFFICULTY, throttleMode: 'hold' },
     { name: 'classic', difficulty: MIN_DIFFICULTY, throttleMode: 'analog' },
   ] as const)(
     'on $name at difficulty $difficulty ($throttleMode) gives every tied car the same position',
@@ -290,7 +290,7 @@ describe('the same deslots in every lane', () => {
         settings: { difficulty, deslotPenaltyMs: penaltyMs, laps: 2 },
       });
       const deslots = deslotTicks(simulation, 0);
-      // Full throttle deslots wherever the tightest bend's limit is under the top speed (not `oval` at 1).
+      // Full throttle deslots wherever the tightest bend's limit is under the top speed.
       const tightest = Math.max(...simulation.track.samples.map((p) => Math.abs(p.curvature)));
       expect(deslots.length > 0).toBe(speedLimit(tightest, difficulty) < V_MAX);
       expectLanesEqual(simulation);
@@ -441,7 +441,7 @@ describe('power-ups on a line crossed together', () => {
     const draws: string[] = [];
     for (let seed = 0; seed < 100; seed += 1) {
       const simulation = simulate({
-        spec: TRACK_PRESETS.oval,
+        spec: TRACK_PRESETS.rectangle,
         lanes: 2,
         throttle: (sinceGo, lane) =>
           lane === behind && sinceGo < 70 ? THROTTLE_MAX - 1 : THROTTLE_MAX,

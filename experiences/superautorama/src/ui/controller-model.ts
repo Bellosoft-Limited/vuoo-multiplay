@@ -25,7 +25,9 @@ export type PhoneScreen =
   | 'racing'
   | 'off'
   | 'finished'
-  | 'dnf';
+  | 'dnf'
+  /** The final standings of a cup (GDD §14). */
+  | 'podium';
 
 export interface PhoneView {
   readonly screen: PhoneScreen;
@@ -56,13 +58,18 @@ export interface PhoneView {
   /** Whole seconds left of an active shield or boost; 0 when none. */
   readonly shieldSeconds: number;
   readonly boostSeconds: number;
+  /** In a cup: the round (from 1) of the rounds, and the player's place in the standings. */
+  readonly cup: { round: number; rounds: number; position: number; points: number } | null;
+  /** Cup points the race just finished gave the player, while its results are up; `null` outside a cup. */
+  readonly roundPoints: number | null;
 }
 
 type Snapshot = ExperienceUiSnapshot<SuperautoramaPublicState, SuperautoramaPrivateState>;
 
 function screenOf(state: SuperautoramaPrivateState): PhoneScreen {
+  if (state.phase === 'podium' && state.cup) return 'podium';
   if (state.lane === null) return 'full';
-  if (state.phase === 'lobby') return 'lobby';
+  if (state.phase === 'lobby' || state.phase === 'podium') return 'lobby';
   if (!state.inRace) return 'nextRace';
   if (state.phase === 'results') {
     if (state.result) return state.result.raceMs === null ? 'dnf' : 'finished';
@@ -100,6 +107,8 @@ export function phoneViewOf(snapshot: Snapshot, isHost: boolean): PhoneView {
       noTarget: false,
       shieldSeconds: 0,
       boostSeconds: 0,
+      cup: null,
+      roundPoints: null,
     };
   }
   const screen = screenOf(state);
@@ -129,5 +138,7 @@ export function phoneViewOf(snapshot: Snapshot, isHost: boolean): PhoneView {
     noTarget,
     shieldSeconds: seconds(state.shieldTicks),
     boostSeconds: seconds(state.boostTicks),
+    cup: state.cup ? { ...state.cup, round: state.cup.round + 1 } : null,
+    roundPoints: state.result?.points ?? null,
   };
 }
