@@ -1,0 +1,23 @@
+{
+  "bandeja.catalog.title": "Cooperative Tray",
+  "bandeja.catalog.description": "Two players, one bar, one ball: lift and balance it together to drop the ball into the lit hole.",
+  "bandeja.admin.newRound": "New round",
+  "bandeja.admin.confirmTitle": "Start a new round?",
+  "bandeja.admin.confirmBody": "Every score goes back to zero.",
+  "bandeja.admin.confirm": "New round",
+  "bandeja.admin.round": "Round {number}",
+  "bandeja.controller.tap": "Tap!",
+  "bandeja.controller.myTaps": "Your taps",
+  "bandeja.controller.hostOnly": "You are hosting. Players join with the link or QR Code in the room settings.",
+  "bandeja.controller.waiting": "Waiting for the game to start",
+  "bandeja.shared.ranking": "Ranking",
+  "bandeja.shared.total": "Total taps",
+  "bandeja.shared.empty": "Nobody has joined yet",
+  "bandeja.shared.taps": {
+    "one": "{count} tap",
+    "other": "{count} taps"
+  },
+  "bandeja.display.joinTitle": "Join the game",
+  "bandeja.display.joinQrLabel": "QR Code to join: {url}",
+  "bandeja.display.joinCode": "Code {code}"
+}

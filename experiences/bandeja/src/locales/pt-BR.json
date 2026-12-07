@@ -1,0 +1,23 @@
+{
+  "bandeja.catalog.title": "Bandeja Cooperativa",
+  "bandeja.catalog.description": "Dois jogadores, uma barra, uma bolinha: ergam e equilibrem juntos para levar a bolinha ao buraco aceso.",
+  "bandeja.admin.newRound": "Nova rodada",
+  "bandeja.admin.confirmTitle": "Começar uma nova rodada?",
+  "bandeja.admin.confirmBody": "Todos os pontos voltam a zero.",
+  "bandeja.admin.confirm": "Nova rodada",
+  "bandeja.admin.round": "Rodada {number}",
+  "bandeja.controller.tap": "Toque!",
+  "bandeja.controller.myTaps": "Seus toques",
+  "bandeja.controller.hostOnly": "Você é o anfitrião. Os jogadores entram pelo link ou QR Code nas configurações da sala.",
+  "bandeja.controller.waiting": "Aguardando o jogo começar",
+  "bandeja.shared.ranking": "Classificação",
+  "bandeja.shared.total": "Total de toques",
+  "bandeja.shared.empty": "Ninguém entrou ainda",
+  "bandeja.shared.taps": {
+    "one": "{count} toque",
+    "other": "{count} toques"
+  },
+  "bandeja.display.joinTitle": "Entre no jogo",
+  "bandeja.display.joinQrLabel": "QR Code para entrar: {url}",
+  "bandeja.display.joinCode": "Código {code}"
+}

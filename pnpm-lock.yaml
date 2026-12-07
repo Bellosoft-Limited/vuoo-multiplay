@@ -196,6 +196,9 @@ importers:
 
   apps/display:
     dependencies:
+      '@vuoo/bandeja':
+        specifier: workspace:*
+        version: link:../../experiences/bandeja
       '@vuoo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -251,6 +254,9 @@ importers:
 
   apps/e2e:
     dependencies:
+      '@vuoo/alinhamania':
+        specifier: workspace:*
+        version: link:../../experiences/alinhamania
       '@vuoo/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -263,9 +269,6 @@ importers:
       '@vuoo/typeshot':
         specifier: workspace:*
         version: link:../../experiences/typeshot
-      '@vuoo/alinhamania':
-        specifier: workspace:*
-        version: link:../../experiences/alinhamania
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -276,6 +279,12 @@ importers:
 
   apps/server:
     dependencies:
+      '@vuoo/alinhamania':
+        specifier: workspace:*
+        version: link:../../experiences/alinhamania
+      '@vuoo/bandeja':
+        specifier: workspace:*
+        version: link:../../experiences/bandeja
       '@vuoo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -297,9 +306,6 @@ importers:
       '@vuoo/typeshot':
         specifier: workspace:*
         version: link:../../experiences/typeshot
-      '@vuoo/alinhamania':
-        specifier: workspace:*
-        version: link:../../experiences/alinhamania
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -337,6 +343,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@vuoo/alinhamania':
+        specifier: workspace:*
+        version: link:../../experiences/alinhamania
+      '@vuoo/bandeja':
+        specifier: workspace:*
+        version: link:../../experiences/bandeja
       '@vuoo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -361,9 +373,6 @@ importers:
       '@vuoo/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      '@vuoo/alinhamania':
-        specifier: workspace:*
-        version: link:../../experiences/alinhamania
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -395,6 +404,38 @@ importers:
       vite:
         specifier: 8.3.5
         version: 8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+
+  experiences/alinhamania:
+    dependencies:
+      '@vuoo/experience-sdk':
+        specifier: workspace:*
+        version: link:../../packages/experience-sdk
+      '@vuoo/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
+
+  experiences/bandeja:
+    dependencies:
+      '@vuoo/experience-sdk':
+        specifier: workspace:*
+        version: link:../../packages/experience-sdk
+      '@vuoo/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
 
   experiences/stackles:
     dependencies:
@@ -445,22 +486,6 @@ importers:
         version: 21.0.4
 
   experiences/typeshot:
-    dependencies:
-      '@vuoo/experience-sdk':
-        specifier: workspace:*
-        version: link:../../packages/experience-sdk
-      '@vuoo/i18n':
-        specifier: workspace:*
-        version: link:../../packages/i18n
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-    devDependencies:
-      happy-dom:
-        specifier: 21.0.4
-        version: 21.0.4
-
-  experiences/alinhamania:
     dependencies:
       '@vuoo/experience-sdk':
         specifier: workspace:*
