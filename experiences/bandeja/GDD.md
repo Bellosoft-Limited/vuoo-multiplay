@@ -386,7 +386,10 @@ experiences/bandeja/src/
 │   └── leaderboard.ts       # one entry per match, ranking, pair numbering
 ├── server/bandeja.ts        # Experience adapter: injected scheduler and clock, commands, publishing
 ├── ui/
-│   ├── display.ts           # mount(); HUD, side columns, QR Code, interpolation buffer
+│   ├── display.ts           # mount() of the big screen
+│   ├── display-view.ts      # HUD: top bar, side columns and gauges, QR Code, leaderboard, overlays
+│   ├── display-model.ts     # pure: interpolation buffer, ~60 ms in the past
+│   ├── configuration.ts     # the room configuration and panel, as the screens read them
 │   ├── scene.ts             # pure: (panel, state, time) → Scene
 │   ├── renderer.ts          # Renderer interface
 │   ├── canvas2d-renderer.ts # the only Renderer for now
