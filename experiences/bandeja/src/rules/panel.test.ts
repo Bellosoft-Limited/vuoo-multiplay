@@ -42,9 +42,9 @@ describe('validatePanel', () => {
 
   it('refuses a target that names no hole, or repeats one', () => {
     const issues = validatePanel({ ...example, targets: [1, 6, 1] });
-    expect(issues.map((issue) => [issue.code, issue.params])).toEqual([
-      ['TARGET_UNKNOWN', { position: 2, index: 6 }],
-      ['TARGET_REPEATED', { position: 3, index: 1 }],
+    expect(issues).toEqual([
+      { code: 'TARGET_UNKNOWN', message: 'Target 2 names no hole (6).' },
+      { code: 'TARGET_REPEATED', message: 'Target 3 repeats hole 1.' },
     ]);
   });
 
@@ -64,7 +64,9 @@ describe('validatePanel', () => {
       ...example,
       holes: [...example.holes.slice(0, 5), [500, 1141]],
     });
-    expect(issues).toMatchObject([{ code: 'UNREACHABLE', holes: [5] }]);
+    expect(issues).toEqual([
+      { code: 'UNREACHABLE', message: 'Hole 5 is above the highest bar (1140).' },
+    ]);
   });
 
   it('refuses a hole reaching into the bottom band, where a new ball appears', () => {
@@ -73,7 +75,9 @@ describe('validatePanel', () => {
       ...example,
       holes: [[250, band + 29], ...example.holes.slice(1)],
     });
-    expect(issues).toMatchObject([{ code: 'IN_BOTTOM_BAND', holes: [0], params: { band } }]);
+    expect(issues).toEqual([
+      { code: 'IN_BOTTOM_BAND', message: `Hole 0 reaches into the bottom band (${String(band)}).` },
+    ]);
     expect(
       validatePanel({ ...example, holes: [[250, band + 30], ...example.holes.slice(1)] }),
     ).toEqual([]);
@@ -90,7 +94,10 @@ describe('validatePanel', () => {
       targets: [0],
     };
     expect(validatePanel(close)).toMatchObject([
-      { code: 'OVERLAP', holes: [0, 1], params: { gap: gap - 1, min: gap } },
+      {
+        code: 'OVERLAP',
+        message: `Holes 0 and 1 are ${String(gap - 1)} apart, less than ${String(gap)}.`,
+      },
     ]);
     const apart = { ...close, holes: [close.holes[0] ?? [0, 0], [300 + 60 + gap, 500] as const] };
     expect(validatePanel(apart)).toEqual([]);

@@ -53,7 +53,6 @@ describe('bandeja display model', () => {
     expect(frame?.bar.left).toBeCloseTo(130);
     expect(frame?.bar.right).toBe(100);
     expect(frame?.ball?.x).toBeCloseTo(515);
-    expect(frame?.latest.tick).toBe(3);
     expect(frame?.state.tick).toBe(0);
   });
 
@@ -85,7 +84,7 @@ describe('bandeja display model', () => {
       1500,
     );
     const frame = model.sample(5000);
-    expect(frame?.latest.matchId).toBe(2);
+    expect(frame?.state.matchId).toBe(2);
     expect(frame?.ball).toBeNull();
   });
 
@@ -107,6 +106,6 @@ describe('bandeja display model', () => {
     const model = createDisplayModel();
     model.push(state({ tick: 900 }), 1000);
     model.push(state({ tick: 0, matchId: 0, phase: 'lobby' }), 2000);
-    expect(model.sample(2000 + RENDER_DELAY_MS)?.latest.tick).toBe(0);
+    expect(model.sample(2000 + RENDER_DELAY_MS)?.state.tick).toBe(0);
   });
 });

@@ -239,9 +239,8 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests; units 
 - every hole entirely above the **bottom band** (`y − holeRadius ≥ 240`), where the ball appears after a loss;
 - the edges of any two holes at least 20 px apart (no overlapping holes).
 
-Each issue has a stable `code`, its numbers (`params`) and the holes it concerns, so the phase 2 panel editor can
-phrase it in the creator's language and mark it. The platform answers an invalid configuration with the field path
-only. The English `message` of an issue is a diagnostic for developers.
+Each issue has a stable `code` and an English `message`, a diagnostic for developers. The platform answers an invalid
+configuration with the field path only.
 
 **Presets.** Three built-in panels in `rules/panels/`, each validated by tests. Targets rise in all three:
 

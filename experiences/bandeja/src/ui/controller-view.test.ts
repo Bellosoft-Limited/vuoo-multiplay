@@ -195,7 +195,7 @@ describe('bandeja phone screen', () => {
     expect(ready.dataset.ready).toBe('false');
     expect(ready.getAttribute('aria-pressed')).toBe('false');
     expect(ready.querySelector('.bdj-label')?.textContent).toBe('Ready!');
-    expect(message()).toContain('Bia is ready too');
+    expect(message()).toContain('Bia is ready');
 
     ready.click();
     ready.click();

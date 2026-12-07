@@ -38,7 +38,7 @@
   "bandeja.controller.youAreReady": "All set! Waiting for the start",
   "bandeja.controller.ready": "Ready!",
   "bandeja.controller.unready": "Not yet",
-  "bandeja.controller.partnerReady": "{nickname} is ready too",
+  "bandeja.controller.partnerReady": "{nickname} is ready",
   "bandeja.controller.partnerNotReady": "Waiting for {nickname} to press Ready",
   "bandeja.controller.partnerOffline": "{nickname} is offline",
   "bandeja.controller.getReady": "Get ready",

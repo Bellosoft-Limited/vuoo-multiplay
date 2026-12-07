@@ -18,8 +18,6 @@ const CREEP_MS = 0.5;
 const BALL_JUMP = 150;
 
 export interface Frame {
-  /** The newest state received: the HUD shows it as is. */
-  readonly latest: BandejaPublicState;
   /** The state the render tick falls in (the earlier of the two being blended). */
   readonly state: BandejaPublicState;
   /** Simulation tick being drawn (fractional). */
@@ -69,7 +67,7 @@ function blend(a: BandejaPublicState, b: BandejaPublicState, t: number, tick: nu
       graceEndTick: near.ball?.graceEndTick ?? null,
     };
   }
-  return { latest: b, state: a, tick, bar, ball };
+  return { state: a, tick, bar, ball };
 }
 
 export function createDisplayModel(delayMs = RENDER_DELAY_MS): DisplayModel {
@@ -102,11 +100,10 @@ export function createDisplayModel(delayMs = RENDER_DELAY_MS): DisplayModel {
       const last = entries.at(-1);
       if (!first || !last || offset === undefined) return null;
       const tick = (now - offset - delayMs) / MS_PER_TICK;
-      const withLatest = (frame: Frame): Frame => ({ ...frame, latest: last });
-      if (tick <= first.tick) return withLatest(blend(first, first, 1, tick));
+      if (tick <= first.tick) return blend(first, first, 1, tick);
       if (tick >= last.tick) {
         if (entries.length > 2) entries.splice(0, entries.length - 2);
-        return withLatest(blend(last, last, 1, tick));
+        return blend(last, last, 1, tick);
       }
       let index = entries.findIndex((entry) => entry.tick > tick);
       if (index < 1) index = 1;
@@ -118,7 +115,7 @@ export function createDisplayModel(delayMs = RENDER_DELAY_MS): DisplayModel {
       const a = entries[index - 1] ?? first;
       const b = entries[index] ?? last;
       const t = Math.min(Math.max((tick - a.tick) / (b.tick - a.tick), 0), 1);
-      return withLatest(blend(a, b, t, tick));
+      return blend(a, b, t, tick);
     },
   };
 }
