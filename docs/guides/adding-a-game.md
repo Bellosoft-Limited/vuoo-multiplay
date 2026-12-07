@@ -122,7 +122,7 @@ experiences/<game>/
 6. **Idempotency.** The Runtime deduplicates by actor and `commandId`.
 7. **Rejection.** An invalid or out-of-state command returns an SDK error (`INVALID_COMMAND`,
    `COMMAND_NOT_ALLOWED`, `EXPERIENCE_NOT_READY`). A host action that does not apply now is `COMMAND_NOT_ALLOWED`;
-   the room settings show the refusal.
+   the room settings tell the host the game cannot do that right now (not a network error).
 8. **Lifecycle.** `stop()` and `dispose()` are idempotent; clear timers in `stop()`, `pause()` and `dispose()`.
 9. **Participants.** Handle join (also mid-round), leave, disconnect and reconnect without losing consistency; the
    private state must be enough for a Controller to resume after reconnection.
