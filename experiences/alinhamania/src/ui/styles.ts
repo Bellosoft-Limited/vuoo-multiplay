@@ -1,5 +1,6 @@
 // The stylesheet of the player screen: the theme tokens first, then each component's and screen's own CSS.
 import { BOARD_CSS } from './components/board.js';
+import { GHOST_BOARD_CSS } from './components/ghost-board.js';
 import { BUTTON_CSS } from './components/button.js';
 import { SCOREBOARD_CSS } from './components/scoreboard.js';
 import { CHOICE_GROUP_CSS } from './components/choice-group.js';
@@ -27,6 +28,7 @@ export const CSS = [
   STEPPER_CSS,
   MOVES_LEFT_CSS,
   BOARD_CSS,
+  GHOST_BOARD_CSS,
   LOBBY_CSS,
   MATCH_CSS,
 ].join('');

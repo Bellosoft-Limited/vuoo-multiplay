@@ -1,7 +1,8 @@
 // The match screen: headline, team, turn timer, board and, for the game host, restart and back to the lobby.
 import type { GamePublicState } from '../../contracts.js';
 import { button } from '../components/button.js';
-import { createBoard, type Board } from '../components/board.js';
+import { createBoard } from '../components/board.js';
+import { createGhostBoard } from '../components/ghost-board.js';
 import { createMovesLeft } from '../components/moves-left.js';
 import { createScoreboard } from '../components/scoreboard.js';
 import { createToggle } from '../components/toggle.js';
@@ -9,6 +10,7 @@ import { createTimer, urgentAt, type Timer } from '../components/timer.js';
 import type { Selection } from '../controller-model.js';
 import { el } from '../dom.js';
 import { winLengthFor } from '../../rules/board.js';
+import { marksPerTeam } from '../../rules/ghost.js';
 import { FAST_URGENT_SECONDS } from '../../rules/match.js';
 import type { Actions, Translate } from '../types.js';
 
@@ -23,7 +25,8 @@ export interface MatchOptions {
   isPlayer: boolean;
   isHost: boolean;
   animate: boolean;
-  selection: Selection | null;
+  /** The entry (push game) or the cell (Ghost game) selected before the redraw. */
+  selection: Selection | number | null;
   /** The player's own preview preference, and what to do when they change it. */
   preview: { enabled: boolean; onChange: (enabled: boolean) => void };
   /** The player's own sound preference, and what to do when they change it. */
@@ -32,9 +35,17 @@ export interface MatchOptions {
   actions: Actions;
 }
 
+/** What the two boards share: the screen asks for the selection, the preview and the keys without knowing which. */
+export interface BoardLike {
+  node: HTMLElement;
+  selection(): Selection | number | null;
+  setPreview(on: boolean): void;
+  handleKey(event: KeyboardEvent): boolean;
+}
+
 export interface Match {
   nodes: HTMLElement[];
-  board: Board;
+  board: BoardLike;
   /** Absent when the match has no running turn (finished). */
   timer: Timer | null;
 }
@@ -75,6 +86,16 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
       t('alinhamania.game.winLength', { length: winLengthFor(state.size) }),
     ),
   );
+  if (state.game === 'ghost') {
+    nodes.push(
+      el(
+        doc,
+        'p',
+        'vm-win-length',
+        t('alinhamania.game.keeps', { count: marksPerTeam(state.size) }),
+      ),
+    );
+  }
   if (state.series) nodes.push(createScoreboard(doc, state.series, t));
   if (state.movesLeft) nodes.push(createMovesLeft(doc, state.movesLeft, t));
   let timer: Timer | null = null;
@@ -90,16 +111,28 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
     timer = createTimer(doc, (seconds) => t('alinhamania.game.nextIn', { seconds }), -1);
     nodes.push(timer.node);
   }
-  const board = createBoard(doc, {
-    state,
-    canMove: myTurn,
-    mySide: me?.side ?? null,
-    animate: options.animate,
-    selection: options.selection,
-    preview: options.preview.enabled,
-    t,
-    onPush: options.actions.push,
-  });
+  const board: BoardLike =
+    state.game === 'ghost'
+      ? createGhostBoard(doc, {
+          state,
+          canMove: myTurn,
+          mySide: me?.side ?? null,
+          animate: options.animate,
+          selection: typeof options.selection === 'number' ? options.selection : null,
+          preview: options.preview.enabled,
+          t,
+          onPlace: options.actions.place,
+        })
+      : createBoard(doc, {
+          state,
+          canMove: myTurn,
+          mySide: me?.side ?? null,
+          animate: options.animate,
+          selection: typeof options.selection === 'object' ? options.selection : null,
+          preview: options.preview.enabled,
+          t,
+          onPush: options.actions.push,
+        });
   nodes.push(board.node);
   if (options.isPlayer) {
     nodes.push(

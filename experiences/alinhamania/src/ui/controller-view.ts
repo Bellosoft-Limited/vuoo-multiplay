@@ -12,7 +12,7 @@ import {
   type GamePublicState,
 } from '../contracts.js';
 import { confirmDialog } from './components/confirm-dialog.js';
-import type { Board } from './components/board.js';
+import type { BoardLike } from './screens/match.js';
 import type { Timer } from './components/timer.js';
 import { el } from './dom.js';
 import { effectsFor } from './controller-model.js';
@@ -49,6 +49,12 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     },
     push: (edge: Edge, index: number) => {
       void context.sendCommand(GAME_COMMANDS.push, { edge, index });
+    },
+    place: (cell) => {
+      void context.sendCommand(GAME_COMMANDS.place, { cell });
+    },
+    chooseGame: (game) => {
+      void context.sendCommand(GAME_COMMANDS.setGame, { game });
     },
     startMatch: () => {
       void context.sendCommand(GAME_COMMANDS.start, {});
@@ -101,7 +107,7 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   let anchorState: GamePublicState | null = null;
   let anchorAt = 0;
   let timer: Timer | null = null;
-  let board: Board | null = null;
+  let board: BoardLike | null = null;
   // The last move already drawn: a move slides its line once, not again on every later state or on the first render.
   let drawnMove: string | null | undefined;
 

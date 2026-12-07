@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { GamePublicState } from '../contracts.js';
-import { effectsFor, entryRing, lineCells, moveSelection } from './controller-model.js';
+import {
+  effectsFor,
+  entryRing,
+  lineCells,
+  moveCellSelection,
+  moveSelection,
+} from './controller-model.js';
 
 describe('entryRing', () => {
   it('lists every entry once, clockwise from the top left', () => {
@@ -119,5 +125,55 @@ describe('effectsFor', () => {
     const won = { phase: 'finished' as const, winner: { team: 'X' as const, cells: [0, 1, 2, 3] } };
     expect(effectsFor(state(won))).toEqual(['insert', 'win']);
     expect(effectsFor(state({ phase: 'finished' }))).toEqual(['insert']);
+  });
+});
+
+describe('moveCellSelection', () => {
+  const board = Array.from({ length: 9 }, () => null);
+
+  it('selects the first empty cell when nothing is selected', () => {
+    expect(moveCellSelection(null, 'ArrowRight', 3, board)).toBe(0);
+    expect(
+      moveCellSelection(null, 'ArrowDown', 3, ['X', 'O', null, null, null, null, null, null, null]),
+    ).toBe(2);
+    expect(
+      moveCellSelection(
+        null,
+        'ArrowUp',
+        3,
+        Array.from({ length: 9 }, () => 'X'),
+      ),
+    ).toBe(0);
+  });
+
+  it('moves one cell and wraps around the board', () => {
+    expect(moveCellSelection(4, 'ArrowRight', 3, board)).toBe(5);
+    expect(moveCellSelection(4, 'ArrowLeft', 3, board)).toBe(3);
+    expect(moveCellSelection(4, 'ArrowUp', 3, board)).toBe(1);
+    expect(moveCellSelection(4, 'ArrowDown', 3, board)).toBe(7);
+    expect(moveCellSelection(2, 'ArrowRight', 3, board)).toBe(0);
+    expect(moveCellSelection(0, 'ArrowLeft', 3, board)).toBe(2);
+    expect(moveCellSelection(1, 'ArrowUp', 3, board)).toBe(7);
+    expect(moveCellSelection(7, 'ArrowDown', 3, board)).toBe(1);
+  });
+});
+
+describe('effectsFor in the Ghost game', () => {
+  const placed = {
+    team: 'X' as const,
+    edge: null,
+    index: null,
+    fallen: null,
+    shifted: false,
+    landedAt: 4,
+  };
+
+  it('a placement is an insert, and a mark that vanished adds the low sound', () => {
+    expect(
+      effectsFor({ lastMove: { ...placed, vanished: null }, phase: 'playing', winner: null }),
+    ).toEqual(['insert']);
+    expect(
+      effectsFor({ lastMove: { ...placed, vanished: 0 }, phase: 'playing', winner: null }),
+    ).toEqual(['insert', 'fall']);
   });
 });

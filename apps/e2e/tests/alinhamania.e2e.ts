@@ -674,3 +674,61 @@ test('sound effects: a move is heard on both screens and muting silences only th
   await expect.poll(async () => await tones(mover)).toBeGreaterThan(before.mover);
   expect(await tones(other)).toBe(before.other);
 });
+
+test('ghost: the host picks it, marks go into cells, the oldest vanishes and a line wins', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'ghost');
+  await ana.getByRole('button', { name: rt('alinhamania.lobby.game.ghost'), exact: true }).click();
+  await ana.getByRole('button', { name: '3 × 3' }).click();
+  await expect(bia.locator('.vm-summary')).toContainText(rt('alinhamania.lobby.game.ghost'));
+  // Pushing options make no sense here: the push style is not offered.
+  await expect(ana.getByRole('button', { name: rt('alinhamania.lobby.push.sliding') })).toHaveCount(
+    0,
+  );
+  await hostStart(page, name, t);
+
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  await expect
+    .poll(
+      async () =>
+        (await ana.getByText(yourTurn).isVisible()) || (await bia.getByText(yourTurn).isVisible()),
+    )
+    .toBe(true);
+  const opener = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
+  const other = opener === ana ? bia : ana;
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell]')).toHaveCount(9);
+    await expect(screen.getByText(rt('alinhamania.game.keeps', { count: 3 }))).toBeVisible();
+  }
+
+  // The opener places 0, 2 and 7, the other player 4, 6 and 3 (no line for either).
+  const plays: [Page, number][] = [
+    [opener, 0],
+    [other, 4],
+    [opener, 2],
+    [other, 6],
+    [opener, 7],
+    [other, 3],
+  ];
+  for (const [screen, cell] of plays) {
+    await expect(screen.getByText(yourTurn)).toBeVisible();
+    await screen.locator(`[data-cell="${String(cell)}"]`).click();
+  }
+  // The opener holds three marks: the oldest (cell 0) is translucent on both screens, before the next mark.
+  await expect(opener.getByText(yourTurn)).toBeVisible();
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell="0"]')).toHaveClass(/vm-vanishing/);
+  }
+  await opener.locator('[data-cell="8"]').click();
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell="8"]')).toHaveText(/^[XO]$/);
+    await expect(screen.locator('[data-cell="0"]')).toHaveText('');
+    // Now the other team holds three marks too: its oldest (cell 4) is the one marked to vanish.
+    await expect(screen.locator('.vm-vanishing')).toHaveCount(1);
+    await expect(screen.locator('[data-cell="4"]')).toHaveClass(/vm-vanishing/);
+  }
+});

@@ -5,17 +5,17 @@ import { button } from '../components/button.js';
 import { createChoiceGroup } from '../components/choice-group.js';
 import { createPanel } from '../components/panel.js';
 import { el } from '../dom.js';
-import type { PushStyle, SeriesMode } from '../../contracts.js';
+import type { GameKind, PushStyle, SeriesMode } from '../../contracts.js';
 import { winLengthFor } from '../../rules/board.js';
 import {
   BOARD_SIZES,
   DEFAULT_FAST_TURN_SECONDS,
   DEFAULT_MOVE_LIMIT,
   FAST_TURN_SECONDS,
-  MOVE_LIMIT_MAX,
-  MOVE_LIMIT_MIN,
   MOVE_LIMIT_STEP,
+  moveLimitRange,
 } from '../../rules/match.js';
+import { GAME_KINDS } from '../../rules/ghost.js';
 import { createStepper } from '../components/stepper.js';
 import type { Actions, Translate } from '../types.js';
 
@@ -182,8 +182,7 @@ function limitSetting(doc: Document, options: LobbyOptions): HTMLElement[] {
   if (!options.isHost || limit === null) return [group];
   const stepper = createStepper(doc, {
     value: limit,
-    min: MOVE_LIMIT_MIN,
-    max: MOVE_LIMIT_MAX,
+    ...moveLimitRange(state.game),
     step: MOVE_LIMIT_STEP,
     format: (value) => t('alinhamania.lobby.limit.value', { limit: value }),
     decreaseLabel: t('alinhamania.lobby.limit.decrease'),
@@ -197,6 +196,17 @@ function limitSetting(doc: Document, options: LobbyOptions): HTMLElement[] {
 function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
   const { state, t } = options;
   return [
+    createChoiceGroup<GameKind>(doc, {
+      label: t('alinhamania.lobby.game.label'),
+      options: GAME_KINDS.map((game) => ({
+        value: game,
+        label: t(`alinhamania.lobby.game.${game}`),
+        description: t(`alinhamania.lobby.game.${game}.description`),
+      })),
+      selected: state.game,
+      editable: options.isHost,
+      onPick: options.actions.chooseGame,
+    }),
     createChoiceGroup(doc, {
       label: t('alinhamania.lobby.mode.label'),
       options: MODES.map((mode) => ({
@@ -219,17 +229,22 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
       editable: options.isHost,
       onPick: options.actions.chooseSize,
     }),
-    createChoiceGroup(doc, {
-      label: t('alinhamania.lobby.push.label'),
-      options: PUSH_STYLES.map((style) => ({
-        value: style,
-        label: t(`alinhamania.lobby.push.${style}`),
-        description: t(`alinhamania.lobby.push.${style}.description`),
-      })),
-      selected: state.pushStyle,
-      editable: options.isHost,
-      onPick: options.actions.choosePushStyle,
-    }),
+    // How marks enter only matters when pushing.
+    ...(state.game === 'push'
+      ? [
+          createChoiceGroup(doc, {
+            label: t('alinhamania.lobby.push.label'),
+            options: PUSH_STYLES.map((style) => ({
+              value: style,
+              label: t(`alinhamania.lobby.push.${style}`),
+              description: t(`alinhamania.lobby.push.${style}.description`),
+            })),
+            selected: state.pushStyle,
+            editable: options.isHost,
+            onPick: options.actions.choosePushStyle,
+          }),
+        ]
+      : []),
     ...timeSetting(doc, options),
     ...limitSetting(doc, options),
   ];
@@ -239,9 +254,10 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
 function summary(doc: Document, options: LobbyOptions): HTMLElement {
   const { state, t } = options;
   const parts = [
+    t(`alinhamania.lobby.game.${state.game}`),
     t(`alinhamania.lobby.mode.${state.mode}`),
     t('alinhamania.lobby.size.option', { size: state.size }),
-    t(`alinhamania.lobby.push.${state.pushStyle}`),
+    ...(state.game === 'push' ? [t(`alinhamania.lobby.push.${state.pushStyle}`)] : []),
     ...(state.turnSeconds === null
       ? []
       : [t('alinhamania.lobby.time.summary', { seconds: state.turnSeconds })]),

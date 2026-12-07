@@ -90,5 +90,12 @@
   "alinhamania.lobby.bot.remove": "Remove bot",
   "alinhamania.lobby.bot.label": "(bot)",
   "alinhamania.lobby.NO_HUMAN_PLAYER": "At least one person has to play.",
-  "alinhamania.game.sound": "Sound effects"
+  "alinhamania.game.sound": "Sound effects",
+  "alinhamania.lobby.game.label": "Game",
+  "alinhamania.lobby.game.push": "Push-Push",
+  "alinhamania.lobby.game.ghost": "Ghost",
+  "alinhamania.lobby.game.push.description": "Each mark enters from an edge and pushes the line along; the mark that falls off the other side leaves the game.",
+  "alinhamania.lobby.game.ghost.description": "Place marks in empty cells. Each team keeps only as many marks as the line it needs: placing one more makes its oldest mark vanish.",
+  "alinhamania.game.keeps": "Each team keeps {count} marks; the oldest vanishes.",
+  "alinhamania.game.vanishing": "(vanishes with the next mark)"
 }

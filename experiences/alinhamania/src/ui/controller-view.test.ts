@@ -1081,7 +1081,7 @@ describe('lobby layout', () => {
       const { context } = harness(viewer, state, priv);
       mountGameController(document.body, context);
       expect(document.querySelector('.vm-summary')?.textContent).toBe(
-        'Best of 3 · 3 × 3 · Classic',
+        'Push-Push · Best of 3 · 3 × 3 · Classic',
       );
     }
   });
@@ -1546,5 +1546,200 @@ describe('sound effects', () => {
     const second = harness(player, playing(), hostPrivate);
     mountGameController(document.body, second.context);
     expect(soundSwitch()?.getAttribute('aria-checked')).toBe('false');
+  });
+});
+
+describe('ghost game', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
+  const guest = { participantId: 'p-bia', isHost: false };
+  const text = () => document.body.textContent;
+  const blank = () => Array.from({ length: 9 }, () => null) as GamePublicState['board'];
+  const marks = (...cells: [number, 'X' | 'O'][]) => {
+    const board = blank();
+    for (const [at, mark] of cells) board[at] = mark;
+    return board;
+  };
+  const ghostLobby = (overrides: Partial<GamePublicState> = {}) =>
+    lobby({ game: 'ghost', size: 3, board: blank(), ...overrides });
+  const ghostPlaying = (overrides: Partial<GamePublicState> = {}) =>
+    playing({ game: 'ghost', size: 3, board: blank(), ...overrides });
+  const cell = (at: number) =>
+    document.querySelector<HTMLButtonElement>(`[data-cell="${String(at)}"]`);
+  const labelled = (label: string) =>
+    [...document.querySelectorAll('button')].find(
+      (node) => node.getAttribute('aria-label') === label,
+    );
+
+  it('lets the game host pick the game, and the others see the pick explained', () => {
+    const { context, sendCommand, update } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(button('Push-Push')?.getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain('pushes the line along');
+    button('Ghost')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.game.set', { game: 'ghost' });
+    update({ publicState: ghostLobby() });
+    expect(button('Ghost')?.getAttribute('aria-pressed')).toBe('true');
+    expect(text()).toContain('its oldest mark vanish');
+    expect(document.querySelector('.vm-summary')?.textContent).toMatch(/^Ghost · /);
+
+    document.body.replaceChildren();
+    const other = harness(guest, ghostLobby(), guestPrivate);
+    mountGameController(document.body, other.context);
+    expect(button('Ghost')).toBeUndefined();
+    expect(text()).toContain('Ghost');
+  });
+
+  it('only offers the push style when pushing', () => {
+    const { context, update } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(button('Sliding')).toBeDefined();
+    update({ publicState: ghostLobby() });
+    expect(button('Sliding')).toBeUndefined();
+    expect(text()).not.toContain('Classic');
+    expect(document.querySelector('.vm-summary')?.textContent).not.toContain('Classic');
+  });
+
+  it('lets the move limit go from 2 to 100 in the Ghost game and 6 to 30 when pushing', () => {
+    const { context, update } = harness(player, ghostLobby({ moveLimit: 2 }), hostPrivate);
+    mountGameController(document.body, context);
+    expect(labelled('Fewer moves')?.disabled).toBe(true);
+    expect(labelled('More moves')?.disabled).toBe(false);
+    update({ publicState: ghostLobby({ moveLimit: 100 }) });
+    expect(labelled('More moves')?.disabled).toBe(true);
+    expect(labelled('Fewer moves')?.disabled).toBe(false);
+    update({ publicState: lobby({ moveLimit: 6 }) });
+    expect(labelled('Fewer moves')?.disabled).toBe(true);
+    update({ publicState: lobby({ moveLimit: 30 }) });
+    expect(labelled('More moves')?.disabled).toBe(true);
+  });
+
+  it('draws a board of cells to click, with no edge arrows, and says how many marks are kept', () => {
+    const { context } = harness(player, ghostPlaying(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.querySelectorAll('[data-cell]')).toHaveLength(9);
+    expect(edgeButtons()).toHaveLength(0);
+    expect(text()).toContain('Each team keeps 3 marks; the oldest vanishes.');
+  });
+
+  it('places the mark in the clicked empty cell, on my turn only', () => {
+    const { context, sendCommand } = harness(
+      player,
+      ghostPlaying({ board: marks([0, 'O']) }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(cell(0)?.disabled).toBe(true);
+    cell(4)?.click();
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.mark.place', { cell: 4 });
+
+    document.body.replaceChildren();
+    const waiting = harness(player, ghostPlaying({ turn: 1 }), hostPrivate);
+    mountGameController(document.body, waiting.context);
+    expect(cell(4)?.disabled).toBe(true);
+  });
+
+  it('moves the selection with the arrow keys and places with Enter or Space', () => {
+    const { context, sendCommand } = harness(
+      player,
+      ghostPlaying({ board: marks([0, 'O']) }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    expect(cell(1)?.classList.contains('vm-selected')).toBe(true);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    expect(cell(4)?.classList.contains('vm-selected')).toBe(true);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.mark.place', { cell: 4 });
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+    expect(sendCommand).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the faded mark on the selected cell, and the preview switch turns it off', () => {
+    const { context } = harness(player, ghostPlaying(), hostPrivate);
+    mountGameController(document.body, context);
+    cell(4)?.dispatchEvent(new Event('pointerenter'));
+    expect(cell(4)?.classList.contains('vm-preview-X')).toBe(true);
+    expect(cell(4)?.textContent).toBe('X');
+    cell(4)?.dispatchEvent(new Event('pointerleave'));
+    expect(cell(4)?.textContent).toBe('');
+    cell(4)?.dispatchEvent(new Event('pointerenter'));
+    document.querySelector<HTMLElement>('[role="switch"]')?.click();
+    expect(cell(4)?.classList.contains('vm-preview-X')).toBe(false);
+    expect(cell(4)?.textContent).toBe('');
+    expect(cell(4)?.classList.contains('vm-selected')).toBe(true);
+  });
+
+  it('draws the mark that will vanish translucent and named for everyone', () => {
+    const state = ghostPlaying({
+      board: marks([0, 'X'], [2, 'X'], [7, 'X'], [4, 'O']),
+      vanishing: 0,
+    });
+    for (const viewer of [player, guest]) {
+      document.body.replaceChildren();
+      const { context } = harness(viewer, state, viewer === player ? hostPrivate : guestPrivate);
+      mountGameController(document.body, context);
+      expect(cell(0)?.classList.contains('vm-vanishing')).toBe(true);
+      expect(cell(0)?.getAttribute('aria-label')).toContain('vanishes with the next mark');
+      expect(document.querySelectorAll('.vm-vanishing')).toHaveLength(1);
+    }
+    document.body.replaceChildren();
+    const { context } = harness(player, ghostPlaying({ board: state.board }), hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.querySelectorAll('.vm-vanishing')).toHaveLength(0);
+  });
+
+  it('fades out the mark that just vanished and pops the new one, once', () => {
+    const before = ghostPlaying({
+      board: marks([0, 'X'], [2, 'X'], [7, 'X'], [4, 'O']),
+      vanishing: 0,
+    });
+    const { context, update } = harness(player, before, hostPrivate);
+    mountGameController(document.body, context);
+    const move = {
+      team: 'X' as const,
+      edge: null,
+      index: null,
+      fallen: null,
+      shifted: false,
+      landedAt: 8,
+      vanished: 0,
+    };
+    update({
+      publicState: ghostPlaying({
+        board: marks([2, 'X'], [7, 'X'], [8, 'X'], [4, 'O']),
+        turn: 1,
+        lastMove: move,
+      }),
+    });
+    expect(cell(0)?.classList.contains('vm-vanished')).toBe(true);
+    expect(cell(0)?.textContent).toBe('X');
+    expect(cell(8)?.classList.contains('vm-new')).toBe(true);
+    update({
+      publicState: ghostPlaying({
+        board: marks([2, 'X'], [7, 'X'], [8, 'X'], [4, 'O']),
+        turn: 1,
+        lastMove: move,
+        turnEndsInMs: 12_000,
+      }),
+    });
+    expect(cell(0)?.classList.contains('vm-vanished')).toBe(false);
+    expect(cell(0)?.textContent).toBe('');
+  });
+
+  it('highlights the winning line', () => {
+    const { context } = harness(
+      player,
+      ghostPlaying({
+        phase: 'finished',
+        turn: null,
+        board: marks([0, 'X'], [1, 'X'], [2, 'X'], [3, 'O'], [4, 'O']),
+        winner: { team: 'X', cells: [0, 1, 2] },
+      }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(document.querySelectorAll('.vm-win')).toHaveLength(3);
   });
 });
