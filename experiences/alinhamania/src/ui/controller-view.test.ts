@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { ExperienceUiContext, ExperienceUiSnapshot } from '@vuoo/experience-sdk/client';
 import { createTestTranslator } from '@vuoo/experience-sdk/testing';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { catalogs } from '../catalogs.js';
 import type { GamePrivateState, GamePublicState } from '../contracts.js';
@@ -1414,5 +1414,115 @@ describe('bots', () => {
     const { context } = harness(player, withBot({ startRefusal: 'NO_HUMAN_PLAYER' }), hostPrivate);
     mountGameController(document.body, context);
     expect(document.body.textContent).toContain('At least one person has to play.');
+  });
+});
+
+describe('sound effects', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const switches = () => [...document.querySelectorAll<HTMLElement>('[role="switch"]')];
+  const soundSwitch = () => switches().find((node) => node.textContent === 'Sound effects');
+  const started: string[] = [];
+
+  class FakeContext {
+    currentTime = 0;
+    destination = {};
+    resume = () => Promise.resolve();
+    createGain() {
+      return {
+        gain: { setValueAtTime: () => undefined, exponentialRampToValueAtTime: () => undefined },
+        connect: () => undefined,
+      };
+    }
+    createOscillator() {
+      let wave = 'sine';
+      return {
+        set type(value: string) {
+          wave = value;
+        },
+        frequency: {
+          setValueAtTime: () => undefined,
+          exponentialRampToValueAtTime: () => undefined,
+        },
+        connect: () => undefined,
+        start: () => started.push(wave),
+        stop: () => undefined,
+      };
+    }
+  }
+
+  beforeEach(() => {
+    started.length = 0;
+    localStorage.clear();
+    Object.defineProperty(window, 'AudioContext', { value: FakeContext, configurable: true });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(window, 'AudioContext');
+    localStorage.clear();
+  });
+
+  const move = (overrides: Partial<NonNullable<GamePublicState['lastMove']>> = {}) => ({
+    team: 'X' as const,
+    edge: 'left' as const,
+    index: 0,
+    fallen: null,
+    shifted: false,
+    landedAt: 0,
+    ...overrides,
+  });
+
+  it('is on by default, next to the preview switch, for the players', () => {
+    const { context } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(soundSwitch()?.getAttribute('aria-checked')).toBe('true');
+    expect(switches()[0]?.textContent).toBe('Move preview');
+  });
+
+  it('stays silent on the first render and on a state without a new move', () => {
+    const state = playing({ lastMove: move() });
+    const { context, update } = harness(player, state, hostPrivate);
+    mountGameController(document.body, context);
+    expect(started).toEqual([]);
+    update({ publicState: { ...state, turnEndsInMs: 15_000 } });
+    expect(started).toEqual([]);
+  });
+
+  it('plays a note for a new move, once', () => {
+    const { context, update } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    update({ publicState: playing({ lastMove: move() }) });
+    expect(started).toEqual(['sine']);
+    update({ publicState: playing({ lastMove: move(), turnEndsInMs: 10_000 }) });
+    expect(started).toEqual(['sine']);
+  });
+
+  it('plays the push and the fall of a pushed line, and the win of the last move', () => {
+    const { context, update } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    update({ publicState: playing({ lastMove: move({ shifted: true, fallen: 'O' }) }) });
+    expect(started).toEqual(['triangle', 'square']);
+    started.length = 0;
+    update({
+      publicState: playing({
+        phase: 'finished',
+        turn: null,
+        winner: { team: 'X', cells: [0, 1, 2, 3] },
+        lastMove: move({ edge: 'top' }),
+      }),
+    });
+    expect(started).toEqual(['sine', 'sine', 'sine', 'sine', 'sine']);
+  });
+
+  it('muting stops the sounds and is remembered in this browser', () => {
+    const first = harness(player, playing(), hostPrivate);
+    const unmount = mountGameController(document.body, first.context);
+    soundSwitch()?.click();
+    expect(soundSwitch()?.getAttribute('aria-checked')).toBe('false');
+    expect(localStorage.getItem('alinhamania.sound')).toBe('false');
+    first.update({ publicState: playing({ lastMove: move() }) });
+    expect(started).toEqual([]);
+    unmount();
+    const second = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, second.context);
+    expect(soundSwitch()?.getAttribute('aria-checked')).toBe('false');
   });
 });

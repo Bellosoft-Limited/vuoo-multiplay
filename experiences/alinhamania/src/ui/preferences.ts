@@ -1,6 +1,7 @@
 // Per-player preferences kept in the browser, never on the server: nobody else sees them. If the browser refuses
 // storage (private mode, blocked cookies) the choice lasts until the page is reloaded.
 const PREVIEW_KEY = 'alinhamania.preview';
+const SOUND_KEY = 'alinhamania.sound';
 
 export interface Preference {
   get(): boolean;
@@ -31,13 +32,22 @@ export function booleanPreference(key: string, storage: () => Storage | null): P
   };
 }
 
-/** Whether the move preview is shown to this player. */
-export function previewPreference(doc: Document): Preference {
-  return booleanPreference(PREVIEW_KEY, () => {
+function browserStorage(doc: Document): () => Storage | null {
+  return () => {
     try {
       return doc.defaultView?.localStorage ?? null;
     } catch {
       return null;
     }
-  });
+  };
+}
+
+/** Whether the move preview is shown to this player. */
+export function previewPreference(doc: Document): Preference {
+  return booleanPreference(PREVIEW_KEY, browserStorage(doc));
+}
+
+/** Whether the sound effects play for this player (on until they mute them). */
+export function soundPreference(doc: Document): Preference {
+  return booleanPreference(SOUND_KEY, browserStorage(doc));
 }

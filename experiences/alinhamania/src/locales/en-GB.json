@@ -89,5 +89,6 @@
   "alinhamania.lobby.bot.add": "Add bot",
   "alinhamania.lobby.bot.remove": "Remove bot",
   "alinhamania.lobby.bot.label": "(bot)",
-  "alinhamania.lobby.NO_HUMAN_PLAYER": "At least one person has to play."
+  "alinhamania.lobby.NO_HUMAN_PLAYER": "At least one person has to play.",
+  "alinhamania.game.sound": "Sound effects"
 }

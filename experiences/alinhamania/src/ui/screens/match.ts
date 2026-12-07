@@ -26,6 +26,8 @@ export interface MatchOptions {
   selection: Selection | null;
   /** The player's own preview preference, and what to do when they change it. */
   preview: { enabled: boolean; onChange: (enabled: boolean) => void };
+  /** The player's own sound preference, and what to do when they change it. */
+  sound: { enabled: boolean; onChange: (enabled: boolean) => void };
   t: Translate;
   actions: Actions;
 }
@@ -105,6 +107,11 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
         label: t('alinhamania.game.preview'),
         checked: options.preview.enabled,
         onChange: options.preview.onChange,
+      }).node,
+      createToggle(doc, {
+        label: t('alinhamania.game.sound'),
+        checked: options.sound.enabled,
+        onChange: options.sound.onChange,
       }).node,
     );
   }

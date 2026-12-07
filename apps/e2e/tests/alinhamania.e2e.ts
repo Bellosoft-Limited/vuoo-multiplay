@@ -627,3 +627,50 @@ test('the result screen goes back to the lobby by itself after 30 seconds', asyn
   await expect(bia.getByText(rt('alinhamania.lobby.ready'))).toBeVisible();
   await expect(ana.locator('[data-cell]')).toHaveCount(0);
 });
+
+test('sound effects: a move is heard on both screens and muting silences only that screen', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, mover, other, yourTurn } = await startMatch(
+    { page, newContext, t, rt },
+    'sound',
+  );
+  // Count the notes each screen asks the browser to play, without needing to hear them.
+  const spy = () => {
+    const Original = window.AudioContext;
+    const counted = window as unknown as { tones: number };
+    counted.tones = 0;
+    window.AudioContext = class extends Original {
+      override createOscillator() {
+        counted.tones += 1;
+        return super.createOscillator();
+      }
+    };
+  };
+  const tones = async (screen: Page) =>
+    await screen.evaluate(() => (window as unknown as { tones: number }).tones);
+  await ana.evaluate(spy);
+  await bia.evaluate(spy);
+
+  const edge = rt('alinhamania.game.edge.left', { number: 1 });
+  await mover.getByRole('button', { name: edge }).click();
+  await expect.poll(async () => await tones(ana)).toBeGreaterThan(0);
+  await expect.poll(async () => await tones(bia)).toBeGreaterThan(0);
+
+  // The other player mutes their screen and moves: the first screen hears it, the muted one does not.
+  await other.getByRole('switch', { name: rt('alinhamania.game.sound') }).click();
+  await expect(other.getByRole('switch', { name: rt('alinhamania.game.sound') })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
+  await expect(other.getByText(yourTurn)).toBeVisible();
+  const before = { mover: await tones(mover), other: await tones(other) };
+  await other
+    .getByRole('button', { name: rt('alinhamania.game.edge.left', { number: 2 }) })
+    .click();
+  await expect.poll(async () => await tones(mover)).toBeGreaterThan(before.mover);
+  expect(await tones(other)).toBe(before.other);
+});

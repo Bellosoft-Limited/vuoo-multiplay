@@ -15,7 +15,9 @@ import { confirmDialog } from './components/confirm-dialog.js';
 import type { Board } from './components/board.js';
 import type { Timer } from './components/timer.js';
 import { el } from './dom.js';
-import { previewPreference } from './preferences.js';
+import { effectsFor } from './controller-model.js';
+import { previewPreference, soundPreference } from './preferences.js';
+import { createSound } from './sound.js';
 import { renderLobby } from './screens/lobby.js';
 import { renderMatch } from './screens/match.js';
 import { CSS } from './styles.js';
@@ -90,6 +92,10 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   // The preview is a choice of this player only: kept in this browser, never sent to the server.
   const previewSetting = previewPreference(doc);
   let previewOn = previewSetting.get();
+  // Sound is also this player's own choice: the effects play here and nowhere else.
+  const soundSetting = soundPreference(doc);
+  let soundOn = soundSetting.get();
+  const sound = createSound(doc);
 
   // The server publishes the time left at the moment of each state; the screen counts down from when it received it.
   let anchorState: GamePublicState | null = null;
@@ -133,6 +139,8 @@ export function mountGameController(element: HTMLElement, context: Context): () 
         const moveKey = state.lastMove ? JSON.stringify(state.lastMove) : null;
         const animate = drawnMove !== undefined && moveKey !== drawnMove;
         drawnMove = moveKey;
+        // A move that just arrived is heard once, not again on later states or when the screen first opens.
+        if (animate && soundOn) sound.play(effectsFor(state));
         const match = renderMatch(doc, {
           state,
           myIndex,
@@ -146,6 +154,13 @@ export function mountGameController(element: HTMLElement, context: Context): () 
               previewOn = enabled;
               previewSetting.set(enabled);
               board?.setPreview(enabled);
+            },
+          },
+          sound: {
+            enabled: soundOn,
+            onChange: (enabled) => {
+              soundOn = enabled;
+              soundSetting.set(enabled);
             },
           },
           t,

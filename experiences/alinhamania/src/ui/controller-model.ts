@@ -1,5 +1,6 @@
 // Pure helpers of the player screen, kept apart from the DOM so they can be tested alone: which entry the keys
 // select next and which cells a move pushes.
+import type { GamePublicState } from '../contracts.js';
 import type { Edge } from '../rules/board.js';
 
 /** An entry of the board: an edge and a row (`left`, `right`) or column (`top`, `bottom`). */
@@ -49,4 +50,19 @@ export function lineCells({ edge, index }: Selection, size: number): number[] {
   return Array.from({ length: size }, (_, step) =>
     edge === 'left' || edge === 'right' ? index * size + step : step * size + index,
   );
+}
+
+/** A sound effect of the game (GDD 5): a mark enters, a line is pushed, a mark falls off, a team wins. */
+export type Effect = 'insert' | 'push' | 'fall' | 'win';
+
+/** The effects of the move just made, in the order they play; none when there is no move. */
+export function effectsFor(
+  state: Pick<GamePublicState, 'lastMove' | 'phase' | 'winner'>,
+): Effect[] {
+  const move = state.lastMove;
+  if (!move) return [];
+  const effects: Effect[] = [move.shifted ? 'push' : 'insert'];
+  if (move.fallen) effects.push('fall');
+  if (state.phase === 'finished' && state.winner) effects.push('win');
+  return effects;
 }

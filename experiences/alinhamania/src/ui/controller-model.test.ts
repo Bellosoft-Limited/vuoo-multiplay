@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { entryRing, lineCells, moveSelection } from './controller-model.js';
+import type { GamePublicState } from '../contracts.js';
+import { effectsFor, entryRing, lineCells, moveSelection } from './controller-model.js';
 
 describe('entryRing', () => {
   it('lists every entry once, clockwise from the top left', () => {
@@ -77,5 +78,45 @@ describe('lineCells', () => {
     expect(lineCells({ edge: 'right', index: 2 }, 4)).toEqual([8, 9, 10, 11]);
     expect(lineCells({ edge: 'top', index: 1 }, 4)).toEqual([1, 5, 9, 13]);
     expect(lineCells({ edge: 'bottom', index: 1 }, 4)).toEqual([1, 5, 9, 13]);
+  });
+});
+
+describe('effectsFor', () => {
+  const move = (overrides: Partial<NonNullable<GamePublicState['lastMove']>> = {}) => ({
+    team: 'X' as const,
+    edge: 'left' as const,
+    index: 0,
+    fallen: null,
+    shifted: false,
+    landedAt: 0,
+    ...overrides,
+  });
+  const state = (overrides: Partial<Parameters<typeof effectsFor>[0]> = {}) => ({
+    lastMove: move(),
+    phase: 'playing' as const,
+    winner: null,
+    ...overrides,
+  });
+
+  it('plays nothing without a move', () => {
+    expect(effectsFor(state({ lastMove: null }))).toEqual([]);
+  });
+
+  it('a mark entering free cells is an insert, a moved line is a push', () => {
+    expect(effectsFor(state())).toEqual(['insert']);
+    expect(effectsFor(state({ lastMove: move({ shifted: true }) }))).toEqual(['push']);
+  });
+
+  it('a mark falling off comes after the push', () => {
+    expect(effectsFor(state({ lastMove: move({ shifted: true, fallen: 'O' }) }))).toEqual([
+      'push',
+      'fall',
+    ]);
+  });
+
+  it('the winning move ends with the win sound; a draw has none', () => {
+    const won = { phase: 'finished' as const, winner: { team: 'X' as const, cells: [0, 1, 2, 3] } };
+    expect(effectsFor(state(won))).toEqual(['insert', 'win']);
+    expect(effectsFor(state({ phase: 'finished' }))).toEqual(['insert']);
   });
 });
