@@ -41,7 +41,7 @@ Pillars:
 | Title                 | "Fire x Water" in both locales                                                               |
 | Presentation          | `{ display: 'required', creator: 'display' }`; no single-device (`none`) version in the MVP  |
 | Capabilities          | `multiplayer`, `controller` (no `pause`: the freeze on disconnect is the game's own phase, §3) |
-| Catalog               | `players: { min: 2, max: 2 }`, `order: 40`, `visibility: 'listed'`, `locales: ['pt-BR', 'en-GB']` |
+| Catalog               | `players: { min: 2, max: 2 }`, `order: 50`, `visibility: 'listed'`, `locales: ['pt-BR', 'en-GB']` |
 | Host actions          | Start level; Next level; Restart level (with confirmation) (§3)                              |
 | Phone shows the level | No (`SHARED_ON_PHONE = false`)                                                               |
 

@@ -39,7 +39,7 @@ export function defineFirewater(options: FirewaterOptions = {}) {
         description: 'firewater.catalog.description',
         icon: 'assets/icon.svg',
         players: { min: 2, max: 2 },
-        order: 40,
+        order: 50,
         visibility: 'listed',
       },
       description:
