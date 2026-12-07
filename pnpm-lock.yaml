@@ -257,6 +257,9 @@ importers:
       '@vuoo/alinhamania':
         specifier: workspace:*
         version: link:../../experiences/alinhamania
+      '@vuoo/bandeja':
+        specifier: workspace:*
+        version: link:../../experiences/bandeja
       '@vuoo/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n

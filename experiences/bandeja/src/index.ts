@@ -48,8 +48,7 @@ export function defineBandeja(options: BandejaOptions = {}) {
         // Exactly two players, on the same team (GDD §2).
         players: { min: 2, max: 2 },
         order: 40,
-        // `listed` once the game is complete (GDD §12).
-        visibility: 'hidden',
+        visibility: 'listed',
       },
       description:
         'Cooperative game: two players balance one bar to carry the ball into the lit hole.',
