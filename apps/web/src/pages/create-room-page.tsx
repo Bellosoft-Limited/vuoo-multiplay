@@ -404,9 +404,12 @@ function ConfigInput({
   onChange: (value: string | boolean) => void;
 }) {
   const id = `config-${field.name}`;
-  const label = field.required
-    ? field.label
-    : t('admin.createRoom.config.optional', { label: field.label });
+  // An option list with a default always holds one of its options (the default to start with): nothing to leave out.
+  const alwaysSet = field.kind === 'enum' && field.defaultValue !== undefined;
+  const label =
+    field.required || alwaysSet
+      ? field.label
+      : t('admin.createRoom.config.optional', { label: field.label });
   const invalid = error ? true : undefined;
 
   if (field.kind === 'boolean') {
@@ -453,7 +456,7 @@ function ConfigInput({
             onChange(event.target.value);
           }}
         >
-          <option value="">{t('admin.createRoom.choose')}</option>
+          {!alwaysSet && <option value="">{t('admin.createRoom.choose')}</option>}
           {field.options?.map((option) => (
             <option key={option} value={option}>
               {field.optionLabels?.[option] ?? option}
