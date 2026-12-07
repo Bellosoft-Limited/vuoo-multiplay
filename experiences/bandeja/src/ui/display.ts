@@ -8,9 +8,13 @@ import {
 } from '@vuoo/experience-sdk/client';
 
 import type { BandejaPublicState } from '../contracts.js';
-import { BASE_CSS, el } from './dom.js';
+import { el } from './dom.js';
 
-const CSS = `${BASE_CSS}
+const CSS = `
+.bdj-root { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 1rem; padding: 1rem;
+  overflow: auto; background: #0f172a; color: #f8fafc; font-family: system-ui, sans-serif; }
+.bdj-muted { color: #94a3b8; margin: 0; }
+.bdj-total { font-size: 2.5rem; font-weight: 700; margin: 0; }
 .bdj-display { flex-direction: row; gap: 3rem; padding: 3rem; font-size: 1.5rem; }
 .bdj-display .bdj-total { font-size: 6rem; }
 .bdj-join { display: grid; justify-items: center; align-content: start; gap: .5rem; background: #fff; color: #0f172a;

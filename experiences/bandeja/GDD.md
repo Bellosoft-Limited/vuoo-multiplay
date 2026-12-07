@@ -34,29 +34,29 @@ Pillars:
 
 ## 2. Platform fit
 
-| Item                  | Decision                                                                             |
-| --------------------- | ------------------------------------------------------------------------------------ |
-| Key / namespace       | `vuoo.bandeja` / `bandeja`                                                           |
-| Package / folder      | `@vuoo/bandeja` / `experiences/bandeja`                                              |
-| CSS prefix            | `bdj-`                                                                               |
-| Title                 | "Bandeja Cooperativa" (`pt-BR`), "Cooperative Tray" (`en-GB`)                        |
-| Presentation          | `{ display: 'required', creator: 'display' }`                                        |
-| Capabilities          | `multiplayer`, `controller` (no `pause`)                                             |
-| Catalog               | `players: { min: 2, max: 2 }`, `locales: ['pt-BR', 'en-GB']`                         |
-| Host actions          | Start match; End match (with confirmation)                                           |
-| Phone shows the panel | No (`SHARED_ON_PHONE = false`)                                                       |
+| Item                  | Decision                                                      |
+| --------------------- | ------------------------------------------------------------- |
+| Key / namespace       | `vuoo.bandeja` / `bandeja`                                    |
+| Package / folder      | `@vuoo/bandeja` / `experiences/bandeja`                       |
+| CSS prefix            | `bdj-`                                                        |
+| Title                 | "Bandeja Cooperativa" (`pt-BR`), "Cooperative Tray" (`en-GB`) |
+| Presentation          | `{ display: 'required', creator: 'display' }`                 |
+| Capabilities          | `multiplayer`, `controller` (no `pause`)                      |
+| Catalog               | `players: { min: 2, max: 2 }`, `locales: ['pt-BR', 'en-GB']`  |
+| Host actions          | Start match; End match (with confirmation)                    |
+| Phone shows the panel | No (`SHARED_ON_PHONE = false`)                                |
 
 **Seats and sides.** The first player to join takes the **left** end, the second the **right** end. A player keeps
 their side for the whole room session, across reconnections. `players.max: 2` caps the seats, so a third person
 cannot join; the next pair joins when the current one leaves the room. A seat freed by a leaving player goes to the
 next player who joins.
 
-| Side  | Icon  | Colour            |
-| ----- | ----- | ----------------- |
-| Left  | Fox   | Orange `#E8731A`  |
-| Right | Panda | Slate `#4A5A70`   |
+| Side  | Icon  | Colour           |
+| ----- | ----- | ---------------- |
+| Left  | Fox   | Orange `#E8731A` |
+| Right | Panda | Slate `#4A5A70`  |
 
-The icons are SVG assets of the game (`src/assets/`); the platform has no avatars. The nickname is shown under the
+The icons are drawn in code with SVG DOM calls (`src/ui/sides.ts`), shared by the phone and the big screen; the platform has no avatars. The nickname is shown under the
 icon. Colours are starting values; check contrast on the dark panel when implementing.
 
 **Operational note.** A player who closes the browser instead of leaving keeps the seat for the platform's
@@ -113,6 +113,7 @@ player's end of the bar.
 
   The gap between the two tells the player how much they are lifting or lowering, and that the bar is held by the
   tilt limit.
+
 - The thumb **stays where it is released**; it does not spring back. Tapping the track moves the thumb there.
 - The phone sends `bandeja.end.set { level: 0..1000, seq }`. `0` is the lowest height, `1000` the highest.
 - Sent only when the level changes; the client coalesces to at most 8 commands per second (125 ms minimum gap,
@@ -186,21 +187,21 @@ while paused.
 
 Starting values (all constants in `rules/physics.ts`, tuned in playtests; units are virtual pixels):
 
-| Constant           | Start value | Notes                                                              |
-| ------------------ | ----------- | ------------------------------------------------------------------ |
-| `BAR_MIN`          | 60 px       | Lowest end height                                                  |
-| `BAR_MAX`          | 1140 px     | Highest end height                                                 |
-| `BAR_SPEED`        | 400 px/s    | Full height in about 2.7 s at `speed` 1                            |
-| `MAX_TILT`         | 300 px      | 25% of the panel height (about 17°)                                |
-| `BAR_THICKNESS`    | 12 px       |                                                                    |
-| `BALL_R`           | 18 px       |                                                                    |
-| `G`                | 900 px/s²   | At the tilt limit the ball gains about 260 px/s²                   |
-| `FRICTION`         | 0.6 /s      | Linear damping                                                     |
-| `V_MAX`            | 900 px/s    | 15 px per step: no tunnelling past a 24 px hole                    |
-| `WALL_RESTITUTION` | 0.3         |                                                                    |
-| `BOTTOM_ZONE`      | 120 px      | Both ends at or below it count as "down"                           |
-| `SPAWN_DELAY_MS`   | 500 ms      |                                                                    |
-| `SPAWN_GRACE_MS`   | 3000 ms     | Spawn protection                                                   |
+| Constant           | Start value | Notes                                            |
+| ------------------ | ----------- | ------------------------------------------------ |
+| `BAR_MIN`          | 60 px       | Lowest end height                                |
+| `BAR_MAX`          | 1140 px     | Highest end height                               |
+| `BAR_SPEED`        | 400 px/s    | Full height in about 2.7 s at `speed` 1          |
+| `MAX_TILT`         | 300 px      | 25% of the panel height (about 17°)              |
+| `BAR_THICKNESS`    | 12 px       |                                                  |
+| `BALL_R`           | 18 px       |                                                  |
+| `G`                | 900 px/s²   | At the tilt limit the ball gains about 260 px/s² |
+| `FRICTION`         | 0.6 /s      | Linear damping                                   |
+| `V_MAX`            | 900 px/s    | 15 px per step: no tunnelling past a 24 px hole  |
+| `WALL_RESTITUTION` | 0.3         |                                                  |
+| `BOTTOM_ZONE`      | 120 px      | Both ends at or below it count as "down"         |
+| `SPAWN_DELAY_MS`   | 500 ms      |                                                  |
+| `SPAWN_GRACE_MS`   | 3000 ms     | Spawn protection                                 |
 
 `speed` (§9) multiplies `G` and `BAR_SPEED`: above 1 the whole game is faster and harder.
 
@@ -244,11 +245,11 @@ only. The English `message` of an issue is a diagnostic for developers.
 
 **Presets.** Three built-in panels in `rules/panels/`, each validated by tests. Targets rise in all three:
 
-| Preset              | Character                                                                      | Holes | Radius | Targets |
-| ------------------- | ------------------------------------------------------------------------------ | ----- | ------ | ------- |
-| `easy`              | Few, widely spaced traps; targets alternate sides                              | ~12   | 34     | 5       |
-| `classic` (default) | A mix of traps between targets, as in the mockup                               | ~24   | 30     | 8       |
-| `hard`              | Dense traps, often right above the previous target; targets zig-zag across     | ~36   | 28     | 10      |
+| Preset              | Character                                                                  | Holes | Radius | Targets |
+| ------------------- | -------------------------------------------------------------------------- | ----- | ------ | ------- |
+| `easy`              | Few, widely spaced traps; targets alternate sides                          | ~12   | 34     | 5       |
+| `classic` (default) | A mix of traps between targets, as in the mockup                           | ~24   | 30     | 8       |
+| `hard`              | Dense traps, often right above the previous target; targets zig-zag across | ~36   | 28     | 10      |
 
 The exact coordinates are designed during implementation and reviewed in the playtest (O2).
 
@@ -281,14 +282,21 @@ Layout after the mockup:
 
 The background is the player's side colour, with the side icon. It shows:
 
-| State               | Phone shows                                                       |
-| ------------------- | ----------------------------------------------------------------- |
-| Lobby, alone        | "You are on the left/right", waiting for a partner                |
-| Lobby, pair seated  | The Ready toggle and the partner's status                         |
-| Countdown           | The countdown; the slider is already live (stored until "go")     |
-| Playing             | The slider (§4), score and clock                                  |
-| Paused              | "Waiting for partner"; the slider stays live (stored until resume)|
-| Results             | Score, targets total and remaining time, until the lobby returns  |
+| State              | Phone shows                                                                                                                                                           |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lobby, alone       | "You hold the left/right end", waiting for a partner                                                                                                                  |
+| Lobby, pair seated | The Ready toggle and the partner's status                                                                                                                             |
+| Countdown          | The countdown over the whole phone; the slider is already live (stored until "go")                                                                                    |
+| Playing            | The slider (§4), score and clock                                                                                                                                      |
+| Paused             | A grey overlay over the whole phone with a clock icon and "Waiting for your partner", then the resume countdown; the slider stays live under it (stored until resume) |
+| Results            | Score, targets total and remaining time, until the lobby returns                                                                                                      |
+
+- **Ready toggle**: white before it is pressed; green with a check once the player is ready. Under a mouse pointer
+  or keyboard focus it turns grey and reads "Not yet", and a tap undoes Ready.
+- **Overlays** (countdowns, waiting for a partner) and the "Lower the bar!" warning float over the phone: they
+  never take room from the slider, and touches go through them to it.
+- **Slider**: a fixed margin from the header and the bottom edge; the thumb travels inside the track, never past
+  its ends.
 
 Every string goes through `context.t()`.
 
@@ -315,29 +323,29 @@ Empty fields take the defaults. Each field's label and help (`.meta({ title, des
 (`x-vuoo-option-labels`) are keys of the game catalogs, `bandeja.config.<field>.title`, `.description` and
 `.option.<value>` (ADR-0018); the conformance test checks that every one exists in both locales.
 
-| Field         | Form input                 | Default   | Range / values                                                  |
-| ------------- | -------------------------- | --------- | --------------------------------------------------------------- |
-| `panelPreset` | enum                       | `classic` | `easy`, `classic`, `hard`, `custom`                             |
-| `panel`       | JSON (editor in phase 2)   | —         | §6; required if, and only if, `panelPreset` is `custom`         |
-| `durationSec` | integer                    | 90        | 30–300                                                          |
-| `speed`       | number                     | 1.0       | 0.5–2.0; multiplies ball gravity and bar speed                  |
-| `openSides`   | boolean                    | `false`   | The ball is lost when it rolls off an end of the bar            |
+| Field         | Form input               | Default   | Range / values                                          |
+| ------------- | ------------------------ | --------- | ------------------------------------------------------- |
+| `panelPreset` | enum                     | `classic` | `easy`, `classic`, `hard`, `custom`                     |
+| `panel`       | JSON (editor in phase 2) | —         | §6; required if, and only if, `panelPreset` is `custom` |
+| `durationSec` | integer                  | 90        | 30–300                                                  |
+| `speed`       | number                   | 1.0       | 0.5–2.0; multiplies ball gravity and bar speed          |
+| `openSides`   | boolean                  | `false`   | The ball is lost when it rolls off an end of the bar    |
 
 Difficulty levels are combinations of these fields; there is no separate difficulty field.
 
 ## 10. Commands, events and state
 
-| Name                    | Kind                  | Actor       | Payload                                                                          |
-| ----------------------- | --------------------- | ----------- | -------------------------------------------------------------------------------- |
-| `bandeja.end.set`       | command               | participant | `{ level: int 0..1000, seq: int ≥ 0 }`                                           |
-| `bandeja.ready.set`     | command               | participant | `{ ready: boolean }`                                                             |
-| `bandeja.match.start`   | command (host action) | host        | `{}`                                                                             |
-| `bandeja.match.end`     | command (host action) | host        | `{}`                                                                             |
-| `bandeja.match.started` | event                 | —           | `{ matchId, left: participantId, right: participantId }`                         |
-| `bandeja.target.scored` | event                 | —           | `{ matchId, target: int, hole: int, elapsedMs }`                                 |
-| `bandeja.ball.lost`     | event                 | —           | `{ matchId, cause: 'hole' \| 'side', hole: int \| null, elapsedMs }`             |
-| `bandeja.match.finished`| event                 | —           | `{ matchId, score, targetsTotal, completed, remainingMs \| null, lastScoreMs \| null }` |
-| `bandeja.match.discarded` | event               | —           | `{ matchId, reason: 'host' \| 'left' \| 'disconnected' }`                         |
+| Name                      | Kind                  | Actor       | Payload                                                                                 |
+| ------------------------- | --------------------- | ----------- | --------------------------------------------------------------------------------------- |
+| `bandeja.end.set`         | command               | participant | `{ level: int 0..1000, seq: int ≥ 0 }`                                                  |
+| `bandeja.ready.set`       | command               | participant | `{ ready: boolean }`                                                                    |
+| `bandeja.match.start`     | command (host action) | host        | `{}`                                                                                    |
+| `bandeja.match.end`       | command (host action) | host        | `{}`                                                                                    |
+| `bandeja.match.started`   | event                 | —           | `{ matchId, left: participantId, right: participantId }`                                |
+| `bandeja.target.scored`   | event                 | —           | `{ matchId, target: int, hole: int, elapsedMs }`                                        |
+| `bandeja.ball.lost`       | event                 | —           | `{ matchId, cause: 'hole' \| 'side', hole: int \| null, elapsedMs }`                    |
+| `bandeja.match.finished`  | event                 | —           | `{ matchId, score, targetsTotal, completed, remainingMs \| null, lastScoreMs \| null }` |
+| `bandeja.match.discarded` | event                 | —           | `{ matchId, reason: 'host' \| 'left' \| 'disconnected' }`                               |
 
 Rejections (`COMMAND_NOT_ALLOWED`): `end.set` from a player without a seat, or outside countdown, playing and paused;
 `ready.set` outside the lobby; `match.start` outside the lobby or without both seats filled and connected;
@@ -369,7 +377,7 @@ experiences/bandeja/src/
 ├── index.ts                 # manifest (§2), commands, events, create(); panel validation in the configuration
 ├── contracts.ts             # configuration schema (§9), command/event schemas (§10), wire state
 ├── catalogs.ts, locales/    # pt-BR, en-GB
-├── assets/                  # icon.svg (catalog), fox.svg, panda.svg
+├── assets/                  # icon.svg (catalog)
 ├── rules/                   # pure: no timers, DOM or I/O
 │   ├── panel.ts             # panel model, PANEL_LIMITS, validatePanel
 │   ├── panels/              # the three presets, written as rows of holes (`rows.ts`)
@@ -382,8 +390,13 @@ experiences/bandeja/src/
 │   ├── scene.ts             # pure: (panel, state, time) → Scene
 │   ├── renderer.ts          # Renderer interface
 │   ├── canvas2d-renderer.ts # the only Renderer for now
-│   ├── controller.ts        # mount(); phone screens (§7)
-│   └── input-sender.ts      # coalesced level sending (§4)
+│   ├── controller.ts        # mount() of the phone
+│   ├── controller-model.ts  # pure: snapshot → phone screen (§7)
+│   ├── controller-view.ts   # the phone: slider, Ready, messages, vibration
+│   ├── input-sender.ts      # coalesced level sending (§4)
+│   ├── sides.ts             # side colours and the fox and panda icons, drawn in code
+│   ├── icons.ts             # SVG drawing helper, check and clock icons
+│   └── dom.ts               # plain-DOM helpers and the clock format
 └── conformance.test.ts
 ```
 
