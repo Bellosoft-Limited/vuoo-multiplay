@@ -19,5 +19,19 @@
   },
   "bandeja.display.joinTitle": "Join the game",
   "bandeja.display.joinQrLabel": "QR Code to join: {url}",
-  "bandeja.display.joinCode": "Code {code}"
+  "bandeja.display.joinCode": "Code {code}",
+  "bandeja.config.panelPreset.title": "Panel",
+  "bandeja.config.panelPreset.description": "A built-in panel, or Custom to play on the panel in the Custom panel field.",
+  "bandeja.config.panelPreset.option.easy": "Easy",
+  "bandeja.config.panelPreset.option.classic": "Classic",
+  "bandeja.config.panelPreset.option.hard": "Hard",
+  "bandeja.config.panelPreset.option.custom": "Custom",
+  "bandeja.config.panel.title": "Custom panel",
+  "bandeja.config.panel.description": "Used only with Panel = Custom: hole centres in a 1000 × 1200 space (y from the bottom), one hole radius, and the targets in the order they light up (as JSON: {{\"holeRadius\": 30, \"holes\": [[x, y], …], \"targets\": [index, …]}}).",
+  "bandeja.config.durationSec.title": "Match length (seconds)",
+  "bandeja.config.durationSec.description": "How long a match lasts, from 30 to 300 seconds. A pair that scores every target finishes earlier.",
+  "bandeja.config.speed.title": "Speed",
+  "bandeja.config.speed.description": "Multiplies how fast the ball rolls and the bar moves, from 0.5 to 2. Above 1 is harder.",
+  "bandeja.config.openSides.title": "Open sides",
+  "bandeja.config.openSides.description": "The ball is lost when it rolls off an end of the bar, instead of bouncing off the walls."
 }

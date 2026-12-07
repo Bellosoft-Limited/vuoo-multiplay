@@ -10,12 +10,23 @@ import {
   bandejaConfigurationSchema,
   type BandejaConfiguration,
 } from './contracts.js';
+import { validatePanel } from './rules/panel.js';
 import { createBandeja, type BandejaOptions } from './server/bandeja.js';
 
 export * from './contracts.js';
+export * from './rules/panel.js';
+export * from './rules/panels/index.js';
 export * from './rules/taps.js';
 export { createBandeja, type BandejaOptions } from './server/bandeja.js';
 export { catalogs, type BandejaKey } from './catalogs.js';
+
+/** The configuration schema plus the panel geometry check (GDD §6), refused as `INVALID_CONFIGURATION`. */
+const configurationSchema = bandejaConfigurationSchema.superRefine((config, ctx) => {
+  if (!config.panel) return;
+  for (const issue of validatePanel(config.panel)) {
+    ctx.addIssue({ code: 'custom', path: ['panel'], message: issue.message });
+  }
+});
 
 export function defineBandeja(options: BandejaOptions = {}) {
   return defineExperience<BandejaConfiguration>({
@@ -53,7 +64,7 @@ export function defineBandeja(options: BandejaOptions = {}) {
       capabilities: ['multiplayer', 'controller'],
       entrypoints: { server: 'server', display: 'display', controller: 'controller' },
     },
-    configurationSchema: bandejaConfigurationSchema,
+    configurationSchema,
     // The Runtime refuses a disallowed role and a payload outside the schema before the game sees it.
     commands: {
       [BANDEJA_COMMANDS.tap]: { actors: ['participant'], payload: emptyPayloadSchema },

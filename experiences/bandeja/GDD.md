@@ -82,8 +82,10 @@ LOBBY ──both Ready, or Start match (host)──▶ COUNTDOWN ──3 s──
   and connected; otherwise it is `COMMAND_NOT_ALLOWED`. Ready flags are cleared when a match starts, so each match
   needs a new Ready.
 - **Countdown.** 3-2-1-go. Both ends are **locked at the bottom**, so every pair starts from the same position.
-  Slider moves during the countdown are stored and apply from "go". At "go" the ball appears at the centre of the
-  bar and the first target lights up. A disconnect during the countdown cancels it and returns to the lobby.
+  Every match starts from level 0: the levels of the previous match are forgotten, and the phone's slider returns
+  to the bottom. Slider moves during the countdown are stored and apply from "go". At "go" the ball appears at the
+  centre of the bar and the first target lights up. A disconnect during the countdown cancels it and returns to the
+  lobby (the match is discarded with reason `disconnected`).
 - **Playing.** The clock runs from `durationSec` down to zero. One target is lit at a time, in the order of the panel
   (§6). Ball in the lit target: +1 point and the next target lights up. Ball in any other hole (or off a side, with
   `openSides`): the ball is lost and the lit target stays the same (§5).
@@ -174,8 +176,8 @@ A ball that appears clear of every hole is never protected. The protection canno
 only the hole the ball appeared over, and only until the ball leaves it.
 
 **Lost ball.** No ball is in play until **both ends are in the bottom zone** (`hL ≤ BOTTOM_ZONE` and
-`hR ≤ BOTTOM_ZONE`); meanwhile the big screen says "Lower the bar". Once both are down, the new ball appears at the
-centre of the bar after `SPAWN_DELAY_MS`. The lit target stays the same; the only penalty is the time lost. No hole
+`hR ≤ BOTTOM_ZONE`); meanwhile the big screen says "Lower the bar". Once both have stayed down for `SPAWN_DELAY_MS`
+in a row, the new ball appears at the centre of the bar; an end leaving the zone restarts the wait. The lit target stays the same; the only penalty is the time lost. No hole
 lies in the bottom band (§6), so a ball after a loss never appears over a hole.
 
 **Time.** All times are in server simulation time (steps × 1000 / 60), counted from "go". The clock does not run
@@ -334,14 +336,16 @@ Difficulty levels are combinations of these fields; there is no separate difficu
 | `bandeja.target.scored` | event                 | —           | `{ matchId, target: int, hole: int, elapsedMs }`                                 |
 | `bandeja.ball.lost`     | event                 | —           | `{ matchId, cause: 'hole' \| 'side', hole: int \| null, elapsedMs }`             |
 | `bandeja.match.finished`| event                 | —           | `{ matchId, score, targetsTotal, completed, remainingMs \| null, lastScoreMs \| null }` |
-| `bandeja.match.discarded` | event               | —           | `{ matchId, reason: 'host' \| 'left' }`                                          |
+| `bandeja.match.discarded` | event               | —           | `{ matchId, reason: 'host' \| 'left' \| 'disconnected' }`                         |
 
 Rejections (`COMMAND_NOT_ALLOWED`): `end.set` from a player without a seat, or outside countdown, playing and paused;
 `ready.set` outside the lobby; `match.start` outside the lobby or without both seats filled and connected;
 `match.end` in the lobby or the results.
 
 Events are for the screens (effects, vibration); the public state alone must be enough to draw the match.
-`match.started` is emitted when the countdown begins; "go" is the phase change to `playing`.
+`match.started` is emitted when the countdown begins; "go" is the phase change to `playing`. In `target.scored`,
+`target` is the index of the scored target in the panel's `targets` (0 for the first) and `hole` its index in
+`holes`; screens show "Target N" as `target + 1`.
 
 **No telemetry in this phase.** Research metrics will be defined by the researchers; there are no metrics events or
 input logs now. The rules keep the ends, the ball and the levels per step, so recording can be added later without
@@ -366,7 +370,7 @@ experiences/bandeja/src/
 ├── assets/                  # icon.svg (catalog), fox.svg, panda.svg
 ├── rules/                   # pure: no timers, DOM or I/O
 │   ├── panel.ts             # panel model, PANEL_LIMITS, validatePanel
-│   ├── panels/              # the three presets
+│   ├── panels/              # the three presets, written as rows of holes (`rows.ts`)
 │   ├── physics.ts           # one 60 Hz step: ends, tilt limit, ball, walls, capture
 │   ├── match.ts             # lobby → countdown → playing ⇄ paused → results; seats, ready, end rules
 │   └── leaderboard.ts       # one entry per match, ranking, pair numbering

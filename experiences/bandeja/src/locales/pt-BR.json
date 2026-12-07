@@ -19,5 +19,19 @@
   },
   "bandeja.display.joinTitle": "Entre no jogo",
   "bandeja.display.joinQrLabel": "QR Code para entrar: {url}",
-  "bandeja.display.joinCode": "Código {code}"
+  "bandeja.display.joinCode": "Código {code}",
+  "bandeja.config.panelPreset.title": "Painel",
+  "bandeja.config.panelPreset.description": "Um painel pronto, ou Personalizado para jogar no painel do campo Painel personalizado.",
+  "bandeja.config.panelPreset.option.easy": "Fácil",
+  "bandeja.config.panelPreset.option.classic": "Clássico",
+  "bandeja.config.panelPreset.option.hard": "Difícil",
+  "bandeja.config.panelPreset.option.custom": "Personalizado",
+  "bandeja.config.panel.title": "Painel personalizado",
+  "bandeja.config.panel.description": "Usado só com Painel = Personalizado: centros dos buracos num espaço de 1000 × 1200 (y a partir de baixo), um raio para os buracos e os alvos na ordem em que acendem (em JSON: {{\"holeRadius\": 30, \"holes\": [[x, y], …], \"targets\": [índice, …]}}).",
+  "bandeja.config.durationSec.title": "Duração da partida (segundos)",
+  "bandeja.config.durationSec.description": "Quanto tempo dura uma partida, de 30 a 300 segundos. A dupla que acerta todos os alvos termina antes.",
+  "bandeja.config.speed.title": "Velocidade",
+  "bandeja.config.speed.description": "Multiplica a velocidade da bolinha e da barra, de 0,5 a 2. Acima de 1 fica mais difícil.",
+  "bandeja.config.openSides.title": "Laterais abertas",
+  "bandeja.config.openSides.description": "A bolinha se perde quando sai por uma ponta da barra, em vez de bater nas paredes."
 }

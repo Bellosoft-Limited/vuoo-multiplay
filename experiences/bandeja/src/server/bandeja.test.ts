@@ -25,7 +25,15 @@ const reset: () => ExperienceCommand = () => ({
 
 async function started(clock = { ms: 0 }) {
   const game = createBandeja({ now: () => clock.ms });
-  const { context, recorded } = createTestContext({ configuration: {}, participants: [ANA] });
+  const { context, recorded } = createTestContext({
+    configuration: {
+      panelPreset: 'classic' as const,
+      durationSec: 90,
+      speed: 1,
+      openSides: false,
+    },
+    participants: [ANA],
+  });
   await game.initialize(context);
   await game.start();
   const lastPublic = () => recorded.states.at(-1) as BandejaPublicState;
