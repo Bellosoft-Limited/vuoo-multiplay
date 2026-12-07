@@ -15,6 +15,7 @@
     "admin:create": "node --env-file-if-exists=../../.env.development --env-file-if-exists=../../.env --import tsx src/cli/admin-create.ts"
   },
   "dependencies": {
+    "@vuoo/bandeja": "workspace:*",
     "@vuoo/contracts": "workspace:*",
     "@vuoo/domain": "workspace:*",
     "@vuoo/experience-sdk": "workspace:*",

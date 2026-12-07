@@ -60,11 +60,12 @@ test('the creator watches the lobby with the QR Code, two phones take a lane, St
     phones.push(phone);
   }
 
-  // "Start race" in the room settings: a host action, without a confirmation.
+  // "Start race" in the room settings: a host action; the settings ask to confirm every one.
   await openSettings(page, name, t, SUPERAUTORAMA);
   const settings = page.getByTestId('room-settings');
   const start = superautoramaCatalogs[roomLocale]['superautorama.admin.startRace'];
   await settings.getByRole('button', { name: start, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: start, exact: true }).last().click();
   await expect(settings.getByRole('status')).toContainText(start);
 
   // The phones show the throttle trigger (live from the countdown); the big screen has left the lobby.

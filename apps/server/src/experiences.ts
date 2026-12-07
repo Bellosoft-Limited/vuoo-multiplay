@@ -1,4 +1,5 @@
 import { alinhamaniaExperience } from '@vuoo/alinhamania';
+import { bandejaExperience } from '@vuoo/bandeja';
 import { createExperienceRegistry } from '@vuoo/experience-sdk';
 import { stacklesExperience } from '@vuoo/stackles';
 import { superautoramaExperience } from '@vuoo/superautorama';
@@ -10,4 +11,5 @@ export const experienceRegistry = createExperienceRegistry([
   stacklesExperience,
   alinhamaniaExperience,
   superautoramaExperience,
+  bandejaExperience,
 ]);

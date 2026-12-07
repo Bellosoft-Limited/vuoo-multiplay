@@ -14,12 +14,14 @@ export const experienceUis: ExperienceUiRegistry = {
   'vuoo.stackles': () => import('@vuoo/stackles/controller'),
   'vuoo.alinhamania': () => import('@vuoo/alinhamania/controller'),
   'vuoo.superautorama': () => import('@vuoo/superautorama/controller'),
+  'vuoo.bandeja': () => import('@vuoo/bandeja/controller'),
 };
 
 export const experienceDisplayUis: ExperienceUiRegistry = {
   'vuoo.typeshot': () => import('@vuoo/typeshot/display'),
   'vuoo.stackles': () => import('@vuoo/stackles/display'),
   'vuoo.superautorama': () => import('@vuoo/superautorama/display'),
+  'vuoo.bandeja': () => import('@vuoo/bandeja/display'),
 };
 
 export const experienceConfigEditors: ConfigEditorRegistry = {
