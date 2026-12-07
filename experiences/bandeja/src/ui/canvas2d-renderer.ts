@@ -1,7 +1,7 @@
 // The only Renderer for now: the 2D canvas API, with no dependency. It scales the scene to fit the host with
 // letterboxing and honours devicePixelRatio. The panel has a few dozen shapes, so it is redrawn whole every frame.
 import type { Renderer } from './renderer.js';
-import type { Scene, Shape, Stroke } from './scene.js';
+import type { RadialFill, Scene, Shape, Stroke } from './scene.js';
 
 type Context2d = CanvasRenderingContext2D;
 
@@ -25,9 +25,15 @@ function applyStroke(ctx: Context2d, stroke: Stroke): void {
   ctx.setLineDash(stroke.dash ? [...stroke.dash] : []);
 }
 
-function paint(ctx: Context2d, shape: { fill?: string; stroke?: Stroke }): void {
+function gradient(ctx: Context2d, fill: RadialFill): CanvasGradient {
+  const made = ctx.createRadialGradient(fill.x0, fill.y0, fill.r0, fill.x1, fill.y1, fill.r1);
+  for (const [offset, color] of fill.stops) made.addColorStop(offset, color);
+  return made;
+}
+
+function paint(ctx: Context2d, shape: { fill?: string | RadialFill; stroke?: Stroke }): void {
   if (shape.fill) {
-    ctx.fillStyle = shape.fill;
+    ctx.fillStyle = typeof shape.fill === 'string' ? shape.fill : gradient(ctx, shape.fill);
     ctx.fill();
   }
   if (shape.stroke) {
@@ -58,16 +64,25 @@ export function drawShape(ctx: Context2d, shape: Shape): void {
       paint(ctx, shape);
       return;
     }
-    case 'text':
+    case 'text': {
       ctx.font = `900 ${String(shape.size)}px ${FONT}`;
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+      // Centred on its ink, not on the font's em box ('middle'), which leaves digits off-centre in a hole.
+      ctx.textBaseline = 'alphabetic';
+      const metrics = ctx.measureText(shape.text);
+      const y = shape.y + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
+      if (shape.outline) {
+        applyStroke(ctx, shape.outline);
+        ctx.strokeText(shape.text, shape.x, y);
+      }
       ctx.fillStyle = shape.color;
-      ctx.fillText(shape.text, shape.x, shape.y);
+      ctx.fillText(shape.text, shape.x, y);
       return;
+    }
     case 'group':
       ctx.save();
       ctx.globalAlpha *= shape.alpha;
+      if (shape.dx || shape.dy) ctx.translate(shape.dx ?? 0, shape.dy ?? 0);
       for (const child of shape.children) drawShape(ctx, child);
       ctx.restore();
       return;

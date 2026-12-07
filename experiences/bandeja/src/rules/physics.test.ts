@@ -76,16 +76,17 @@ describe('stepBar', () => {
     const bar = { left: 400, right: 400 + MAX_TILT };
     const next = stepBar(bar, { left: 402, right: BAR_MAX }, 1);
     expect(next.left).toBe(402);
-    expect(next.right).toBeCloseTo(702);
+    expect(next.right).toBeCloseTo(402 + MAX_TILT);
     expect(next.right - next.left).toBeCloseTo(MAX_TILT);
   });
 
   it('pulls back both ends by equal shares when both move apart', () => {
-    const next = stepBar({ left: 300, right: 590 }, { left: BAR_MIN, right: BAR_MAX }, 1);
+    const right = 300 + MAX_TILT - 10;
+    const next = stepBar({ left: 300, right }, { left: BAR_MIN, right: BAR_MAX }, 1);
     // Each moved 6.67 apart; the excess of 3.33 is shared.
     expect(next.left).toBeCloseTo(300 - STEP + (2 * STEP - 10) / 2);
     expect(next.right - next.left).toBeCloseTo(MAX_TILT);
-    expect(300 - next.left).toBeCloseTo(next.right - 590);
+    expect(300 - next.left).toBeCloseTo(next.right - right);
   });
 
   it('applies the limit the same way with the left end higher', () => {

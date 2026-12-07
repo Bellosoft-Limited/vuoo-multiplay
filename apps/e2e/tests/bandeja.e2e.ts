@@ -61,13 +61,13 @@ test('two phones take the two ends, Ready starts the match, the slider lifts an 
   const screen = await openCreatorScreen(page, name, t('admin.experience.rooms.openOwn'));
   await expect(screen).toHaveAttribute('data-phase', 'lobby');
   await expect(screen.getByTestId('bandeja-seat-left')).toContainText(
-    game['bandeja.display.seatFree'],
+    game['bandeja.display.seatFree.left'],
   );
   const joinUrl = (await readQrCode(screen.getByTestId('bandeja-join').locator('svg'))) ?? '';
   expect(joinUrl).toMatch(/\/\?code=[A-Z0-9]{6}$/);
   await expect(screen.getByTestId('bandeja-join')).toContainText(joinUrl);
 
-  // The first phone takes the left end (fox), the second the right (panda); the big screen seats them.
+  // The first phone takes the left end, the second the right; the big screen seats them.
   const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
   const ana = await (await newContext({ ...devices['Pixel 7'] })).newPage();
   await joinPhone(ana, joinUrl, 'Ana', copy);

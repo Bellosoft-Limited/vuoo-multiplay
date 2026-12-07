@@ -77,6 +77,8 @@ export interface Match {
   ball: Ball | null;
   /** Steps both ends have been down while a lost ball waits; `null` when no ball is lost. */
   lostDownTicks: number | null;
+  /** The trap that took the lost ball, while it waits; `null` when it went off a side or no ball is lost. */
+  lostHole: number | null;
   /** Index into the panel's `targets` of the lit target. */
   target: number;
   score: number;
@@ -138,6 +140,7 @@ export function createMatch(settings: MatchSettings): Match {
     atLimit: false,
     ball: null,
     lostDownTicks: null,
+    lostHole: null,
     target: 0,
     score: 0,
     elapsedTicks: 0,
@@ -180,6 +183,7 @@ function toLobby(match: Match): void {
   match.atLimit = false;
   match.ball = null;
   match.lostDownTicks = null;
+  match.lostHole = null;
   match.result = null;
   for (const side of SIDES) {
     const seat = match.seats[side];
@@ -197,6 +201,7 @@ function beginCountdown(match: Match): MatchEvent[] {
   match.atLimit = false;
   match.ball = null;
   match.lostDownTicks = null;
+  match.lostHole = null;
   match.target = 0;
   match.score = 0;
   match.elapsedTicks = 0;
@@ -366,6 +371,7 @@ function finish(match: Match, completed: boolean): MatchEvent[] {
   match.phaseEndTick = match.tick + RESULTS_TICKS;
   match.ball = null;
   match.lostDownTicks = null;
+  match.lostHole = null;
   return [
     {
       kind: 'matchFinished',
@@ -387,6 +393,7 @@ export function closedHoles(match: Match): number[] {
 function loseBall(match: Match, cause: LossCause, hole: number | null): MatchEvent {
   match.ball = null;
   match.lostDownTicks = 0;
+  match.lostHole = hole;
   return {
     kind: 'ballLost',
     matchId: match.matchId,
@@ -442,6 +449,7 @@ function stepPlaying(match: Match): MatchEvent[] {
     if (match.lostDownTicks >= SPAWN_DELAY_TICKS) {
       match.ball = spawnBall(panel, match.bar);
       match.lostDownTicks = null;
+      match.lostHole = null;
     }
   } else {
     match.lostDownTicks = 0;

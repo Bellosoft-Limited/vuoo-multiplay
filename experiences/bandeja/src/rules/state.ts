@@ -29,6 +29,7 @@ function resultOf(match: Match): ResultWire | null {
 export function publicStateOf(match: Match): BandejaPublicState {
   const { ball, bar, seats } = match;
   const centre = ball ? ballCentre(bar, ball.x) : null;
+  const lowerBar = match.phase === 'playing' && ball === null && match.lostDownTicks !== null;
   const seat = (side: 'left' | 'right') => {
     const current = seats[side];
     return current
@@ -56,7 +57,8 @@ export function publicStateOf(match: Match): BandejaPublicState {
             graceEndTick: ball.protectedHole === null ? null : match.tick + ball.graceTicks,
           }
         : null,
-    lowerBar: match.phase === 'playing' && ball === null && match.lostDownTicks !== null,
+    lowerBar,
+    lostHole: lowerBar ? match.lostHole : null,
     target: match.target,
     score: match.score,
     targetsTotal: match.settings.panel.targets.length,

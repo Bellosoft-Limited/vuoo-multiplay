@@ -12,8 +12,8 @@ export const BAR_MIN = 60;
 export const BAR_MAX = 1140;
 /** Fastest an end moves towards the height its player asks for, at `speed` 1. */
 export const BAR_SPEED = 800;
-/** Largest difference between the heights of the two ends (25% of the panel height, about 17°). */
-export const MAX_TILT = 300;
+/** Largest difference between the heights of the two ends (about 42% of the panel height, about 27°). */
+export const MAX_TILT = 500;
 export const BAR_THICKNESS = 12;
 export const BALL_R = 18;
 /** The ball's acceleration along the bar is `G × speed × sin θ`. */

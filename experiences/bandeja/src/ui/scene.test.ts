@@ -6,12 +6,19 @@ import { BALL_R, BAR_MIN, SPAWN_GRACE_TICKS } from '../rules/physics.js';
 import {
   buildScene,
   COLORS,
+  effectProgress,
+  FALL_MS,
+  FRAME,
   graceLeft,
   litHole,
+  POP_MS,
+  SCENE_SIZE,
   scoredHoles,
   type Scene,
+  type SceneEffect,
   type SceneInput,
   type Shape,
+  WELLS,
 } from './scene.js';
 import { SIDE_COLORS } from './sides.js';
 
@@ -38,6 +45,8 @@ function input(overrides: Partial<SceneInput> = {}): SceneInput {
     target: 0,
     score: 0,
     lowerBar: false,
+    lostHole: null,
+    effects: [],
     timeMs: 0,
     targetLabel: 'Target',
     holeNumbers: ['1', '2', '3', '4'],
@@ -45,7 +54,7 @@ function input(overrides: Partial<SceneInput> = {}): SceneInput {
   };
 }
 
-/** Every shape, groups opened. */
+/** Every shape, groups opened. Shapes inside the panel keep their panel coordinates. */
 function flat(scene: Scene): Shape[] {
   const out: Shape[] = [];
   const walk = (shapes: readonly Shape[]) => {
@@ -58,28 +67,41 @@ function flat(scene: Scene): Shape[] {
   return out;
 }
 
+/** The shapes of the frame, around the panel. */
+const frameOf = (scene: Scene) => scene.shapes.filter((shape) => shape.kind !== 'group');
+
+/** The colours a circle is filled with: its colour, or the stops of its gradient. */
+const fillColors = (shape: Shape): string[] =>
+  shape.kind !== 'circle' || shape.fill === undefined
+    ? []
+    : typeof shape.fill === 'string'
+      ? [shape.fill]
+      : shape.fill.stops.map(([, color]) => color);
+
+/** Whether a hole at (x, y) is drawn with these colours. */
+const filledWith = (scene: Scene, x: number, y: number, color: string) =>
+  circlesAt(scene, x, y).some((shape) => fillColors(shape).includes(color));
+
 const circlesAt = (scene: Scene, x: number, y: number) =>
   flat(scene).filter((shape) => shape.kind === 'circle' && shape.x === x && shape.y === y);
 
 describe('bandeja scene', () => {
-  it('is the panel space, flipped so the panel y grows upwards', () => {
+  it('is the panel space inside its frame, flipped so the panel y grows upwards', () => {
     const scene = buildScene(input());
-    expect([scene.width, scene.height]).toEqual([PANEL_SPACE.width, PANEL_SPACE.height]);
-    // Hole 3 is a trap at y 800: drawn at canvas y 400.
-    const [trap] = circlesAt(scene, 300, PANEL_SPACE.height - 800);
-    expect(trap).toMatchObject({ kind: 'circle', r: 30, fill: COLORS.hole });
+    expect([scene.width, scene.height]).toEqual([SCENE_SIZE.width, SCENE_SIZE.height]);
+    expect(SCENE_SIZE.width).toBe(PANEL_SPACE.width + 2 * FRAME);
+    const panel = scene.shapes.find((shape) => shape.kind === 'group');
+    expect(panel).toMatchObject({ dx: FRAME, dy: FRAME });
+    // Hole 3 is a trap at y 800: drawn at canvas y 400, a dark well inside a raised rim.
+    const circles = circlesAt(scene, 300, PANEL_SPACE.height - 800);
+    expect(circles.map((shape) => (shape.kind === 'circle' ? shape.r : 0))).toEqual([36, 30]);
+    expect(filledWith(scene, 300, PANEL_SPACE.height - 800, WELLS.open.deep)).toBe(true);
   });
 
   it('lights only the current target, with its label, and checks the scored ones', () => {
     const scene = buildScene(input({ target: 1, score: 1 }));
-    const scored = circlesAt(scene, 200, PANEL_SPACE.height - 400);
-    expect(scored.some((shape) => shape.kind === 'circle' && shape.fill === COLORS.scored)).toBe(
-      true,
-    );
-    const lit = circlesAt(scene, 800, PANEL_SPACE.height - 500);
-    expect(lit.some((shape) => shape.kind === 'circle' && shape.fill === COLORS.litFill)).toBe(
-      true,
-    );
+    expect(filledWith(scene, 200, PANEL_SPACE.height - 400, COLORS.scored)).toBe(true);
+    expect(filledWith(scene, 800, PANEL_SPACE.height - 500, WELLS.lit.deep)).toBe(true);
     const label = flat(scene).find((shape) => shape.kind === 'text' && shape.text === 'Target');
     expect(label).toMatchObject({ x: 800 });
     // Above the hole: a smaller canvas y.
@@ -148,16 +170,107 @@ describe('bandeja scene', () => {
     ).toBe(true);
   });
 
-  it('draws walls, or dashed danger edges with open sides', () => {
-    const walls = flat(buildScene(input())).filter(
-      (shape) => shape.kind === 'rect' && shape.fill === COLORS.wall,
-    );
-    expect(walls).toHaveLength(2);
-    const open = flat(buildScene(input({ openSides: true })));
-    expect(open.some((shape) => shape.kind === 'rect' && shape.fill === COLORS.wall)).toBe(false);
+  it('frames the panel with walls on the sides; with open sides only the top and bottom rails, and danger edges', () => {
+    const walls = (scene: Scene) =>
+      frameOf(scene).flatMap((shape) =>
+        shape.kind === 'rect' && shape.fill === COLORS.wall ? [shape] : [],
+      );
+    // Closed: one piece around the whole panel.
+    expect(walls(buildScene(input()))).toEqual([
+      expect.objectContaining({ x: 0, y: 0, w: SCENE_SIZE.width, h: SCENE_SIZE.height }),
+    ]);
     expect(
-      open.filter((shape) => shape.kind === 'polyline' && shape.stroke?.color === COLORS.openEdge),
+      flat(buildScene(input())).some(
+        (shape) => shape.kind === 'polyline' && shape.stroke?.color === COLORS.openEdge,
+      ),
+    ).toBe(false);
+    // Open: nothing on the sides.
+    const open = buildScene(input({ openSides: true }));
+    expect(walls(open)).toEqual([
+      expect.objectContaining({ x: 0, y: 0, w: SCENE_SIZE.width, h: FRAME }),
+      expect.objectContaining({
+        x: 0,
+        y: SCENE_SIZE.height - FRAME,
+        w: SCENE_SIZE.width,
+        h: FRAME,
+      }),
+    ]);
+    expect(
+      flat(open).filter(
+        (shape) => shape.kind === 'polyline' && shape.stroke?.color === COLORS.openEdge,
+      ),
     ).toHaveLength(2);
+  });
+
+  it('rings the trap that took the ball in red while the bar comes down', () => {
+    const trapRings = (scene: Scene) =>
+      circlesAt(scene, 300, PANEL_SPACE.height - 800).filter(
+        (shape) => shape.kind === 'circle' && shape.stroke?.color === COLORS.trap,
+      );
+    const lost = buildScene(input({ lowerBar: true, lostHole: 3 }));
+    expect(trapRings(lost)).toHaveLength(1);
+    expect(filledWith(lost, 300, PANEL_SPACE.height - 800, WELLS.trap.deep)).toBe(true);
+    const number = flat(lost).find((shape) => shape.kind === 'text' && shape.text === '4');
+    expect(number).toMatchObject({ color: WELLS.trap.number });
+    // Once a new ball is in play, it is an ordinary hole again.
+    expect(trapRings(buildScene(input({ lowerBar: false, lostHole: 3 })))).toHaveLength(0);
+  });
+
+  it('a lost ball slides into the trap and shrinks away, standing in for the ball meanwhile', () => {
+    const fall: SceneEffect = { kind: 'fall', hole: 3, from: { x: 340, y: 790 }, startMs: 1000 };
+    const ballsAt = (timeMs: number) =>
+      flat(
+        buildScene(
+          input({ effects: [fall], timeMs, ball: { x: 500, y: 100, graceEndTick: null } }),
+        ),
+      )
+        .filter((shape) => shape.kind === 'circle' && shape.fill === COLORS.ball)
+        .map((shape) => (shape.kind === 'circle' ? shape : null));
+    // Before it starts the live ball is drawn; while it runs only the falling one.
+    expect(ballsAt(900)[0]).toMatchObject({ x: 500, r: BALL_R });
+    const early = ballsAt(1000)[0];
+    expect(early).toMatchObject({ x: 340, r: BALL_R });
+    const late = ballsAt(1000 + FALL_MS * 0.9)[0];
+    expect(late?.x).toBeCloseTo(300);
+    expect(late?.r ?? BALL_R).toBeLessThan(BALL_R / 2);
+    expect(effectProgress(fall, 1000 + FALL_MS)).toBeNull();
+    expect(ballsAt(1000 + FALL_MS)[0]).toMatchObject({ x: 500 });
+  });
+
+  it('a lost ball off a side drops out past it', () => {
+    const drop: SceneEffect = { kind: 'fall', hole: null, from: { x: -5, y: 300 }, startMs: 0 };
+    const ball = flat(buildScene(input({ openSides: true, effects: [drop], timeMs: 300 }))).find(
+      (shape) => shape.kind === 'circle' && shape.fill === COLORS.ball,
+    );
+    expect(ball?.kind === 'circle' && ball.x < -5 && ball.y > PANEL_SPACE.height - 300).toBe(true);
+  });
+
+  it('a point pops its text above the scored hole, rising and fading', () => {
+    const score: SceneEffect = { kind: 'score', hole: 0, text: '+1', startMs: 0 };
+    const pop = (timeMs: number) => {
+      const scene = buildScene(input({ target: 1, score: 1, effects: [score], timeMs }));
+      const group = scene.shapes
+        .flatMap((shape) => (shape.kind === 'group' ? shape.children : []))
+        .find(
+          (shape) =>
+            shape.kind === 'group' &&
+            shape.children.some((child) => child.kind === 'text' && child.text === '+1'),
+        );
+      const text = flat(scene).find((shape) => shape.kind === 'text' && shape.text === '+1');
+      return {
+        y: text?.kind === 'text' ? text.y : null,
+        alpha: group?.kind === 'group' ? group.alpha : null,
+        x: text?.kind === 'text' ? text.x : null,
+      };
+    };
+    const start = pop(50);
+    const end = pop(POP_MS * 0.9);
+    expect(start.x).toBe(200);
+    // Above the hole (smaller canvas y), higher and fainter as it goes.
+    expect(start.y ?? 0).toBeLessThan(PANEL_SPACE.height - 400);
+    expect(end.y ?? 0).toBeLessThan(start.y ?? 0);
+    expect(end.alpha ?? 1).toBeLessThan(start.alpha ?? 0);
+    expect(pop(POP_MS).y).toBeNull();
   });
 
   it('marks the bottom zone while a lost ball waits', () => {
@@ -188,7 +301,11 @@ describe('bandeja scene', () => {
       const ring = flat(scene).find(
         (shape) => shape.kind === 'circle' && shape.stroke?.color === COLORS.grace,
       );
-      const group = flat(scene).find((shape) => shape.kind === 'group');
+      const group = flat(scene).find(
+        (shape) =>
+          shape.kind === 'group' &&
+          shape.children.some((child) => child.kind === 'circle' && child.fill === COLORS.ball),
+      );
       return {
         r: ring?.kind === 'circle' ? ring.r : null,
         alpha: group?.kind === 'group' ? group.alpha : null,

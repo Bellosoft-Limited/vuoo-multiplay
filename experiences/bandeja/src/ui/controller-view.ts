@@ -253,7 +253,7 @@ export function mountBandejaController(element: HTMLElement, context: Context): 
   ready.append(readyCheck, readyLabel, readyUndo);
   message.append(title, big, body, ready);
 
-  const banner = el(doc, 'div', 'bdj-banner', t('bandeja.controller.lowerBar'));
+  const banner = el(doc, 'div', 'bdj-banner');
   banner.setAttribute('role', 'status');
 
   // Countdowns and the wait for a partner cover the whole phone without moving the slider under them; touches go
@@ -404,7 +404,7 @@ export function mountBandejaController(element: HTMLElement, context: Context): 
     head.hidden = view.side === null;
     if (view.side && iconSide !== view.side) {
       iconSide = view.side;
-      iconBox.replaceChildren(createSideIcon(doc, view.side));
+      iconBox.replaceChildren(createSideIcon(doc, view.side, color.ink));
     }
     if (view.side) {
       who.textContent = t(
@@ -439,6 +439,7 @@ export function mountBandejaController(element: HTMLElement, context: Context): 
     slider.showReal(view.endLevel, view.atLimit);
 
     banner.hidden = !(screen === 'playing' && view.lowerBar);
+    if (!banner.hidden) banner.textContent = t(`bandeja.controller.lowerBar.${view.lostIn}`);
     message.hidden = live;
     renderMessage(view);
     renderOverlay(view);

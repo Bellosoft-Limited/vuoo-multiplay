@@ -16,6 +16,7 @@ function state(overrides: Partial<BandejaPublicState> = {}): BandejaPublicState 
     bar: { left: 100, right: 100, atLimit: false },
     ball: { x: 500, y: 130, graceEndTick: null },
     lowerBar: false,
+    lostHole: null,
     target: 0,
     score: 0,
     targetsTotal: 5,

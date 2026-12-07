@@ -60,3 +60,21 @@ export function createClockIcon(doc: Document): SVGSVGElement {
   svg.classList.add('bdj-clock');
   return svg;
 }
+
+/** A speaker in the text colour: with sound waves when the sound is on, crossed out when it is off. */
+export function createSoundIcon(doc: Document, on: boolean): SVGSVGElement {
+  const speaker: IconShape = [
+    'path',
+    { d: 'M4 9 H8 L13 4.5 V19.5 L8 15 H4 Z', fill: 'currentColor', stroke: 'none' },
+  ];
+  const marks: IconShape[] = on
+    ? [
+        ['path', { d: 'M16 9 Q18 12 16 15', 'stroke-width': '2', ...STROKE }],
+        ['path', { d: 'M18.5 6.5 Q22.5 12 18.5 17.5', 'stroke-width': '2', ...STROKE }],
+      ]
+    : [
+        ['line', { x1: '16', y1: '9', x2: '22', y2: '15', 'stroke-width': '2', ...STROKE }],
+        ['line', { x1: '22', y1: '9', x2: '16', y2: '15', 'stroke-width': '2', ...STROKE }],
+      ];
+  return drawIcon(doc, [speaker, ...marks], 24);
+}
