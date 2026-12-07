@@ -1,0 +1,439 @@
+# Bandeja Cooperativa — Game Design Document
+
+Two players, one bar, one ball. Each player holds one end of the bar from their phone, and together they lift and
+balance it to carry the ball into the lit hole on the big screen. Nobody scores alone.
+
+- Ticket: CIAT-359.
+- Built as a VUOO experience: [adding-a-game.md](../../docs/guides/adding-a-game.md),
+  [experience-sdk.md](../../docs/experience-sdk.md). Starting point: `experiences/template`. Closest reference game:
+  `experiences/superautorama` (server physics loop, analog input from the phone, configurable level).
+- Visual reference: the mockup attached to the ticket (dark panel with holes, the bar across it, one gauge per
+  player at each side, the pair's score and the clock on top). There is no Figma; the UI is tuned with the team
+  after the MVP.
+
+## 1. Overview and pillars
+
+|              |                                                               |
+| ------------ | ------------------------------------------------------------- |
+| Genre        | Cooperation, coordination, dexterity                          |
+| Players      | Exactly 2, on the same team                                   |
+| Match length | 90 s by default (configurable)                                |
+| Screens      | Big screen (panel, bar, ball) + one phone per player (slider) |
+| Language     | `pt-BR` and `en-GB` UI catalogs; no game content to translate |
+
+Pillars:
+
+1. **Only together.** Each player moves only their own end. The ball rolls towards the lower end, so any move by
+   one player changes the other's problem. What researchers study is fine synchrony between two people who only
+   score together.
+2. **One target at a time, higher each time.** One hole is lit; the others are traps. Progress is visible and
+   rising.
+3. **Parameters, not code.** Panels (hole positions and target order) and speed come from the room configuration,
+   so researchers can build levels by hand or generate them without a new release.
+4. **No personal data.** Players are a side (left or right) and the nickname they typed.
+
+## 2. Platform fit
+
+| Item                  | Decision                                                                             |
+| --------------------- | ------------------------------------------------------------------------------------ |
+| Key / namespace       | `vuoo.bandeja` / `bandeja`                                                           |
+| Package / folder      | `@vuoo/bandeja` / `experiences/bandeja`                                              |
+| CSS prefix            | `bdj-`                                                                               |
+| Title                 | "Bandeja Cooperativa" (`pt-BR`), "Cooperative Tray" (`en-GB`)                        |
+| Presentation          | `{ display: 'required', creator: 'display' }`                                        |
+| Capabilities          | `multiplayer`, `controller` (no `pause`)                                             |
+| Catalog               | `players: { min: 2, max: 2 }`, `locales: ['pt-BR', 'en-GB']`                         |
+| Host actions          | Start match; End match (with confirmation)                                           |
+| Phone shows the panel | No (`SHARED_ON_PHONE = false`)                                                       |
+
+**Seats and sides.** The first player to join takes the **left** end, the second the **right** end. A player keeps
+their side for the whole room session, across reconnections. `players.max: 2` caps the seats, so a third person
+cannot join; the next pair joins when the current one leaves the room. A seat freed by a leaving player goes to the
+next player who joins.
+
+| Side  | Icon  | Colour            |
+| ----- | ----- | ----------------- |
+| Left  | Fox   | Orange `#E8731A`  |
+| Right | Panda | Slate `#4A5A70`   |
+
+The icons are SVG assets of the game (`src/assets/`); the platform has no avatars. The nickname is shown under the
+icon. Colours are starting values; check contrast on the dark panel when implementing.
+
+**Operational note.** A player who closes the browser instead of leaving keeps the seat for the platform's
+reconnection window (60 s, `REALTIME_RESUME_WINDOW_MS`). Event staff should ask pairs to leave the room from the
+phone.
+
+## 3. Core loop and match flow
+
+```text
+LOBBY ──both Ready, or Start match (host)──▶ COUNTDOWN ──3 s──▶ PLAYING ──time up / all targets──▶ RESULTS ──10 s──▶ LOBBY
+  ▲                                              │                 │  ▲
+  │                                              │      disconnect │  │ back + 3 s countdown
+  │                                              │                 ▼  │
+  │                                              │               PAUSED
+  └──────── End match (host) / a player leaves ──┴─────────────────┘        (match discarded, no results)
+```
+
+- **Lobby.** The room opens here (the platform starts the experience when the room opens). The big screen shows the
+  panel, the join QR Code (large), both seats and the room leaderboard (§8). The bar stays at the bottom: there is
+  no practice before a match, and `end.set` is refused. Each phone has a **Ready** toggle; a
+  player may take it back while in the lobby. When both seated players are connected and ready, the countdown
+  starts. The host action **Start match** starts it without waiting for Ready, but still needs both seats filled
+  and connected; otherwise it is `COMMAND_NOT_ALLOWED`. Ready flags are cleared when a match starts, so each match
+  needs a new Ready.
+- **Countdown.** 3-2-1-go. Both ends are **locked at the bottom**, so every pair starts from the same position.
+  Slider moves during the countdown are stored and apply from "go". At "go" the ball appears at the centre of the
+  bar and the first target lights up. A disconnect during the countdown cancels it and returns to the lobby.
+- **Playing.** The clock runs from `durationSec` down to zero. One target is lit at a time, in the order of the panel
+  (§6). Ball in the lit target: +1 point and the next target lights up. Ball in any other hole (or off a side, with
+  `openSides`): the ball is lost and the lit target stays the same (§5).
+- **Paused.** If a player disconnects, physics and the clock freeze and every screen shows "Waiting for partner".
+  When the player is back, a 3 s countdown runs and play resumes from the frozen state. The ends do not move during
+  the pause or its countdown; slider moves are stored and apply when play resumes.
+- **End.** The match ends when the clock reaches zero, or as soon as the last target is scored; then the remaining
+  time is recorded.
+- **Results.** Shown for 10 s: score, targets total, and the remaining time when the pair completed the panel. Then
+  back to the lobby; the pair stays seated and may play again by pressing Ready.
+- **Discarded matches.** **End match** (host action with confirmation, from countdown, playing or paused) and a
+  player leaving the room (explicit exit or the reconnection window expiring) end the match without results: it is
+  not shown and does not enter the leaderboard. An interrupted match is not comparable with the others.
+
+## 4. Controls
+
+The phone is portrait. One large **vertical slider** fills most of the screen: the higher the thumb, the higher the
+player's end of the bar.
+
+- The slider has two markers:
+  - the **thumb**: the height the player asks for (where the finger put it);
+  - the **end marker**: the real height of the player's end, read from the public state, which "chases" the thumb
+    at the bar's speed and stops at the tilt limit (§5).
+
+  The gap between the two tells the player how much they are lifting or lowering, and that the bar is held by the
+  tilt limit.
+- The thumb **stays where it is released**; it does not spring back. Tapping the track moves the thumb there.
+- The phone sends `bandeja.end.set { level: 0..1000, seq }`. `0` is the lowest height, `1000` the highest.
+- Sent only when the level changes; the client coalesces to at most 8 commands per second (125 ms minimum gap,
+  latest value wins), below the platform limit of 10 per second per participant. Same pattern as Super Autorama's
+  `ui/input-sender.ts` (copied and adapted; a game never imports another game).
+- The server keeps the last level per side and accepts only a higher `seq` (out-of-order and duplicate sends are
+  ignored).
+- Pointer handling follows Super Autorama and Stackles (`pointerdown`/`pointermove`/`pointerup`/`pointercancel`/
+  `lostpointercapture` with pointer capture).
+- The phone vibrates (`navigator.vibrate`, where supported) when the pair scores and when the ball is lost.
+
+## 5. Physics
+
+The server is the only authority: it simulates at a fixed 60 Hz step and publishes state at 20 Hz. The phone sends
+only the height it asks for.
+
+**Space.** The panel is a fixed virtual space of **1000 × 1200** (width × height). `x` grows to the right and `y`
+grows **upwards from the bottom**, so "higher" is a larger `y` in the configuration as well. The big screen scales
+and flips it to fit.
+
+**Bar.** The bar spans the whole width: its left end is at `x = 0`, its right end at `x = 1000`. Its state is the
+height of each end, `hL` and `hR`, between `BAR_MIN` and `BAR_MAX`. Each step:
+
+- target height of a side: `BAR_MIN + level / 1000 × (BAR_MAX − BAR_MIN)`;
+- each end moves towards its target by at most `BAR_SPEED × speed × dt`;
+- **tilt limit**: `|hR − hL| ≤ MAX_TILT`. If the proposed move exceeds it, every end that moved **away** from the
+  other is pulled back by an equal share until the difference is exactly `MAX_TILT`; an end that moved towards the
+  other is never pulled back. So the end of whoever tries to pass the limit stops, and it does not drag the
+  partner's end. At the limit the big screen draws the bar in a warning colour.
+
+**Ball.** The ball rests on the bar. Its state is its horizontal position `x` and its speed `v` along the bar. With
+`θ = atan2(hR − hL, 1000)`:
+
+- `a = −G × speed × sin θ − FRICTION × v` (it rolls towards the lower end);
+- `v = clamp(v + a × dt, −V_MAX, V_MAX)`; `x += v × cos θ × dt`;
+- its centre is on the bar at `x`, raised by `BALL_R + BAR_THICKNESS / 2` along the bar's normal.
+
+**Sides.**
+
+- `openSides: false` (default): walls. When the ball's edge reaches `x = BALL_R` or `x = 1000 − BALL_R`, it bounces
+  back with `v = −v × WALL_RESTITUTION`. It never leaves the bar.
+- `openSides: true`: no walls. When the ball's centre passes an end (`x < 0` or `x > 1000`), it is lost
+  (cause `side`).
+
+**Capture.** The ball falls into a hole whenever its centre passes over the hole, whatever its speed: when the
+segment its centre moved along during the step comes within `holeRadius` of the hole's centre. The segment check
+covers both rolling and being carried up or down by the bar, so a fast ball cannot skip a hole.
+
+- Lit target: +1 point (event `target.scored`), the next target lights up, and a new ball appears at once at the
+  centre of the bar, where the bar is. If that was the last target, the match ends. The new ball may appear over a
+  hole; then it is protected (below).
+- Any other hole: the ball is lost (cause `hole`).
+
+**Spawn protection.** A ball that appears with its centre over a hole is **protected from that hole only**: it does
+not fall into it. Every other hole captures it as usual. The protection ends at the first of:
+
+- the ball's centre is no longer over that hole: from then on it is an ordinary ball;
+- `SPAWN_GRACE_MS` pass with the ball still over that hole: it falls into it under the capture rule (lost in a trap;
+  a point in the lit target, which the pair "kept" there).
+
+A ball that appears clear of every hole is never protected. The protection cannot be used to cross traps: it covers
+only the hole the ball appeared over, and only until the ball leaves it.
+
+**Lost ball.** No ball is in play until **both ends are in the bottom zone** (`hL ≤ BOTTOM_ZONE` and
+`hR ≤ BOTTOM_ZONE`); meanwhile the big screen says "Lower the bar". Once both are down, the new ball appears at the
+centre of the bar after `SPAWN_DELAY_MS`. The lit target stays the same; the only penalty is the time lost. No hole
+lies in the bottom band (§6), so a ball after a loss never appears over a hole.
+
+**Time.** All times are in server simulation time (steps × 1000 / 60), counted from "go". The clock does not run
+while paused.
+
+Starting values (all constants in `rules/physics.ts`, tuned in playtests; units are virtual pixels):
+
+| Constant           | Start value | Notes                                                              |
+| ------------------ | ----------- | ------------------------------------------------------------------ |
+| `BAR_MIN`          | 60 px       | Lowest end height                                                  |
+| `BAR_MAX`          | 1140 px     | Highest end height                                                 |
+| `BAR_SPEED`        | 400 px/s    | Full height in about 2.7 s at `speed` 1                            |
+| `MAX_TILT`         | 300 px      | 25% of the panel height (about 17°)                                |
+| `BAR_THICKNESS`    | 12 px       |                                                                    |
+| `BALL_R`           | 18 px       |                                                                    |
+| `G`                | 900 px/s²   | At the tilt limit the ball gains about 260 px/s²                   |
+| `FRICTION`         | 0.6 /s      | Linear damping                                                     |
+| `V_MAX`            | 900 px/s    | 15 px per step: no tunnelling past a 24 px hole                    |
+| `WALL_RESTITUTION` | 0.3         |                                                                    |
+| `BOTTOM_ZONE`      | 120 px      | Both ends at or below it count as "down"                           |
+| `SPAWN_DELAY_MS`   | 500 ms      |                                                                    |
+| `SPAWN_GRACE_MS`   | 3000 ms     | Spawn protection                                                   |
+
+`speed` (§9) multiplies `G` and `BAR_SPEED`: above 1 the whole game is faster and harder.
+
+## 6. Panel model
+
+**Panel.** A panel is a list of holes with one radius for all of them, and the order in which targets light up:
+
+```json
+{
+  "holeRadius": 30,
+  "holes": [
+    [250, 380],
+    [700, 420],
+    [480, 560],
+    [180, 700],
+    [820, 760],
+    [500, 900]
+  ],
+  "targets": [1, 3, 5]
+}
+```
+
+- `holes`: `[x, y]` of each hole's centre, in the 1000 × 1200 space (`y` from the bottom), whole numbers.
+- `holeRadius`: the radius of every hole.
+- `targets`: indices into `holes` (0-based), in the order they light up. Every other hole is a trap. Targets do not
+  have to rise; the presets rise.
+
+**Validation** (thresholds in `PANEL_LIMITS`, `src/rules/panel.ts`; refused at room creation with
+`INVALID_CONFIGURATION`, from a `superRefine` that `src/index.ts` adds to the configuration schema):
+
+- 1–60 holes; `holeRadius` an integer from 24 to 50 (larger than the ball, so it can fall in);
+- 1–30 targets, distinct, each a valid index;
+- every hole entirely inside the panel horizontally (`holeRadius ≤ x ≤ 1000 − holeRadius`) and reachable
+  (`y ≤ BAR_MAX`, `y + holeRadius ≤ 1200`);
+- every hole entirely above the **bottom band** (`y − holeRadius ≥ 240`), where the ball appears after a loss;
+- the edges of any two holes at least 20 px apart (no overlapping holes).
+
+Each issue has a stable `code`, its numbers (`params`) and the holes it concerns, so the phase 2 panel editor can
+phrase it in the creator's language and mark it. The platform answers an invalid configuration with the field path
+only. The English `message` of an issue is a diagnostic for developers.
+
+**Presets.** Three built-in panels in `rules/panels/`, each validated by tests. Targets rise in all three:
+
+| Preset              | Character                                                                      | Holes | Radius | Targets |
+| ------------------- | ------------------------------------------------------------------------------ | ----- | ------ | ------- |
+| `easy`              | Few, widely spaced traps; targets alternate sides                              | ~12   | 34     | 5       |
+| `classic` (default) | A mix of traps between targets, as in the mockup                               | ~24   | 30     | 8       |
+| `hard`              | Dense traps, often right above the previous target; targets zig-zag across     | ~36   | 28     | 10      |
+
+The exact coordinates are designed during implementation and reviewed in the playtest (O2).
+
+**Custom panels.** With `panelPreset: 'custom'`, the `panel` field is required and is filled as JSON in the
+room-creation form (the visual editor comes in phase 2). `panel` with any preset other than `custom` is refused, so a
+pasted panel is never silently ignored.
+
+## 7. Screens
+
+### Big screen (`ui/display.ts`)
+
+Layout after the mockup:
+
+- **Top bar**: both side icons and "Left nickname & Right nickname · cooperative mode" on the left; "Pair's score"
+  and the score in the middle; the clock (`m:ss`) and a "Speed ×1.0" badge on the right.
+- **Side columns**: for each side, the icon, the nickname and a vertical gauge with a marker at that end's current
+  height. A disconnected player's column is dimmed.
+- **Panel** (centre, a canvas): the holes; the lit target with a pulsing ring and a "Target N" label; scored targets
+  marked with a green check; the bar with a triangle handle at each end (warning colour at the tilt limit); the
+  ball. A protected ball (§5) blinks, with a ring around it that closes as its protection runs out.
+- **Overlays**: countdown 3-2-1-go; "Lower the bar" while a lost ball waits; "Waiting for partner" while paused;
+  results.
+- **Lobby**: the join QR Code large (from `context.join` with `createJoinQr`), the two seats (empty, joined, ready)
+  and the room leaderboard (§8). During a match the QR Code is small in a corner.
+- Interpolates the published states about 60 ms in the past for smooth motion (as Super Autorama and Stackles do).
+- The panel geometry is not sent in the state: the big screen resolves it from the configuration
+  (`context.configuration`) with the same `rules/` code as the server.
+
+### Phone (`ui/controller.ts`)
+
+The background is the player's side colour, with the side icon. It shows:
+
+| State               | Phone shows                                                       |
+| ------------------- | ----------------------------------------------------------------- |
+| Lobby, alone        | "You are on the left/right", waiting for a partner                |
+| Lobby, pair seated  | The Ready toggle and the partner's status                         |
+| Countdown           | The countdown; the slider is already live (stored until "go")     |
+| Playing             | The slider (§4), score and clock                                  |
+| Paused              | "Waiting for partner"; the slider stays live (stored until resume)|
+| Results             | Score, targets total and remaining time, until the lobby returns  |
+
+Every string goes through `context.t()`.
+
+## 8. Results and leaderboard
+
+- **Match result**: score, targets total, whether the panel was completed, the remaining time when it was, and the
+  time of the last point.
+- **Room leaderboard**, for the room session, shown on the big screen in the lobby and on the results. One entry
+  per finished match: a pair that plays again gets a new entry each time. Order:
+  1. matches that scored every target first, by more remaining time;
+  2. then the others by more points;
+  3. equal points: the earlier last point first.
+
+  Each entry shows both nicknames, the score and the remaining time when completed. When a player of the pair leaves
+  the room, the pair's entries keep their numbers but lose the nicknames and ids (ADR-0012: a departed player is
+  removed from the public state); the screens show "Pair N" instead, numbered in the order pairs first appeared, so
+  every entry of the same pair shows the same N. It resets when the room restarts. The configuration is fixed for
+  the room, so every entry is on the same panel and speed. The big screen shows the top 10.
+
+## 9. Configuration
+
+One flat `configurationSchema` (strict Zod object) in `src/contracts.ts`, so the room-creation form can render it.
+Empty fields take the defaults. Each field's label and help (`.meta({ title, description })`) and each option's label
+(`x-vuoo-option-labels`) are keys of the game catalogs, `bandeja.config.<field>.title`, `.description` and
+`.option.<value>` (ADR-0018); the conformance test checks that every one exists in both locales.
+
+| Field         | Form input                 | Default   | Range / values                                                  |
+| ------------- | -------------------------- | --------- | --------------------------------------------------------------- |
+| `panelPreset` | enum                       | `classic` | `easy`, `classic`, `hard`, `custom`                             |
+| `panel`       | JSON (editor in phase 2)   | —         | §6; required if, and only if, `panelPreset` is `custom`         |
+| `durationSec` | integer                    | 90        | 30–300                                                          |
+| `speed`       | number                     | 1.0       | 0.5–2.0; multiplies ball gravity and bar speed                  |
+| `openSides`   | boolean                    | `false`   | The ball is lost when it rolls off an end of the bar            |
+
+Difficulty levels are combinations of these fields; there is no separate difficulty field.
+
+## 10. Commands, events and state
+
+| Name                    | Kind                  | Actor       | Payload                                                                          |
+| ----------------------- | --------------------- | ----------- | -------------------------------------------------------------------------------- |
+| `bandeja.end.set`       | command               | participant | `{ level: int 0..1000, seq: int ≥ 0 }`                                           |
+| `bandeja.ready.set`     | command               | participant | `{ ready: boolean }`                                                             |
+| `bandeja.match.start`   | command (host action) | host        | `{}`                                                                             |
+| `bandeja.match.end`     | command (host action) | host        | `{}`                                                                             |
+| `bandeja.match.started` | event                 | —           | `{ matchId, left: participantId, right: participantId }`                         |
+| `bandeja.target.scored` | event                 | —           | `{ matchId, target: int, hole: int, elapsedMs }`                                 |
+| `bandeja.ball.lost`     | event                 | —           | `{ matchId, cause: 'hole' \| 'side', hole: int \| null, elapsedMs }`             |
+| `bandeja.match.finished`| event                 | —           | `{ matchId, score, targetsTotal, completed, remainingMs \| null, lastScoreMs \| null }` |
+| `bandeja.match.discarded` | event               | —           | `{ matchId, reason: 'host' \| 'left' }`                                          |
+
+Rejections (`COMMAND_NOT_ALLOWED`): `end.set` from a player without a seat, or outside countdown, playing and paused;
+`ready.set` outside the lobby; `match.start` outside the lobby or without both seats filled and connected;
+`match.end` in the lobby or the results.
+
+Events are for the screens (effects, vibration); the public state alone must be enough to draw the match.
+`match.started` is emitted when the countdown begins; "go" is the phase change to `playing`.
+
+**No telemetry in this phase.** Research metrics will be defined by the researchers; there are no metrics events or
+input logs now. The rules keep the ends, the ball and the levels per step, so recording can be added later without
+changing them.
+
+**State.** Public state, defined in `src/contracts.ts` (positions as integers): phase (`lobby`, `countdown`,
+`playing`, `paused`, `results`), match id, tick, the countdown and resume end ticks, the clock (remaining ms), the
+seats (participant id, nickname, online, ready, per side), `hL` and `hR`, whether the bar is at the tilt limit, the
+ball (`x`, `y`, and the tick its protection ends, if protected) or `null` with the "lower the bar" flag, the lit target index, the score and targets total, the
+result and the leaderboard when relevant. Private state per player: side, phase, ready, and the result: enough for a
+reloaded phone to resume. The phone reads its end's real height from the public state.
+
+## 11. Architecture mapping
+
+Copied from `experiences/template` and renamed (`template` → `bandeja`, `Template*` → `Bandeja*`, `tpl-` → `bdj-`).
+
+```text
+experiences/bandeja/src/
+├── index.ts                 # manifest (§2), commands, events, create(); panel validation in the configuration
+├── contracts.ts             # configuration schema (§9), command/event schemas (§10), wire state
+├── catalogs.ts, locales/    # pt-BR, en-GB
+├── assets/                  # icon.svg (catalog), fox.svg, panda.svg
+├── rules/                   # pure: no timers, DOM or I/O
+│   ├── panel.ts             # panel model, PANEL_LIMITS, validatePanel
+│   ├── panels/              # the three presets
+│   ├── physics.ts           # one 60 Hz step: ends, tilt limit, ball, walls, capture
+│   ├── match.ts             # lobby → countdown → playing ⇄ paused → results; seats, ready, end rules
+│   └── leaderboard.ts       # one entry per match, ranking, pair numbering
+├── server/bandeja.ts        # Experience adapter: injected scheduler and clock, commands, publishing
+├── ui/
+│   ├── display.ts           # mount(); HUD, side columns, QR Code, interpolation buffer
+│   ├── scene.ts             # pure: (panel, state, time) → Scene
+│   ├── renderer.ts          # Renderer interface
+│   ├── canvas2d-renderer.ts # the only Renderer for now
+│   ├── controller.ts        # mount(); phone screens (§7)
+│   └── input-sender.ts      # coalesced level sending (§4)
+└── conformance.test.ts
+```
+
+- The server loop follows Super Autorama: `setInterval` behind an injected `Scheduler`, a fixed-step accumulator
+  with bounded catch-up, and timers cleared in `stop()` and `dispose()`. Tests drive it with a fake clock.
+- Rendering seam as in Super Autorama §12: `ui/scene.ts` is pure and unit-tested; the canvas 2D renderer draws it.
+  A rendering library would need an ADR.
+- Registration: `apps/server/src/experiences.ts`, `apps/web/src/experiences.ts` (controller and display),
+  `apps/web/src/experience-catalogs.ts`, `apps/display/src/experiences.ts`; and `@vuoo/bandeja` as a `workspace:*`
+  dependency of `apps/server`, `apps/web`, `apps/e2e` and `apps/display`.
+
+## 12. Delivery
+
+1. This GDD, reviewed before any code.
+2. One pull request for the MVP, in commits by layer: skeleton (copy, rename, registered as `hidden`) → rules →
+   server → phone → big screen → locales, `listed` in the menu and E2E. The game appears in the menu only in the
+   last commit.
+
+**Phase 2** (after the MVP): a visual panel editor in the room-creation form (as Super Autorama's track editor),
+obstacles, a radius per hole, more presets, and UI tuning with the team. Each new optional field is a minor
+version.
+
+**Out of scope**: research metrics (defined by the researchers later), a queue of pairs, and a leaderboard across
+rooms or events (a platform feature).
+
+## 13. Open questions
+
+- **O1 — physics constants.** All values in §5 are starting points, tuned in playtests.
+- **O2 — preset layouts.** Coordinates are designed during implementation and reviewed in the playtest.
+
+## 14. Acceptance checklist
+
+### MVP
+
+- [ ] The creator opens a room; the big screen shows the `classic` panel, the QR Code and two empty seats.
+- [ ] The first phone takes the left side (fox), the second the right (panda); a third cannot join; sides are kept
+      across reconnection.
+- [ ] Both Ready → countdown → playing; Start match (host) starts without Ready; neither starts with one seat empty
+      or a player offline.
+- [ ] During the countdown the ends stay at the bottom; the slider moved during it applies from "go".
+- [ ] Each phone moves only its end, which chases the thumb at the bar's speed; the slider shows the thumb and the
+      real end height.
+- [ ] The tilt limit stops the end that tries to pass it, without moving the partner's end; the bar shows it.
+- [ ] The ball rolls towards the lower end and bounces at the walls; with `openSides` it is lost off an end.
+- [ ] Ball in the lit target: +1, next target lit, phones vibrate. Ball in another hole: lost, "Lower the bar",
+      a new ball only when both ends are down; same target.
+- [ ] A ball that appears over a hole after a score blinks with a closing ring and does not fall into that hole;
+      it becomes ordinary once it leaves the hole, falls into it after 3 s still over it, and falls into any other
+      hole as usual. A ball that appears clear of holes does not blink.
+- [ ] The match ends at zero or when the last target is scored, recording the remaining time; results for 10 s,
+      then the lobby.
+- [ ] A disconnect pauses physics and clock; the return resumes after 3 s. A player leaving, or End match,
+      discards the match.
+- [ ] The leaderboard lists every finished match, orders them as in §8 and shows "Pair N" after a pair leaves.
+- [ ] In the lobby the bar stays at the bottom whatever the sliders do.
+- [ ] All three presets render; an invalid `custom` panel is refused at room creation.
+- [ ] `durationSec`, `speed` and `openSides` change the match as specified.
+- [ ] Conformance suite (`runExperienceConformance`), `rules/` unit tests, server tests with a fake clock, and an
+      E2E in both locales pass.
