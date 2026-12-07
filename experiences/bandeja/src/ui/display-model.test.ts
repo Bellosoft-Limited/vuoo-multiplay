@@ -36,7 +36,7 @@ describe('bandeja display model', () => {
     expect(createDisplayModel().sample(0)).toBeNull();
   });
 
-  it('blends the bar and the ball between two states, about 60 ms in the past', () => {
+  it('blends the bar and the ball between two states, about 45 ms in the past', () => {
     const model = createDisplayModel();
     model.push(state({ tick: 0 }), 1000);
     model.push(

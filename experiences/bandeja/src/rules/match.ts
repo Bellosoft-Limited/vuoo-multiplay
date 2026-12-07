@@ -379,6 +379,11 @@ function finish(match: Match, completed: boolean): MatchEvent[] {
   ];
 }
 
+/** The targets already scored: closed, so the ball rolls over them (GDD §5). */
+export function closedHoles(match: Match): number[] {
+  return match.settings.panel.targets.slice(0, match.target);
+}
+
 function loseBall(match: Match, cause: LossCause, hole: number | null): MatchEvent {
   match.ball = null;
   match.lostDownTicks = 0;
@@ -406,7 +411,12 @@ function stepPlaying(match: Match): MatchEvent[] {
   match.atLimit = next.atLimit;
 
   if (match.ball) {
-    const outcome = stepBall(match.ball, before, match.bar, { panel, speed, openSides });
+    const outcome = stepBall(match.ball, before, match.bar, {
+      panel,
+      speed,
+      openSides,
+      closed: closedHoles(match),
+    });
     if (outcome.kind === 'offSide') {
       events.push(loseBall(match, 'side', null));
     } else if (outcome.kind === 'fell' && outcome.hole === panel.targets[match.target]) {
@@ -421,7 +431,9 @@ function stepPlaying(match: Match): MatchEvent[] {
       });
       match.target += 1;
       if (match.target >= panel.targets.length) return [...events, ...finish(match, true)];
-      match.ball = spawnBall(panel, match.bar);
+      // The new ball appears on the bar under the hole just scored, which is now closed.
+      const [holeX] = panel.holes[outcome.hole] ?? [];
+      match.ball = spawnBall(panel, match.bar, holeX, closedHoles(match));
     } else if (outcome.kind === 'fell') {
       events.push(loseBall(match, 'hole', outcome.hole));
     }

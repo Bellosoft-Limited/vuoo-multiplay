@@ -1,5 +1,5 @@
 // Bandeja Cooperativa server module (GDD §5, §10, §11): the adapter between the Runtime and the pure rules. It owns
-// the clock and the loop (a fixed 60 Hz step with bounded catch-up, state published at 20 Hz and at once on phase
+// the clock and the loop (a fixed 60 Hz step with bounded catch-up, state published at 30 Hz and at once on phase
 // changes and events), turns commands into rule calls and publishes only through the SDK context.
 import {
   ExperienceError,
@@ -57,8 +57,8 @@ const defaultScheduler: Scheduler = {
 };
 
 const STEP_MS = 1000 / TICKS_PER_SECOND;
-/** Steps per state publication: 60 Hz simulation, 20 Hz state. */
-const PUBLISH_EVERY = 3;
+/** Steps per state publication: 60 Hz simulation, 30 Hz state. */
+const PUBLISH_EVERY = 2;
 /** After a stall the loop catches up by at most this many steps; the rest of the lag is dropped. */
 const MAX_CATCH_UP = 5;
 
@@ -163,7 +163,7 @@ export function createBandeja(options: BandejaOptions = {}): Experience<BandejaC
       const phase = phaseOf(target);
       events.push(...stepMatch(target));
       sincePublish += 1;
-      // Phase changes (go, results, back to the lobby) and events go out at once; the rest at 20 Hz.
+      // Phase changes (go, results, back to the lobby) and events go out at once; the rest at 30 Hz.
       if (phaseOf(target) !== phase || sincePublish >= PUBLISH_EVERY) publishNow = true;
       behindMs -= STEP_MS;
       steps += 1;
@@ -213,7 +213,7 @@ export function createBandeja(options: BandejaOptions = {}): Experience<BandejaC
   }
 
   function level(participantId: string, payload: EndSetPayload): Promise<void> {
-    // Payload already validated by the Runtime; the new height goes out with the next 20 Hz publication.
+    // Payload already validated by the Runtime; the new height goes out with the next 30 Hz publication.
     const outcome = setLevel(currentMatch(), participantId, payload.level, payload.seq);
     return outcome ? Promise.reject(refused(outcome)) : Promise.resolve();
   }

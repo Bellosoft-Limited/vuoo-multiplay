@@ -79,6 +79,7 @@ export const COLORS = {
   openEdge: '#ff5a5f',
   hole: '#04060c',
   holeRim: '#2b3550',
+  holeNumber: '#8b98b8',
   lit: '#ffd166',
   litFill: '#3d3212',
   scored: '#2bb673',
@@ -123,8 +124,10 @@ export interface SceneInput {
   readonly lowerBar: boolean;
   /** Local time, for the pulse and the blink. */
   readonly timeMs: number;
-  /** "Target N" for the lit target, already translated. */
+  /** "Target" over the lit target, already translated. */
   readonly targetLabel: string;
+  /** The number written in each hole, by index, already formatted for the locale. */
+  readonly holeNumbers: readonly string[];
 }
 
 /** Canvas `y` of a panel height. */
@@ -177,7 +180,13 @@ function sides(openSides: boolean): Shape[] {
   return [edge(3), edge(PANEL_SPACE.width - 3)];
 }
 
-function hole(panel: PanelSpec, index: number): Shape[] {
+/** The hole's number, so players can tell each other which hole they mean. */
+function holeNumber(panel: PanelSpec, index: number, text: string, color: string): Shape {
+  const [x, y] = panel.holes[index] ?? [0, 0];
+  return { kind: 'text', x, y: flip(y), text, size: Math.round(panel.holeRadius * 0.9), color };
+}
+
+function hole(panel: PanelSpec, index: number, number: string): Shape[] {
   const [x, y] = panel.holes[index] ?? [0, 0];
   return [
     {
@@ -188,9 +197,11 @@ function hole(panel: PanelSpec, index: number): Shape[] {
       fill: COLORS.hole,
       stroke: { color: COLORS.holeRim, width: 4 },
     },
+    holeNumber(panel, index, number, COLORS.holeNumber),
   ];
 }
 
+/** A scored target: closed, the ball rolls over it (GDD §5). */
 function scored(panel: PanelSpec, index: number): Shape[] {
   const [x, y] = panel.holes[index] ?? [0, 0];
   const r = panel.holeRadius;
@@ -205,7 +216,13 @@ function scored(panel: PanelSpec, index: number): Shape[] {
   ];
 }
 
-function lit(panel: PanelSpec, index: number, timeMs: number, label: string): Shape[] {
+function lit(
+  panel: PanelSpec,
+  index: number,
+  timeMs: number,
+  label: string,
+  number: string,
+): Shape[] {
   const [x, y] = panel.holes[index] ?? [0, 0];
   const r = panel.holeRadius;
   const cy = flip(y);
@@ -229,6 +246,7 @@ function lit(panel: PanelSpec, index: number, timeMs: number, label: string): Sh
       fill: COLORS.litFill,
       stroke: { color: COLORS.lit, width: 6 },
     },
+    holeNumber(panel, index, number, COLORS.lit),
     { kind: 'text', x, y: labelY, text: label, size: LABEL_SIZE, color: COLORS.lit },
   ];
 }
@@ -303,11 +321,14 @@ export function buildScene(input: SceneInput): Scene {
   shapes.push(...sides(input.openSides));
   const done = new Set(scoredHoles(panel, input.phase, input.score));
   const current = litHole(panel, input.phase, input.target, input.score);
+  const numberOf = (index: number) => input.holeNumbers[index] ?? '';
   panel.holes.forEach((_, index) => {
     if (done.has(index)) shapes.push(...scored(panel, index));
-    else if (index !== current) shapes.push(...hole(panel, index));
+    else if (index !== current) shapes.push(...hole(panel, index, numberOf(index)));
   });
-  if (current !== null) shapes.push(...lit(panel, current, input.timeMs, input.targetLabel));
+  if (current !== null) {
+    shapes.push(...lit(panel, current, input.timeMs, input.targetLabel, numberOf(current)));
+  }
   shapes.push(...bar(input));
   if (input.ball) shapes.push(...ball(input, input.ball));
   return {

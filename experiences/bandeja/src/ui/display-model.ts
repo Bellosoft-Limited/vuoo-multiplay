@@ -1,11 +1,11 @@
 // Pure model of the big screen: a short buffer of published states, placed on a timeline by their simulation `tick`
-// and sampled about 60 ms behind the newest one, so the 20 Hz stream draws as smooth movement (as in Super
+// and sampled about 45 ms behind the newest one, so the 30 Hz stream draws as smooth movement (as in Super
 // Autorama). Only the bar and the ball move between states; everything else is read from a state as is.
 import { TICKS_PER_SECOND, type BandejaPublicState } from '../contracts.js';
 import type { Bar } from '../rules/physics.js';
 import type { SceneBall } from './scene.js';
 
-export const RENDER_DELAY_MS = 60;
+export const RENDER_DELAY_MS = 45;
 const MS_PER_TICK = 1000 / TICKS_PER_SECOND;
 /**
  * A state this much later than the clock estimate means a stall: re-synchronise. The server stops its loop in the

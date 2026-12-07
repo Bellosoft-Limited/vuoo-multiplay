@@ -2,7 +2,7 @@
 // the pair's score, the clock and the speed), a column per side (icon, nickname, status and a gauge with that end's
 // height), the join QR Code (large in the lobby, small during a match), the room leaderboard, and overlays on the
 // panel (countdowns, "Lower the bar", the wait for a partner, the result). It draws only what the server published,
-// interpolated ~60 ms in the past, and decides nothing. The panel comes from the configuration through the same
+// interpolated ~45 ms in the past, and decides nothing. The panel comes from the configuration through the same
 // `rules/` code as the server. Every text goes through `t()` and is set with `textContent`.
 import { createJoinQr, type ExperienceUiContext } from '@vuoo/experience-sdk/client';
 import { formatNumber } from '@vuoo/i18n';
@@ -150,6 +150,8 @@ export function mountBandejaDisplay(
   const number = (value: number) => formatNumber(context.locale, value);
   const configuration = configurationOf(context.configuration);
   const panel = panelOf(configuration);
+  /** Holes are numbered from 1 in the panel's order (bottom row first, left to right in the presets). */
+  const holeNumbers = panel.holes.map((_, index) => number(index + 1));
   const durationMs = configuration.durationSec * 1000;
   const model = createDisplayModel();
 
@@ -509,7 +511,8 @@ export function mountBandejaDisplay(
         score: state.score,
         lowerBar: state.lowerBar,
         timeMs: now,
-        targetLabel: t('bandeja.display.target', { number: number(state.target + 1) }),
+        targetLabel: t('bandeja.display.target'),
+        holeNumbers,
       }),
     );
     for (const side of SIDES) {

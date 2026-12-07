@@ -11,7 +11,7 @@ export const BAR_MIN = 60;
 /** Highest height of an end of the bar. */
 export const BAR_MAX = 1140;
 /** Fastest an end moves towards the height its player asks for, at `speed` 1. */
-export const BAR_SPEED = 400;
+export const BAR_SPEED = 800;
 /** Largest difference between the heights of the two ends (25% of the panel height, about 17°). */
 export const MAX_TILT = 300;
 export const BAR_THICKNESS = 12;
@@ -176,18 +176,33 @@ export function segmentEntry(from: Point, to: Point, centre: Point, radius: numb
   return t >= 0 && t <= 1 ? t : null;
 }
 
-/** The hole whose opening contains `point`, if any (holes never overlap, so there is at most one). */
-export function holeUnder(panel: PanelSpec, point: Point): number | null {
+/**
+ * The open hole whose opening contains `point`, if any (holes never overlap, so there is at most one). `closed`
+ * holes are skipped.
+ */
+export function holeUnder(
+  panel: PanelSpec,
+  point: Point,
+  closed: readonly number[] = [],
+): number | null {
   for (let hole = 0; hole < panel.holes.length; hole += 1) {
+    if (closed.includes(hole)) continue;
     if (distance(point, holeCentre(panel, hole)) <= panel.holeRadius) return hole;
   }
   return null;
 }
 
-/** A new ball at the centre of the bar, protected from the hole it appears over (GDD §5, "Spawn protection"). */
-export function spawnBall(panel: PanelSpec, bar: Bar): Ball {
-  const x = PANEL_SPACE.width / 2;
-  const protectedHole = holeUnder(panel, ballCentre(bar, x));
+/**
+ * A new ball on the bar at `x` (the centre by default), protected from the open hole it appears over, if any
+ * (GDD §5, "Spawn protection").
+ */
+export function spawnBall(
+  panel: PanelSpec,
+  bar: Bar,
+  x: number = PANEL_SPACE.width / 2,
+  closed: readonly number[] = [],
+): Ball {
+  const protectedHole = holeUnder(panel, ballCentre(bar, x), closed);
   return { x, v: 0, protectedHole, graceTicks: protectedHole === null ? 0 : SPAWN_GRACE_TICKS };
 }
 
@@ -195,6 +210,8 @@ export interface BallStepSettings {
   panel: PanelSpec;
   speed: number;
   openSides: boolean;
+  /** Holes the ball rolls over without falling in: the targets already scored (GDD §5). */
+  closed: readonly number[];
 }
 
 /**
@@ -207,7 +224,7 @@ export function stepBall(
   after: Bar,
   settings: BallStepSettings,
 ): BallOutcome {
-  const { panel, speed, openSides } = settings;
+  const { panel, speed, openSides, closed } = settings;
   const from = ballCentre(before, ball.x);
   const angle = barAngle(after);
   const acceleration = -G * speed * Math.sin(angle) - FRICTION * ball.v;
@@ -227,7 +244,7 @@ export function stepBall(
   const to = ballCentre(after, ball.x);
   let first: { hole: number; t: number } | null = null;
   for (let hole = 0; hole < panel.holes.length; hole += 1) {
-    if (hole === ball.protectedHole) continue;
+    if (hole === ball.protectedHole || closed.includes(hole)) continue;
     const t = segmentEntry(from, to, holeCentre(panel, hole), panel.holeRadius);
     if (t !== null && (first === null || t < first.t)) first = { hole, t };
   }

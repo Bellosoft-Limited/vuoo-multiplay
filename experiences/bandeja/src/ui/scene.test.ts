@@ -39,7 +39,8 @@ function input(overrides: Partial<SceneInput> = {}): SceneInput {
     score: 0,
     lowerBar: false,
     timeMs: 0,
-    targetLabel: 'Target 1',
+    targetLabel: 'Target',
+    holeNumbers: ['1', '2', '3', '4'],
     ...overrides,
   };
 }
@@ -70,7 +71,7 @@ describe('bandeja scene', () => {
   });
 
   it('lights only the current target, with its label, and checks the scored ones', () => {
-    const scene = buildScene(input({ target: 1, score: 1, targetLabel: 'Target 2' }));
+    const scene = buildScene(input({ target: 1, score: 1 }));
     const scored = circlesAt(scene, 200, PANEL_SPACE.height - 400);
     expect(scored.some((shape) => shape.kind === 'circle' && shape.fill === COLORS.scored)).toBe(
       true,
@@ -79,15 +80,15 @@ describe('bandeja scene', () => {
     expect(lit.some((shape) => shape.kind === 'circle' && shape.fill === COLORS.litFill)).toBe(
       true,
     );
-    const label = flat(scene).find((shape) => shape.kind === 'text');
-    expect(label).toMatchObject({ text: 'Target 2', x: 800 });
+    const label = flat(scene).find((shape) => shape.kind === 'text' && shape.text === 'Target');
+    expect(label).toMatchObject({ x: 800 });
     // Above the hole: a smaller canvas y.
     expect(label?.kind === 'text' && label.y < PANEL_SPACE.height - 500).toBe(true);
   });
 
   it('puts the label under a target near the top', () => {
     const scene = buildScene(input({ target: 2, score: 2 }));
-    const label = flat(scene).find((shape) => shape.kind === 'text');
+    const label = flat(scene).find((shape) => shape.kind === 'text' && shape.text === 'Target');
     expect(label?.kind === 'text' && label.y > PANEL_SPACE.height - 1150).toBe(true);
   });
 
@@ -100,7 +101,30 @@ describe('bandeja scene', () => {
     expect(scoredHoles(PANEL, 'results', 2)).toEqual([0, 1]);
     expect(scoredHoles(PANEL, 'countdown', 2)).toEqual([]);
     const scene = buildScene(input({ phase: 'lobby' }));
-    expect(flat(scene).some((shape) => shape.kind === 'text')).toBe(false);
+    expect(flat(scene).some((shape) => shape.kind === 'text' && shape.text === 'Target')).toBe(
+      false,
+    );
+  });
+
+  it('writes its number in every open hole, and a check in the scored ones instead', () => {
+    const numbers = (scene: Scene) =>
+      flat(scene).flatMap((shape) =>
+        shape.kind === 'text' && shape.text !== 'Target'
+          ? [{ text: shape.text, x: shape.x, y: shape.y }]
+          : [],
+      );
+    expect(numbers(buildScene(input({ phase: 'lobby' })))).toEqual([
+      { text: '1', x: 200, y: PANEL_SPACE.height - 400 },
+      { text: '2', x: 800, y: PANEL_SPACE.height - 500 },
+      { text: '3', x: 500, y: PANEL_SPACE.height - 1150 },
+      { text: '4', x: 300, y: PANEL_SPACE.height - 800 },
+    ]);
+    // Hole 0 scored: no number; hole 1 is lit and keeps its number.
+    expect(numbers(buildScene(input({ target: 1, score: 1 }))).map((entry) => entry.text)).toEqual([
+      '3',
+      '4',
+      '2',
+    ]);
   });
 
   it('draws the bar between the two ends, in the warning colour at the tilt limit, with a handle per side', () => {
