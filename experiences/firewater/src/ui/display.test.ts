@@ -1,0 +1,335 @@
+// @vitest-environment happy-dom
+import type {
+  ExperienceEvent,
+  ExperienceUiContext,
+  ExperienceUiJoin,
+  ExperienceUiSnapshot,
+} from '@vuoo/experience-sdk/client';
+import { createTestTranslator } from '@vuoo/experience-sdk/testing';
+import type { Locale } from '@vuoo/i18n';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { catalogs } from '../catalogs.js';
+import type { FirewaterPublicState } from '../contracts.js';
+import { levelTimeLimitMs } from '../rules/level.js';
+import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
+import { builtInLevel, lobbyPublicState } from '../rules/test-support.js';
+import { mount, mountFirewaterDisplay } from './display.js';
+import { RENDER_DELAY_MS } from './interpolation.js';
+import type { Renderer } from './renderer.js';
+import type { LayerName, Scene, Shape } from './scene.js';
+
+const JOIN: ExperienceUiJoin = { url: 'https://vuoo.test/j/ABC234', publicCode: 'ABC234' };
+const ROLES: FirewaterPublicState['roles'] = {
+  fire: { participantId: 'p-ana', nickname: 'Ana', online: true },
+  water: { participantId: 'p-bia', nickname: 'Bia', online: true },
+};
+
+function lobby(levelIndex = 1, roles: FirewaterPublicState['roles'] = ROLES): FirewaterPublicState {
+  const level = builtInLevel(levelIndex);
+  return lobbyPublicState({
+    level,
+    levelIndex,
+    hearts: 3,
+    timeLimitMs: levelTimeLimitMs(level),
+    roles,
+  });
+}
+
+function playing(overrides: Partial<FirewaterPublicState> = {}): FirewaterPublicState {
+  return { ...lobby(), phase: 'playing', attempt: 1, tick: 600, ...overrides };
+}
+
+function harness(
+  state: unknown,
+  options: { locale?: Locale; join?: ExperienceUiJoin | null } = {},
+) {
+  const locale = options.locale ?? 'en-GB';
+  let snapshot: ExperienceUiSnapshot<FirewaterPublicState> = {
+    instanceStatus: 'RUNNING',
+    connection: 'connected',
+    participants: [],
+    publicState: state as FirewaterPublicState,
+    privateState: null,
+  };
+  const listeners = new Set<() => void>();
+  const eventListeners = new Set<(event: ExperienceEvent) => void>();
+  const context: ExperienceUiContext<FirewaterPublicState> = {
+    role: 'display',
+    experienceKey: 'vuoo.firewater',
+    locale,
+    t: createTestTranslator(locale, catalogs),
+    configuration: { startLevel: '2', hearts: 3 },
+    viewer: { participantId: null, isHost: false },
+    join: options.join === undefined ? JOIN : options.join,
+    getSnapshot: () => snapshot,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    onEvent: (listener) => {
+      eventListeners.add(listener);
+      return () => {
+        eventListeners.delete(listener);
+      };
+    },
+    sendCommand: () => Promise.resolve({ ok: true }),
+  };
+  let sequence = 0;
+  return {
+    context,
+    listeners,
+    eventListeners,
+    push(next: FirewaterPublicState) {
+      snapshot = { ...snapshot, publicState: next };
+      for (const listener of listeners) listener();
+    },
+    emit(type: string, payload: unknown) {
+      sequence += 1;
+      for (const listener of eventListeners) {
+        listener({ type, payload, eventId: `e-${String(sequence)}`, sequence });
+      }
+    },
+  };
+}
+
+/** A manual animation frame queue and clock, so frames run exactly when a test says. */
+function frames() {
+  let queue = new Map<number, FrameRequestCallback>();
+  let next = 1;
+  let time = 1000;
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    queue.set(next, callback);
+    return next++;
+  });
+  const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    queue.delete(id);
+  });
+  return {
+    cancel,
+    now: () => time,
+    pending: () => queue.size,
+    /** Moves the clock on and runs the frames that were waiting. */
+    run(ms = 16) {
+      time += ms;
+      const waiting = queue;
+      queue = new Map();
+      for (const callback of waiting.values()) callback(time);
+    },
+  };
+}
+
+function fakeRenderer() {
+  const scenes: Scene[] = [];
+  const calls: string[] = [];
+  const renderer: Renderer = {
+    mount: () => calls.push('mount'),
+    draw: (scene) => scenes.push(scene),
+    resize: () => calls.push('resize'),
+    destroy: () => calls.push('destroy'),
+  };
+  return { renderer, scenes, calls };
+}
+
+function flatten(shapes: readonly Shape[]): Shape[] {
+  return shapes.flatMap((shape) =>
+    shape.kind === 'group' ? [shape, ...flatten(shape.children)] : [shape],
+  );
+}
+
+const tagsIn = (scene: Scene | undefined, name: LayerName) =>
+  flatten(scene?.layers.find((layer) => layer.name === name)?.shapes ?? []).flatMap((shape) =>
+    shape.tag === undefined ? [] : [shape.tag],
+  );
+
+const q = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+const visible = (node: HTMLElement | null) => node !== null && node.closest('[hidden]') === null;
+
+describe('Fire x Water big screen', () => {
+  let clock: ReturnType<typeof frames>;
+  beforeEach(() => {
+    clock = frames();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.body.replaceChildren();
+  });
+
+  it('mounts through the entrypoint without a 2D canvas (happy-dom) and unmounts cleanly', () => {
+    const game = harness(lobby());
+    const unmount = mount(document.body, game.context);
+    clock.run();
+    expect(visible(q('firewater-display'))).toBe(true);
+    expect(document.querySelector('canvas')).not.toBeNull();
+    unmount();
+    expect(document.body.children).toHaveLength(0);
+    expect(clock.cancel).toHaveBeenCalled();
+    expect(clock.pending()).toBe(0);
+    expect(game.listeners.size).toBe(0);
+    expect(game.eventListeners.size).toBe(0);
+  });
+
+  it('lobby: the level, the free role slot and the large QR Code', () => {
+    mount(document.body, harness(lobby(1, { fire: ROLES.fire, water: null })).context);
+    expect(q('firewater-level')?.textContent).toBe('Level 2: Hold On');
+    expect(q('firewater-phase')?.dataset.phase).toBe('lobby');
+    expect(q('firewater-phase')?.textContent).toBe('Waiting for a player…');
+    const slots = [...document.querySelectorAll('[data-testid="firewater-status"] li')];
+    expect(slots.map((slot) => slot.textContent)).toEqual([
+      'FireAna',
+      'WaterWaiting for a player…',
+    ]);
+    const big = q('firewater-join');
+    expect(visible(big)).toBe(true);
+    expect(big?.dataset.size).toBe('large');
+    expect(big?.querySelector('svg')?.getAttribute('aria-label')).toBe(
+      'QR Code to join the game: https://vuoo.test/j/ABC234',
+    );
+    expect(visible(q('firewater-join-mini'))).toBe(false);
+  });
+
+  it('follows the phase in the room locale, with the small QR Code during play', () => {
+    const roles = {
+      fire: ROLES.fire,
+      water: { participantId: 'p-bia', nickname: 'Bia', online: false },
+    };
+    const game = harness(lobby(1, roles), { locale: 'pt-BR' });
+    mount(document.body, game.context);
+    expect(q('firewater-level')?.textContent).toBe('Fase 2: Segura firme');
+    expect(q('firewater-status')?.textContent).toContain('Desconectado');
+    game.push(playing({ phase: 'paused', waitingFor: 'p-bia', roles }));
+    expect(q('firewater-phase')?.textContent).toBe('Aguardando Bia…');
+    expect(visible(q('firewater-join'))).toBe(false);
+    expect(visible(q('firewater-join-mini'))).toBe(true);
+    expect(q('firewater-join-mini')?.dataset.size).toBe('small');
+  });
+
+  it('states the summaries, with times rounded down', () => {
+    const game = harness(lobby());
+    mount(document.body, game.context);
+    game.push(
+      playing({ phase: 'cleared', outcome: { result: 'cleared', reason: null, timeMs: 83_999 } }),
+    );
+    expect(q('firewater-phase')?.textContent).toBe('Level cleared!');
+    expect(q('firewater-summary')?.textContent).toBe('Time: 1:23');
+    game.push(
+      playing({ phase: 'failed', outcome: { result: 'failed', reason: 'time', timeMs: 180_000 } }),
+    );
+    expect(q('firewater-summary')?.textContent).toBe("Time's up");
+    game.push(
+      playing({
+        phase: 'finished',
+        outcome: { result: 'cleared', reason: null, timeMs: 1000 },
+        clears: [
+          { levelIndex: 1, timeMs: 60_500 },
+          { levelIndex: 2, timeMs: 60_600 },
+        ],
+      }),
+    );
+    expect(q('firewater-summary')?.textContent).toBe('Total time: 2:01');
+  });
+
+  it('shows no QR Code when the room has no join code', () => {
+    const game = harness(lobby(), { join: null });
+    mount(document.body, game.context);
+    expect(visible(q('firewater-join'))).toBe(false);
+    game.push(playing());
+    expect(visible(q('firewater-join-mini'))).toBe(false);
+  });
+
+  it('ignores a state it cannot read', () => {
+    const fake = fakeRenderer();
+    const game = harness({ phase: 'nonsense' });
+    expect(() =>
+      mountFirewaterDisplay(document.body, game.context, {
+        createRenderer: () => fake.renderer,
+        now: clock.now,
+      }),
+    ).not.toThrow();
+    expect(tagsIn(fake.scenes.at(-1), 'characters')).toEqual([]);
+    expect(q('firewater-phase')?.textContent).toBe('');
+  });
+
+  it('hands the renderer a scene every frame, and destroys it on unmount', () => {
+    const fake = fakeRenderer();
+    const game = harness(playing());
+    const unmount = mountFirewaterDisplay(document.body, game.context, {
+      createRenderer: () => fake.renderer,
+      now: clock.now,
+    });
+    const before = fake.scenes.length;
+    clock.run();
+    clock.run();
+    expect(fake.scenes.length).toBe(before + 2);
+    const scene = fake.scenes.at(-1);
+    expect(tagsIn(scene, 'characters')).toEqual(['character:water', 'character:fire']);
+    expect(tagsIn(scene, 'hud')).toContain('qr:mini');
+    unmount();
+    expect(fake.calls).toEqual(['mount', 'destroy']);
+    clock.run();
+    expect(fake.scenes.length).toBe(before + 2);
+  });
+
+  it('plays effects from events once the delayed drawing reaches them, and clears them on a new level', () => {
+    const fake = fakeRenderer();
+    const game = harness(playing());
+    mountFirewaterDisplay(document.body, game.context, {
+      createRenderer: () => fake.renderer,
+      now: clock.now,
+    });
+    game.emit('firewater.player.died', { element: 'water', cause: 'lava', heartsLeft: 2 });
+    game.emit('firewater.gem.collected', { element: 'fire', gemIndex: 0, collected: 1, total: 2 });
+    game.emit('firewater.door.opened', { element: 'fire' });
+    game.emit('firewater.gem.collected', { element: 'fire', gemIndex: 'bad' });
+    clock.run(RENDER_DELAY_MS / 2);
+    expect(tagsIn(fake.scenes.at(-1), 'effects')).toEqual([]);
+    clock.run(RENDER_DELAY_MS);
+    expect(tagsIn(fake.scenes.at(-1), 'effects')).toEqual([
+      'effect:death',
+      'effect:gem',
+      'effect:door',
+    ]);
+    game.emit('firewater.level.started', { levelIndex: 1, attempt: 2 });
+    clock.run();
+    expect(tagsIn(fake.scenes.at(-1), 'effects')).toEqual([]);
+  });
+
+  it('ends effects when they have run their course', () => {
+    const fake = fakeRenderer();
+    const game = harness(playing());
+    mountFirewaterDisplay(document.body, game.context, {
+      createRenderer: () => fake.renderer,
+      now: clock.now,
+    });
+    game.emit('firewater.door.opened', { element: 'water' });
+    clock.run(RENDER_DELAY_MS + 10);
+    expect(tagsIn(fake.scenes.at(-1), 'effects')).toEqual(['effect:door']);
+    clock.run(2000);
+    expect(tagsIn(fake.scenes.at(-1), 'effects')).toEqual([]);
+  });
+
+  const leverLevel = BUILT_IN_LEVELS.findIndex((level) =>
+    level.devices.some((device) => device.kind === 'lever'),
+  );
+  it.runIf(leverLevel >= 0)('clicks a lever seen toggling in the state', () => {
+    const level = builtInLevel(leverLevel);
+    const lever = level.devices.findIndex((device) => device.kind === 'lever');
+    const start = { ...lobby(leverLevel), phase: 'playing' as const, attempt: 1, tick: 600 };
+    const fake = fakeRenderer();
+    const game = harness(start);
+    mountFirewaterDisplay(document.body, game.context, {
+      createRenderer: () => fake.renderer,
+      now: clock.now,
+    });
+    clock.run(50);
+    game.push({
+      ...start,
+      tick: 603,
+      devices: start.devices.map((on, index) => (index === lever ? !on : on)),
+    });
+    clock.run(RENDER_DELAY_MS + 10);
+    expect(tagsIn(fake.scenes.at(-1), 'effects')).toEqual(['effect:lever']);
+  });
+});

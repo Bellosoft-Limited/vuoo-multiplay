@@ -18,6 +18,7 @@
     "@vuoo/contracts": "workspace:*",
     "@vuoo/domain": "workspace:*",
     "@vuoo/experience-sdk": "workspace:*",
+    "@vuoo/firewater": "workspace:*",
     "@vuoo/multiplayer-core": "workspace:*",
     "@vuoo/stackles": "workspace:*",
     "@vuoo/superautorama": "workspace:*",

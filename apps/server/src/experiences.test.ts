@@ -12,6 +12,7 @@ describe('experience catalog assets', () => {
     ['@vuoo/typeshot', experienceRegistry.get('vuoo.typeshot')],
     ['@vuoo/stackles', experienceRegistry.get('vuoo.stackles')],
     ['@vuoo/superautorama', experienceRegistry.get('vuoo.superautorama')],
+    ['@vuoo/firewater', experienceRegistry.get('vuoo.firewater')],
   ] as const;
 
   it.each(shipped)('%s icon resolves to a file of its package', (packageName, definition) => {

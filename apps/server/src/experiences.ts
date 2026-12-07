@@ -1,4 +1,5 @@
 import { createExperienceRegistry } from '@vuoo/experience-sdk';
+import { firewaterExperience } from '@vuoo/firewater';
 import { stacklesExperience } from '@vuoo/stackles';
 import { superautoramaExperience } from '@vuoo/superautorama';
 import { typeshotExperience } from '@vuoo/typeshot';
@@ -8,4 +9,5 @@ export const experienceRegistry = createExperienceRegistry([
   typeshotExperience,
   stacklesExperience,
   superautoramaExperience,
+  firewaterExperience,
 ]);

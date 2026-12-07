@@ -15,6 +15,7 @@ describe('display interface registry', () => {
       'vuoo.typeshot',
       'vuoo.stackles',
       'vuoo.superautorama',
+      'vuoo.firewater',
     ]);
   });
 });

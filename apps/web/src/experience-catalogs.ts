@@ -33,6 +33,13 @@ export const experienceCatalogs: Readonly<Record<string, () => Promise<Experienc
     ]);
     return { catalogs, iconUrl: icon.default };
   },
+  'vuoo.firewater': async () => {
+    const [{ catalogs }, icon] = await Promise.all([
+      import('@vuoo/firewater/locales'),
+      import('@vuoo/firewater/assets/icon.svg?url'),
+    ]);
+    return { catalogs, iconUrl: icon.default };
+  },
 };
 
 export interface ExperienceCard {

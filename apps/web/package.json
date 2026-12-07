@@ -12,6 +12,7 @@
   "dependencies": {
     "@vuoo/contracts": "workspace:*",
     "@vuoo/experience-sdk": "workspace:*",
+    "@vuoo/firewater": "workspace:*",
     "@vuoo/i18n": "workspace:*",
     "@vuoo/realtime-client": "workspace:*",
     "@vuoo/stackles": "workspace:*",

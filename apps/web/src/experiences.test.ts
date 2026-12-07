@@ -19,11 +19,13 @@ describe('admin interface registry', () => {
       'vuoo.typeshot',
       'vuoo.stackles',
       'vuoo.superautorama',
+      'vuoo.firewater',
     ]);
     expect(Object.keys(experienceDisplayUis)).toEqual([
       'vuoo.typeshot',
       'vuoo.stackles',
       'vuoo.superautorama',
+      'vuoo.firewater',
     ]);
   });
 });
