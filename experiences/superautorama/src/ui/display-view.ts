@@ -2,6 +2,8 @@
 // lap counter, lobby with lanes, waiting list, best laps and cup standings, results, cup podium, join QR Code). It draws only what the server
 // published, interpolated ~60 ms in the past, and decides nothing. The track comes from the configuration through
 // the same `rules/` code as the server (in a cup, the track of the round in the state). Every text goes through `t()`.
+// It is also the only screen with sound: effects from the events and the lights, the motors from the drawn cars, and
+// music by phase, with a button to turn it on (browsers wait for a click) and off.
 import { createJoinQr, type ExperienceUiContext } from '@vuoo/experience-sdk/client';
 import { formatNumber } from '@vuoo/i18n';
 
@@ -13,8 +15,10 @@ import { laneColor } from './colors.js';
 import { configurationOf } from './configuration.js';
 import { createDisplayModel, isPublicState } from './display-model.js';
 import { el, formatRaceTime, type Translate } from './dom.js';
-import { POWER_UP_ICONS } from './icons.js';
+import { POWER_UP_ICONS, SOUND_ICONS } from './icons.js';
 import type { Renderer } from './renderer.js';
+import { createWebAudioSoundBoard, type SoundBoard } from './sound-board.js';
+import { createSoundDirector, engineVoices, musicFor } from './sound-cues.js';
 import {
   buildScene,
   buildStaticScene,
@@ -93,6 +97,9 @@ const CSS = `
 .sa-cup ol li { grid-template-columns: 2.6vh 2.6vh 1fr auto; }
 .sa-results td.sa-total { font-weight: 900; }
 .sa-results tr[data-position='1'] td { background: #fff3c4; }
+.sa-sound { position: absolute; top: 2vh; right: 1.6vh; display: flex; align-items: center; gap: 1vh;
+  padding: 0.6vh 1.4vh; border: 0; font: inherit; font-size: clamp(14px, 2.6vh, 28px); color: inherit; cursor: pointer; }
+.sa-sound[data-status='blocked'] { background: #fff3c4; }
 .sa-results .sa-sub { margin: -1vh 0 1.6vh; text-align: center; color: #6a7078; font-size: clamp(14px, 2.4vh, 26px); }
 `;
 
@@ -103,6 +110,7 @@ export function mountSuperautoramaDisplay(
   element: HTMLElement,
   context: Context,
   createRenderer: (doc: Document) => Renderer = createCanvas2dRenderer,
+  createSound: (win: (Window & typeof globalThis) | null) => SoundBoard = createWebAudioSoundBoard,
 ): () => void {
   const doc = element.ownerDocument;
   const win = doc.defaultView;
@@ -243,8 +251,60 @@ export function mountSuperautoramaDisplay(
   for (const node of [tower, roundCard, banner, hudLights, lobby, miniJoin, results, podium]) {
     node.hidden = true;
   }
-  root.append(tower, phase, roundCard, hudLights, banner, lobby, miniJoin, results, podium);
+  // Last, so it stays clickable above the results and the podium.
+  const soundButton = el(doc, 'button', 'sa-sound sa-card');
+  soundButton.type = 'button';
+  soundButton.dataset.testid = 'superautorama-sound';
+  root.append(
+    tower,
+    phase,
+    roundCard,
+    hudLights,
+    banner,
+    lobby,
+    miniJoin,
+    results,
+    podium,
+    soundButton,
+  );
   element.append(style, root);
+
+  const sound = createSound(win);
+  const director = createSoundDirector();
+  function renderSound(): void {
+    const status = sound.status();
+    soundButton.hidden = status === 'unavailable';
+    soundButton.dataset.status = status;
+    const label =
+      status === 'on'
+        ? t('superautorama.display.soundMute')
+        : status === 'muted'
+          ? t('superautorama.display.soundUnmute')
+          : t('superautorama.display.soundBlocked');
+    soundButton.title = label;
+    soundButton.setAttribute('aria-label', label);
+    soundButton.setAttribute('aria-pressed', String(status === 'on'));
+    // Icon only once the sound works; while blocked, say what to do.
+    soundButton.textContent =
+      status === 'blocked'
+        ? `${SOUND_ICONS.off} ${label}`
+        : status === 'on'
+          ? SOUND_ICONS.on
+          : SOUND_ICONS.off;
+  }
+  soundButton.addEventListener('click', () => {
+    if (sound.status() === 'on') sound.mute();
+    else sound.enable();
+  });
+  // Any gesture on the page lifts the browser's block, but never undoes a mute.
+  const onGesture = (event: Event) => {
+    if (event.target instanceof Node && soundButton.contains(event.target)) return;
+    if (sound.status() === 'blocked') sound.enable();
+  };
+  doc.addEventListener('pointerdown', onGesture);
+  doc.addEventListener('keydown', onGesture);
+  const offSound = sound.onChange(renderSound);
+  renderSound();
 
   const swatch = (lane: number) => {
     const node = el(doc, 'span', 'sa-swatch');
@@ -511,6 +571,7 @@ export function mountSuperautoramaDisplay(
     const state = snapshot.publicState;
     latest = state;
     model.push(state, performance.now());
+    sound.setMusic(musicFor(state.phase));
 
     const sinceGo = state.goTick === null ? -1 : state.tick - state.goTick;
     const graceLeft =
@@ -616,6 +677,8 @@ export function mountSuperautoramaDisplay(
       s: banana.s / WIRE_SCALE,
     }));
     renderer.draw(buildScene(statics, { cars, timeMs: now, lights, bananas }));
+    for (const cue of director.lights(lights)) sound.play(cue);
+    sound.setEngines(engineVoices(frame?.state.phase, frame?.cars ?? []));
     const lightsKey =
       statics.lightsAt === null && lights ? `${String(lights.red)}:${String(lights.green)}` : '';
     if (lightsKey !== shownLights) {
@@ -640,9 +703,17 @@ export function mountSuperautoramaDisplay(
   readSnapshot();
   frameId = raf(loop);
   const unsubscribe = context.subscribe(readSnapshot);
+  const offEvent = context.onEvent((event) => {
+    for (const cue of director.event(event, latest)) sound.play(cue);
+  });
 
   return () => {
     unsubscribe();
+    offEvent();
+    offSound();
+    doc.removeEventListener('pointerdown', onGesture);
+    doc.removeEventListener('keydown', onGesture);
+    sound.destroy();
     (win ?? window).cancelAnimationFrame(frameId);
     win?.removeEventListener('resize', onResize);
     renderer.destroy();

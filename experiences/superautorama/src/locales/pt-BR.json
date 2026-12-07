@@ -40,6 +40,9 @@
   "superautorama.display.carFinished": "Chegou",
   "superautorama.display.carDnf": "Abandonou",
   "superautorama.display.go": "VAI!",
+  "superautorama.display.soundBlocked": "Clique para ligar o som",
+  "superautorama.display.soundMute": "Desligar o som",
+  "superautorama.display.soundUnmute": "Ligar o som",
   "superautorama.display.grace": {
     "0": "Acabou o tempo!",
     "one": "{count} segundo para terminar",

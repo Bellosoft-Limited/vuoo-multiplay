@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type {
+  ExperienceEvent,
   ExperienceUiContext,
   ExperienceUiJoin,
   ExperienceUiSnapshot,
@@ -14,6 +15,8 @@ import { mount } from './display.js';
 import { mountSuperautoramaDisplay } from './display-view.js';
 import type { Renderer } from './renderer.js';
 import type { Scene } from './scene.js';
+import type { SoundBoard, SoundStatus } from './sound-board.js';
+import type { Cue, EngineVoice, MusicMode } from './sound-cues.js';
 
 const JOIN: ExperienceUiJoin = { url: 'https://play.example/?code=ABC234', publicCode: 'ABC234' };
 
@@ -83,6 +86,7 @@ function harness(
     privateState: null,
   };
   const listeners = new Set<() => void>();
+  const eventListeners = new Set<(event: ExperienceEvent) => void>();
   const context: ExperienceUiContext<SuperautoramaPublicState> = {
     role: 'display',
     experienceKey: 'vuoo.superautorama',
@@ -98,11 +102,22 @@ function harness(
         listeners.delete(listener);
       };
     },
-    onEvent: () => () => undefined,
+    onEvent: (listener) => {
+      eventListeners.add(listener);
+      return () => {
+        eventListeners.delete(listener);
+      };
+    },
     sendCommand: () => Promise.resolve({ ok: true }),
   };
   return {
     context,
+    emit(type: string, payload: unknown) {
+      eventListeners.forEach((listener) => {
+        listener({ type, eventId: 'e', payload });
+      });
+    },
+    eventListenerCount: () => eventListeners.size,
     update(next: SuperautoramaPublicState) {
       snapshot = { ...snapshot, publicState: next };
       listeners.forEach((listener) => {
@@ -122,6 +137,43 @@ function fakeRenderer() {
     destroy: () => calls.push('destroy'),
   };
   return { renderer, scenes, calls };
+}
+
+function fakeSound(initial: SoundStatus = 'blocked') {
+  let status = initial;
+  const listeners = new Set<() => void>();
+  const played: Cue[] = [];
+  const music: MusicMode[] = [];
+  const engines: (readonly EngineVoice[])[] = [];
+  const calls: string[] = [];
+  const set = (next: SoundStatus) => {
+    status = next;
+    listeners.forEach((listener) => {
+      listener();
+    });
+  };
+  const board: SoundBoard = {
+    status: () => status,
+    onChange: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    enable: () => {
+      calls.push('enable');
+      set('on');
+    },
+    mute: () => {
+      calls.push('mute');
+      set('muted');
+    },
+    play: (cue) => played.push(cue),
+    setEngines: (voices) => engines.push(voices),
+    setMusic: (mode) => {
+      if (music.at(-1) !== mode) music.push(mode);
+    },
+    destroy: () => calls.push('destroy'),
+  };
+  return { board, played, music, engines, calls };
 }
 
 const q = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
@@ -385,5 +437,124 @@ describe('display', () => {
     const cars = fake.scenes.at(-1)?.layers.find((layer) => layer.name === 'cars');
     // Two seats, one car each (its shadow is part of the body).
     expect(cars?.shapes).toHaveLength(2);
+  });
+
+  describe('sound', () => {
+    const mountWith = (game: ReturnType<typeof harness>, sound: ReturnType<typeof fakeSound>) =>
+      mountSuperautoramaDisplay(
+        document.body,
+        game.context,
+        () => fakeRenderer().renderer,
+        () => sound.board,
+      );
+
+    it('has no button when the browser has no Web Audio', () => {
+      mount(document.body, harness(publicState()).context);
+      expect(visible(q('superautorama-sound'))).toBe(false);
+    });
+
+    it('asks for a click while blocked, turns on from any gesture, and mutes only from its button', () => {
+      const sound = fakeSound('blocked');
+      mountWith(harness(publicState()), sound);
+      const button = q('superautorama-sound');
+      expect(visible(button)).toBe(true);
+      expect(button?.textContent).toContain('Click to turn the sound on');
+
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      expect(sound.calls).toEqual(['enable']);
+      expect(button?.getAttribute('aria-label')).toBe('Turn the sound off');
+      expect(button?.getAttribute('aria-pressed')).toBe('true');
+
+      // A click elsewhere never turns the sound off; the button does, and turns it back on.
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      button?.click();
+      expect(sound.calls).toEqual(['enable', 'mute']);
+      expect(button?.getAttribute('aria-label')).toBe('Turn the sound on');
+      document.body.dispatchEvent(new Event('keydown', { bubbles: true }));
+      expect(sound.calls).toEqual(['enable', 'mute']);
+      button?.click();
+      expect(sound.calls).toEqual(['enable', 'mute', 'enable']);
+    });
+
+    it('a click on the button while blocked turns the sound on, not off', () => {
+      const sound = fakeSound('blocked');
+      mountWith(harness(publicState()), sound);
+      const button = q('superautorama-sound');
+      button?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      button?.click();
+      expect(sound.calls).toEqual(['enable']);
+    });
+
+    it('labels the button in the room locale', () => {
+      mountWith(harness(publicState(), { locale: 'pt-BR' }), fakeSound('blocked'));
+      expect(q('superautorama-sound')?.textContent).toContain(
+        catalogs['pt-BR']['superautorama.display.soundBlocked'],
+      );
+    });
+
+    it('plays the game events and changes the music with the phase', () => {
+      const sound = fakeSound('on');
+      const game = harness(publicState({ laps: 3 }));
+      mountWith(game, sound);
+      expect(sound.music).toEqual(['lobby']);
+      game.update({ ...RACING, laps: 3 });
+      expect(sound.music).toEqual(['lobby', 'race']);
+
+      game.emit('superautorama.lap.completed', {
+        raceId: 1,
+        participantId: 'p-bia',
+        lane: 1,
+        lap: 2,
+        lapMs: 9000,
+      });
+      game.emit('superautorama.car.deslotted', {
+        raceId: 1,
+        participantId: 'p-ana',
+        lane: 0,
+        lap: 0,
+        s: 12,
+        cause: 'curve',
+      });
+      game.emit('superautorama.race.finished', { raceId: 1, results: [] });
+      expect(sound.played).toEqual(['finalLap', 'deslot', 'raceEnd']);
+      game.update({ ...RACING, phase: 'results', laps: 3 });
+      expect(sound.music.at(-1)).toBe('none');
+    });
+
+    it('beeps with the countdown lights and runs the motors of the cars still in the race', () => {
+      const sound = fakeSound('on');
+      const game = harness(
+        publicState({ phase: 'countdown', raceId: 1, tick: 100, goTick: 400, cars: RACING.cars }),
+      );
+      mountWith(game, sound);
+      vi.advanceTimersByTime(50);
+      expect(sound.played).toEqual([]);
+
+      game.update(
+        publicState({ phase: 'countdown', raceId: 1, tick: 340, goTick: 400, cars: RACING.cars }),
+      );
+      vi.advanceTimersByTime(50);
+      expect(sound.played).toEqual(['countdown']);
+
+      game.update(
+        publicState({ phase: 'racing', raceId: 1, tick: 410, goTick: 400, cars: RACING.cars }),
+      );
+      vi.advanceTimersByTime(50);
+      expect(sound.played).toEqual(['countdown', 'go']);
+      // Lane 0 is off the slot: only lane 1 is heard.
+      expect(sound.engines.at(-1)?.map((voice) => voice.lane)).toEqual([1]);
+    });
+
+    it('releases the sound and the event listener on unmount', () => {
+      const sound = fakeSound('blocked');
+      const game = harness(publicState());
+      const unmount = mountWith(game, sound);
+      expect(game.eventListenerCount()).toBe(1);
+      unmount();
+      expect(game.eventListenerCount()).toBe(0);
+      expect(sound.calls).toEqual(['destroy']);
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      expect(sound.calls).toEqual(['destroy']);
+    });
   });
 });

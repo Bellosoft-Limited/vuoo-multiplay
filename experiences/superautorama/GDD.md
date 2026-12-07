@@ -314,6 +314,33 @@ Track says, and notes that it is used only while Track is Cup.
 - The track geometry is not sent in the state: the big screen resolves it from the configuration
   (`context.configuration`) and, in a cup, the round in the state, with the same `rules/` code as the server.
 
+### Sound
+
+Only the big screen makes sound; the phones stay silent and vibrate. Every sound is synthesised with the Web Audio
+API (`ui/sound-board.ts`), so the game ships no audio files. What to play is decided apart from playing it
+(`ui/sound-cues.ts`, pure):
+
+| Moment                                   | Sound                                               |
+| ---------------------------------------- | --------------------------------------------------- |
+| Each red countdown light; green          | A beep; a higher, longer one ("go")                 |
+| `lap.completed`                          | A chime; a bell twice when the leader starts the last lap; an arpeggio on the line |
+| `car.deslotted`                          | Tyre screech and a tumble into the grass            |
+| `banana.resolved`: `hit` / `blocked`     | A slip; a clang on the shield (`eased` is silent)   |
+| `powerup.awarded` / `powerup.used`       | A pickup arpeggio; a shimmer (shield), a whoosh (boost) or a toss (banana) |
+| `race.finished` / `race.aborted`         | A short fanfare; a falling tone                     |
+| `cup.finished`                           | A longer fanfare                                    |
+
+- **Motors:** each car still running (or coasting past the line) during the countdown and the race is an electric
+  whine whose pitch follows its speed and the throttle, and whose volume follows the throttle. A car off the slot or
+  out is silent.
+- **Music:** an easy loop in the lobby and a faster one, quieter, under the motors during the race; none during the
+  countdown, the results and the podium.
+- The lights are heard from the drawn frame, so the beeps match the lights on screen; a Display that starts
+  mid-countdown does not beep for lights already on.
+- Browsers start audio only after a gesture. A button in the top-right corner says "Click to turn the sound on" until
+  then; any click or key on the page also turns it on. Once on, the button only mutes and unmutes. Without Web Audio
+  the button is hidden.
+
 ### Phone (`ui/controller.ts`)
 
 The background is the player's car colour. It shows:
@@ -436,7 +463,9 @@ experiences/superautorama/src/
 │   ├── canvas2d-renderer.ts # the only Renderer for now
 │   ├── controller.ts        # mount(); phone screens (§7)
 │   ├── input-sender.ts      # coalesced throttle sending (§4)
-│   ├── icons.ts             # power-up pictograms shared by both screens (§13)
+│   ├── sound-cues.ts        # pure: events, lights and cars → cues, motor voices and music (§7, Sound)
+│   ├── sound-board.ts       # Web Audio synthesis of every sound, the motors and the music loops
+│   ├── icons.ts             # power-up pictograms shared by both screens (§13), the sound button's speakers
 │   ├── editors.ts           # `editors` entrypoint: the `track` and `cup` editors of the room-creation form (§6)
 │   ├── track-board.ts       # the drawing board both editors use: preview, handles, pointer and keyboard input
 │   ├── track-editor.ts      # the `track` editor: the board for the track Track selects, saved tracks

@@ -40,6 +40,9 @@
   "superautorama.display.carFinished": "Finished",
   "superautorama.display.carDnf": "Out",
   "superautorama.display.go": "GO!",
+  "superautorama.display.soundBlocked": "Click to turn the sound on",
+  "superautorama.display.soundMute": "Turn the sound off",
+  "superautorama.display.soundUnmute": "Turn the sound on",
   "superautorama.display.grace": {
     "0": "Time's up!",
     "one": "{count} second left to finish",
