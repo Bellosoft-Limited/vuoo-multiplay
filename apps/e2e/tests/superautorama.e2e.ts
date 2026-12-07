@@ -69,7 +69,9 @@ test('the creator watches the lobby with the QR Code, two phones take a lane, St
 
   // "Start race" in the room settings: a host action, confirmed in the platform's dialog.
   await openSettings(page, name, t, SUPERAUTORAMA);
-  await hostAction(page, superautoramaCatalogs[roomLocale]['superautorama.admin.startRace']);
+  const start = superautoramaCatalogs[roomLocale]['superautorama.admin.startRace'];
+  await hostAction(page, start);
+  await expect(page.getByTestId('room-settings').getByRole('status')).toContainText(start);
 
   // The phones show the throttle trigger (live from the countdown); the big screen has left the lobby.
   for (const phone of phones) {

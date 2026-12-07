@@ -12,7 +12,8 @@
     "@vuoo/stackles": "workspace:*",
     "@vuoo/alinhamania": "workspace:*",
     "@vuoo/superautorama": "workspace:*",
-    "@vuoo/typeshot": "workspace:*"
+    "@vuoo/typeshot": "workspace:*",
+    "@vuoo/bandeja": "workspace:*"
   },
   "devDependencies": {
     "@playwright/test": "1.64.0",
