@@ -212,6 +212,8 @@ export interface BandejaPublicState {
   ball: BallWire | null;
   /** A lost ball waits for both ends to come down. */
   lowerBar: boolean;
+  /** While `lowerBar`: the trap (index in the panel's `holes`) that took the ball; `null` when it went off a side. */
+  lostHole: number | null;
   /** Index of the lit target in the panel's `targets`. */
   target: number;
   score: number;

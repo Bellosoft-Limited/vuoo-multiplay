@@ -38,7 +38,7 @@ export function defineBandeja(options: BandejaOptions = {}) {
     manifest: {
       key: 'vuoo.bandeja',
       name: 'Bandeja Cooperativa',
-      version: '0.1.0',
+      version: '0.2.0',
       sdkVersion: SDK_VERSION,
       locales: ['pt-BR', 'en-GB'],
       catalog: {

@@ -306,6 +306,7 @@ describe('lost balls', () => {
       expect.objectContaining({ kind: 'ballLost', cause: 'hole', hole: 0 }),
     ]);
     expect(match.ball).toBeNull();
+    expect(match.lostHole).toBe(0);
     expect(match.target).toBe(0);
     run(match, 30);
     expect(match.ball).toBeNull();
@@ -317,6 +318,7 @@ describe('lost balls', () => {
       steps += 1;
     }
     expect(match.ball).toMatchObject({ x: 500, protectedHole: null });
+    expect(match.lostHole).toBeNull();
     expect(match.bar.left).toBe(BAR_MIN);
     expect(match.target).toBe(0);
   });
@@ -343,6 +345,7 @@ describe('lost balls', () => {
     expect(runUntil(match, 'ballLost')).toEqual([
       expect.objectContaining({ kind: 'ballLost', cause: 'side', hole: null }),
     ]);
+    expect(match.lostHole).toBeNull();
   });
 });
 

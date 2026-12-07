@@ -4,11 +4,20 @@
 // panel (countdowns, "Lower the bar", the wait for a partner, the result). It draws only what the server published,
 // interpolated ~45 ms in the past, and decides nothing. The panel comes from the configuration through the same
 // `rules/` code as the server. Every text goes through `t()` and is set with `textContent`.
+// It is also the only screen with sound: the events of a point and of a lost ball play an effect on the panel and a
+// sound, a completed panel a fanfare, the countdowns beep and a music loop follows the phase, with a button to turn
+// the sound on (browsers wait for a click) and off.
 import { createJoinQr, type ExperienceUiContext } from '@vuoo/experience-sdk/client';
 import { formatNumber } from '@vuoo/i18n';
 
 import {
+  BANDEJA_EVENTS,
+  ballLostPayloadSchema,
+  matchFinishedPayloadSchema,
+  targetScoredPayloadSchema,
+  PANEL_SPACE,
   TICKS_PER_SECOND,
+  type BallWire,
   type BandejaPublicState,
   type LeaderboardEntryWire,
   type Side,
@@ -17,105 +26,133 @@ import { SIDES } from '../rules/match.js';
 import { BAR_MAX, BAR_MIN } from '../rules/physics.js';
 import { createCanvas2dRenderer } from './canvas2d-renderer.js';
 import { configurationOf, panelOf } from './configuration.js';
-import { createDisplayModel, isPublicState } from './display-model.js';
+import { createDisplayModel, isPublicState, RENDER_DELAY_MS } from './display-model.js';
 import { el, formatClock, type Translate } from './dom.js';
-import { createClockIcon } from './icons.js';
+import { createClockIcon, createSoundIcon } from './icons.js';
 import type { Renderer } from './renderer.js';
-import { buildScene } from './scene.js';
+import { buildScene, effectMs, FRAME, SCENE_SIZE, type SceneEffect } from './scene.js';
+import { createWebAudioSoundBoard, type SoundBoard } from './sound-board.js';
+import { countdownCues, cueStateOf, musicFor, type CueState } from './sound-cues.js';
 import { createSideIcon, SIDE_COLORS } from './sides.js';
 
+/** The panel's frame and the gauges' travel, as shares of the stage, so each gauge is level with its end. */
+const STAGE_RATIO = `${String(SCENE_SIZE.width)} / ${String(SCENE_SIZE.height)}`;
+const GAUGE_INSET = `${String(((FRAME + PANEL_SPACE.height - BAR_MAX) / SCENE_SIZE.height) * 100)}%`;
+const GAUGE_OUTSET = `${String(((FRAME + BAR_MIN) / SCENE_SIZE.height) * 100)}%`;
+/** The panel is never wider than this share of the screen. */
+const STAGE_MAX_WIDTH_VW = 46;
+
 const CSS = `
-.bdj-display { position: absolute; inset: 0; overflow: hidden; display: grid; grid-template-rows: auto 1fr;
-  gap: 2vh; padding: 2.5vh 2.5vw; box-sizing: border-box; background: #0b1020; color: #f4f6fb;
+.bdj-display { position: absolute; inset: 0; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  gap: 3vh; padding: 3vh 3vw; box-sizing: border-box; color: #f4f6fb;
+  background: radial-gradient(ellipse 80% 60% at 50% 0%, #17213b 0%, #0b1020 70%);
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-weight: 700; }
 .bdj-display [hidden] { display: none !important; }
 .bdj-muted { color: #9aa6bf; }
-.bdj-top { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 2vw; }
-.bdj-pair { display: flex; align-items: center; gap: 1.2vw; min-width: 0; }
-.bdj-pair-icons { display: flex; flex: 0 0 auto; }
-.bdj-pair-icons svg { width: 6vh; height: 6vh; }
-.bdj-pair-icons svg + svg { margin-left: -1.2vh; }
-.bdj-pair-text { display: grid; min-width: 0; }
-.bdj-pair-names { font-size: 3.2vh; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bdj-pair-mode { font-size: 2vh; }
-.bdj-scorebox { display: grid; justify-items: center; }
-.bdj-scorebox small { font-size: 1.9vh; text-transform: uppercase; letter-spacing: 0.08em; }
-.bdj-score { font-size: 7vh; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
-.bdj-timebox { justify-self: end; display: flex; align-items: center; gap: 1.5vw; }
-.bdj-clock-text { font-size: 7vh; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
-.bdj-clock-text[data-low='true'] { color: #ff5a5f; }
-.bdj-speed { padding: 0.8vh 1.4vw; border-radius: 999px; background: #1d2740; font-size: 2.2vh; white-space: nowrap; }
-.bdj-main { display: grid; grid-template-columns: 1fr auto 1fr; gap: 2.5vw; min-height: 0; }
-.bdj-col { display: flex; flex-direction: column; gap: 2.5vh; min-height: 0; min-width: 0; }
-.bdj-col[data-side='left'] { align-items: flex-end; }
-.bdj-col[data-side='right'] { align-items: flex-start; }
-.bdj-card { background: #151c2e; border-radius: 2vh; padding: 2vh 1.5vw; box-sizing: border-box; }
-.bdj-seat { display: flex; align-items: center; gap: 1.2vw; width: min(100%, 44vh);
-  border: 0.5vh solid var(--bdj-side); transition: opacity 0.2s; }
-.bdj-seat svg { width: 9vh; height: 9vh; flex: 0 0 auto; }
+.bdj-top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
+  gap: 3vw; }
+.bdj-pair { display: flex; align-items: center; gap: 1.6vh; min-width: 0; }
+.bdj-pair-icons { display: flex; flex: 0 0 auto; gap: 0.2vh; }
+.bdj-pair-icons svg { width: 5.2vh; height: 5.2vh; }
+.bdj-pair-text { display: grid; gap: 0.5vh; min-width: 0; }
+.bdj-pair-names { font-size: 3.4vh; font-weight: 900; line-height: 1.1; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.bdj-label { font-size: 1.7vh; text-transform: uppercase; letter-spacing: 0.1em; }
+.bdj-scorebox { display: grid; justify-items: center; gap: 0.8vh; }
+.bdj-score { font-size: 7.6vh; font-weight: 900; line-height: 0.9; font-variant-numeric: tabular-nums; }
+.bdj-timebox { justify-self: end; display: flex; align-items: center; gap: 1.6vh; }
+.bdj-pill { display: flex; align-items: center; justify-content: center; height: 6.4vh; box-sizing: border-box;
+  padding: 0 2vh; border-radius: 1.6vh; background: #151c2e; box-shadow: inset 0 0 0 0.25vh #26314d; }
+.bdj-clock-text { font-size: 5.2vh; font-weight: 900; font-variant-numeric: tabular-nums; min-width: 14vh; }
+.bdj-clock-text[data-low='true'] { color: #ff5a5f; box-shadow: inset 0 0 0 0.3vh #ff5a5f; }
+.bdj-speed { font-size: 2.2vh; white-space: nowrap; color: #c9d2e3; }
+.bdj-sound { margin-top: auto; align-self: flex-end; gap: 1vh; min-width: 6.4vh; padding: 0 1.6vh; border: 0;
+  color: inherit; font: inherit; font-size: 2vh; cursor: pointer; white-space: nowrap; }
+.bdj-sound svg { width: 3.4vh; height: 3.4vh; flex: 0 0 auto; }
+.bdj-sound[data-status='blocked'] { background: #ffd166; color: #3d2e00; box-shadow: none; }
+.bdj-sound[data-status='muted'] { color: #9aa6bf; }
+.bdj-sound:focus-visible { outline: 0.4vh solid #7cc4ff; outline-offset: 0.3vh; }
+.bdj-main { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1vw; min-height: 0; }
+.bdj-col { display: flex; flex-direction: column; gap: 2.4vh; min-height: 0; min-width: 0; }
+.bdj-card { background: #151c2e; border-radius: 2vh; padding: 2.4vh; box-sizing: border-box;
+  box-shadow: 0 0.8vh 2.4vh rgba(0,0,0,0.25); }
+.bdj-seat { display: flex; align-items: center; gap: 2vh; min-height: 13vh; box-shadow: inset 0 0 0 0.4vh var(--bdj-side),
+  0 0.8vh 2.4vh rgba(0,0,0,0.25); transition: opacity 0.2s; }
+.bdj-seat svg { width: 7.6vh; height: 7.6vh; flex: 0 0 auto; }
+.bdj-seat[data-state='empty'] { box-shadow: none; outline: 0.4vh dashed var(--bdj-side); outline-offset: -0.4vh; }
 .bdj-seat[data-state='empty'] svg, .bdj-seat[data-state='offline'] { opacity: 0.45; }
-.bdj-seat[data-state='empty'] { border-style: dashed; }
-.bdj-seat-text { display: grid; gap: 0.6vh; min-width: 0; }
-.bdj-seat-name { font-size: 3.4vh; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bdj-seat-status { justify-self: start; padding: 0.4vh 1vw; border-radius: 999px; font-size: 1.9vh;
-  background: #26314d; }
+.bdj-seat-text { display: grid; gap: 1vh; min-width: 0; }
+.bdj-seat-name { font-size: 3.4vh; font-weight: 900; line-height: 1.1; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.bdj-seat[data-state='empty'] .bdj-seat-name { font-size: 2.8vh; color: #c9d2e3; white-space: normal; }
+.bdj-seat-status { justify-self: start; padding: 0.5vh 1.4vh; border-radius: 1.4vh; font-size: 1.9vh;
+  line-height: 1.3; background: #26314d; }
 .bdj-seat-status[data-status='ready'] { background: #1f9d55; }
 .bdj-seat-status[data-status='offline'] { background: #5b6472; }
-.bdj-gauge { position: relative; flex: 0 0 auto; width: 5vh; height: 42vh; border-radius: 2.5vh; background: #151c2e;
-  box-shadow: inset 0 0 0 0.3vh #26314d; }
-.bdj-gauge-fill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 2.5vh; background: var(--bdj-side);
+.bdj-board-wrap { position: relative; min-height: 0; display: flex; align-items: center; justify-content: center;
+  padding: 0 8vh; }
+.bdj-stage { position: relative; height: min(100%, ${String(STAGE_MAX_WIDTH_VW)}vw * ${String(SCENE_SIZE.height / SCENE_SIZE.width)});
+  aspect-ratio: ${STAGE_RATIO}; }
+.bdj-board { position: absolute; inset: 0; border-radius: 1.6vh; overflow: hidden; background: #0b1020;
+  box-shadow: 0 1.2vh 4vh rgba(0,0,0,0.45); }
+.bdj-board .bdj-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.bdj-gauge { position: absolute; top: ${GAUGE_INSET}; bottom: ${GAUGE_OUTSET}; width: 4.4vh; border-radius: 2.2vh;
+  background: #151c2e; box-shadow: inset 0 0 0 0.3vh #26314d; }
+.bdj-gauge[data-side='left'] { right: calc(100% + 2.2vh); }
+.bdj-gauge[data-side='right'] { left: calc(100% + 2.2vh); }
+.bdj-gauge-fill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 2.2vh; background: var(--bdj-side);
   opacity: 0.55; }
-.bdj-gauge-mark { position: absolute; left: -0.8vh; right: -0.8vh; height: 1.2vh;
+.bdj-gauge-mark { position: absolute; left: -0.8vh; right: -0.8vh; height: 1.2vh; margin-bottom: -0.6vh;
   border-radius: 0.6vh; background: var(--bdj-side); box-shadow: 0 0 0 0.3vh #0b1020; }
 .bdj-gauge[data-limit='true'] .bdj-gauge-mark { background: #ff5a5f; }
-.bdj-board { position: relative; height: 100%; aspect-ratio: 1000 / 1200; max-width: 46vw; border-radius: 2vh;
-  overflow: hidden; background: #151c2e; }
-.bdj-board .bdj-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .bdj-layer { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 2vh; padding: 4vh; text-align: center; box-sizing: border-box; }
-.bdj-layer h2 { margin: 0; font-size: 5vh; font-weight: 900; }
-.bdj-layer p { margin: 0; font-size: 2.6vh; }
+  justify-content: center; gap: 2.2vh; padding: 4vh; text-align: center; box-sizing: border-box; }
+.bdj-layer h2 { margin: 0; font-size: 5vh; font-weight: 900; line-height: 1.1; }
+.bdj-layer p { margin: 0; font-size: 2.6vh; line-height: 1.3; }
 .bdj-big { font-size: 20vh; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums;
   text-shadow: 0 1vh 3vh rgba(0,0,0,0.5); }
-.bdj-count { background: rgba(11,16,32,0.35); }
-.bdj-wait { background: rgba(48,52,60,0.8); backdrop-filter: grayscale(1) blur(2px);
+.bdj-count { background: rgba(11,16,32,0.4); }
+.bdj-wait { background: rgba(48,52,60,0.82); backdrop-filter: grayscale(1) blur(2px);
   -webkit-backdrop-filter: grayscale(1) blur(2px); }
 .bdj-wait .bdj-clock { width: 12vh; height: auto; }
 .bdj-clock-hand { transform-origin: 32px 32px; animation: bdj-tick 4s steps(12) infinite; }
 @keyframes bdj-tick { to { transform: rotate(360deg); } }
-.bdj-lower { position: absolute; top: 3vh; left: 50%; transform: translateX(-50%); padding: 1.2vh 2vw;
-  border-radius: 1.5vh; background: #ffd166; color: #3d2e00; font-size: 3.6vh; font-weight: 900; white-space: nowrap;
-  box-shadow: 0 1vh 3vh rgba(0,0,0,0.4); animation: bdj-pulse 0.9s ease-in-out infinite alternate; }
-@keyframes bdj-pulse { to { transform: translateX(-50%) scale(1.06); } }
-.bdj-lobby-hint { position: absolute; left: 0; right: 0; top: 3vh; margin: 0 auto; width: fit-content;
-  max-width: 90%; padding: 1.2vh 2vw; border-radius: 1.5vh; background: rgba(11,16,32,0.85); font-size: 2.6vh;
-  text-align: center; }
-.bdj-result { background: rgba(11,16,32,0.78); }
+.bdj-banner { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); box-sizing: border-box;
+  width: max-content; max-width: 90%; padding: 1.2vh 2.4vh; border-radius: 1.4vh; font-size: 2.6vh; line-height: 1.25;
+  text-align: center; text-wrap: balance; box-shadow: 0 1vh 3vh rgba(0,0,0,0.45); }
+.bdj-lower { background: #ffd166; color: #3d2e00; font-weight: 900;
+  animation: bdj-pulse 0.9s ease-in-out infinite alternate; }
+@keyframes bdj-pulse { to { transform: translateX(-50%) scale(1.04); } }
+.bdj-lobby-hint { background: rgba(11,16,32,0.88); box-shadow: inset 0 0 0 0.25vh #26314d, 0 1vh 3vh rgba(0,0,0,0.45); }
+.bdj-result { background: rgba(11,16,32,0.9); }
 .bdj-result h2 { font-size: 6vh; }
 .bdj-result[data-completed='true'] h2 { color: #2bb673; }
 .bdj-result .bdj-result-score { font-size: 5vh; font-weight: 900; }
-.bdj-join { display: grid; justify-items: center; gap: 1vh; width: min(100%, 44vh); background: #fff; color: #0b1020;
-  text-align: center; }
+.bdj-join { display: grid; justify-items: center; gap: 1.2vh; background: #fff; color: #0b1020; text-align: center; }
 .bdj-join b { font-size: 3vh; }
-.bdj-join svg { display: block; width: 100%; height: auto; }
+.bdj-join svg { display: block; width: min(100%, 34vh); height: auto; }
 .bdj-join span { font-size: 2.4vh; }
-.bdj-join-mini { margin-top: auto; display: flex; align-items: center; gap: 1vw; background: #fff; color: #0b1020;
-  padding: 1vh; }
-.bdj-join-mini svg { display: block; width: 14vh; height: 14vh; }
-.bdj-join-mini div { display: grid; gap: 0.5vh; font-size: 1.9vh; min-width: 0; max-width: 26vh; }
+.bdj-join-mini { margin-top: auto; display: flex; align-items: center; gap: 2vh; background: #fff; color: #0b1020;
+  padding: 1.6vh; }
+.bdj-join-mini svg { display: block; width: 13vh; height: 13vh; flex: 0 0 auto; }
+.bdj-join-mini div { display: grid; gap: 0.6vh; font-size: 2vh; min-width: 0; }
+.bdj-join-mini b { font-size: 2.4vh; }
 .bdj-display .bdj-url { font-size: 1.9vh; color: #3b4a6b; overflow-wrap: anywhere; user-select: all;
   -webkit-user-select: all; cursor: text; }
-.bdj-join-mini .bdj-url { font-size: 1.5vh; }
-.bdj-board-wrap { position: relative; min-height: 0; display: flex; justify-content: center; }
-.bdj-leaders { width: min(100%, 56vh); min-height: 0; overflow: hidden; }
-.bdj-leaders h3 { margin: 0 0 1.2vh; font-size: 2.8vh; }
+.bdj-join-mini .bdj-url { font-size: 1.6vh; }
+.bdj-leaders { min-height: 0; overflow: hidden; }
+.bdj-leaders h3 { margin: 0 0 1.6vh; font-size: 2.8vh; }
 .bdj-leaders table { width: 100%; border-collapse: collapse; font-size: 2.2vh; font-variant-numeric: tabular-nums; }
-.bdj-leaders th { text-align: left; font-size: 1.6vh; color: #9aa6bf; font-weight: 700; padding: 0 0.5vw 0.6vh; }
-.bdj-leaders td { padding: 0.7vh 0.5vw; border-top: 1px solid #26314d; white-space: nowrap; }
-.bdj-leaders td.bdj-name { max-width: 22vh; overflow: hidden; text-overflow: ellipsis; }
+.bdj-leaders th { text-align: left; vertical-align: bottom; font-size: 1.5vh; line-height: 1.2;
+  text-transform: uppercase; letter-spacing: 0.06em; color: #9aa6bf; font-weight: 700; padding: 0 0.8vh 0.8vh; }
+.bdj-leaders td { padding: 0.9vh 0.8vh; border-top: 0.15vh solid #26314d; white-space: nowrap; }
+.bdj-leaders td.bdj-name { width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
+.bdj-leaders th.bdj-num { text-align: right; }
 .bdj-leaders .bdj-num { text-align: right; }
 .bdj-leaders tr[data-current='true'] td { background: #1f9d55; color: #fff; }
-.bdj-leaders p { margin: 0; font-size: 2.2vh; }
+.bdj-leaders tr[data-current='true'] td:first-child { border-radius: 1vh 0 0 1vh; }
+.bdj-leaders tr[data-current='true'] td:last-child { border-radius: 0 1vh 1vh 0; }
+.bdj-leaders p { margin: 0; font-size: 2.2vh; line-height: 1.3; }
 @media (prefers-reduced-motion: reduce) { .bdj-clock-hand, .bdj-lower { animation: none; }
   .bdj-seat { transition: none; } }
 `;
@@ -142,6 +179,7 @@ export function mountBandejaDisplay(
   element: HTMLElement,
   context: Context,
   createRenderer: (doc: Document) => Renderer = createCanvas2dRenderer,
+  createSound: (win: (Window & typeof globalThis) | null) => SoundBoard = createWebAudioSoundBoard,
 ): () => void {
   const doc = element.ownerDocument;
   const win = doc.defaultView;
@@ -168,19 +206,19 @@ export function mountBandejaDisplay(
   const pairText = el(doc, 'div', 'bdj-pair-text');
   const pairNames = el(doc, 'span', 'bdj-pair-names');
   pairNames.dataset.testid = 'bandeja-pair';
-  pairText.append(pairNames, el(doc, 'span', 'bdj-pair-mode bdj-muted', t('bandeja.display.mode')));
+  pairText.append(pairNames, el(doc, 'span', 'bdj-label bdj-muted', t('bandeja.display.mode')));
   pair.append(pairIcons, pairText);
   const scoreBox = el(doc, 'div', 'bdj-scorebox');
   const score = el(doc, 'span', 'bdj-score');
   score.dataset.testid = 'bandeja-score';
-  scoreBox.append(el(doc, 'small', 'bdj-muted', t('bandeja.display.scoreLabel')), score);
+  scoreBox.append(el(doc, 'span', 'bdj-label bdj-muted', t('bandeja.display.scoreLabel')), score);
   const timeBox = el(doc, 'div', 'bdj-timebox');
-  const clockText = el(doc, 'span', 'bdj-clock-text');
+  const clockText = el(doc, 'span', 'bdj-clock-text bdj-pill');
   clockText.dataset.testid = 'bandeja-clock';
   const speed = el(
     doc,
     'span',
-    'bdj-speed',
+    'bdj-speed bdj-pill',
     t('bandeja.display.speed', {
       speed: formatNumber(context.locale, configuration.speed, {
         minimumFractionDigits: 1,
@@ -189,10 +227,13 @@ export function mountBandejaDisplay(
     }),
   );
   speed.dataset.testid = 'bandeja-speed';
-  timeBox.append(clockText, speed);
+  const soundButton = el(doc, 'button', 'bdj-sound bdj-pill');
+  soundButton.type = 'button';
+  soundButton.dataset.testid = 'bandeja-sound';
+  timeBox.append(speed, clockText);
   top.append(pair, scoreBox, timeBox);
 
-  // A column per side: the seat card and the gauge with that end's height.
+  // A column per side with its seat card; the gauge with that end's height goes next to the panel.
   const seats = {} as Record<Side, SeatView>;
   const columns = {} as Record<Side, HTMLElement>;
   for (const side of SIDES) {
@@ -212,7 +253,9 @@ export function mountBandejaDisplay(
     const gaugeFill = el(doc, 'div', 'bdj-gauge-fill');
     const gaugeMark = el(doc, 'div', 'bdj-gauge-mark');
     gauge.append(gaugeFill, gaugeMark);
-    column.append(card, gauge);
+    gauge.dataset.side = side;
+    gauge.style.setProperty('--bdj-side', SIDE_COLORS[side].fill);
+    column.append(card);
     seats[side] = { card, name, status, gauge, gaugeFill, gaugeMark, shown: '' };
     columns[side] = column;
   }
@@ -267,7 +310,7 @@ export function mountBandejaDisplay(
     leadersTable,
     leadersEmpty,
   );
-  columns.right.append(leaders);
+  columns.right.append(leaders, soundButton);
 
   // The panel, with its overlays.
   const boardWrap = el(doc, 'div', 'bdj-board-wrap');
@@ -288,10 +331,10 @@ export function mountBandejaDisplay(
   const waitTitle = el(doc, 'h2');
   wait.append(createClockIcon(doc), waitTitle, el(doc, 'p', '', t('bandeja.display.waitingBody')));
 
-  const lower = el(doc, 'div', 'bdj-lower', t('bandeja.display.lowerBar'));
+  const lower = el(doc, 'div', 'bdj-banner bdj-lower');
   lower.dataset.testid = 'bandeja-lower';
 
-  const lobbyHint = el(doc, 'div', 'bdj-lobby-hint');
+  const lobbyHint = el(doc, 'div', 'bdj-banner bdj-lobby-hint');
   lobbyHint.dataset.testid = 'bandeja-lobby-hint';
 
   const result = el(doc, 'div', 'bdj-layer bdj-result');
@@ -303,12 +346,47 @@ export function mountBandejaDisplay(
   result.append(resultTitle, resultScore, resultTime, resultBack);
 
   board.append(count, wait, lower, lobbyHint, result);
-  boardWrap.append(board);
+  // The panel and, on each side of it, the gauge of that end, level with the bar's travel.
+  const stage = el(doc, 'div', 'bdj-stage');
+  stage.append(seats.left.gauge, board, seats.right.gauge);
+  boardWrap.append(stage);
 
   const main = el(doc, 'div', 'bdj-main');
   main.append(columns.left, boardWrap, columns.right);
   root.append(top, main);
   element.append(style, root);
+
+  const sound = createSound(win);
+  function renderSound(): void {
+    const status = sound.status();
+    soundButton.hidden = status === 'unavailable';
+    soundButton.dataset.status = status;
+    const label =
+      status === 'on'
+        ? t('bandeja.display.soundMute')
+        : status === 'muted'
+          ? t('bandeja.display.soundUnmute')
+          : t('bandeja.display.soundBlocked');
+    soundButton.title = label;
+    soundButton.setAttribute('aria-label', label);
+    soundButton.setAttribute('aria-pressed', String(status === 'on'));
+    // Icon only once the sound works; while blocked, say what to do.
+    soundButton.replaceChildren(createSoundIcon(doc, status === 'on'));
+    if (status === 'blocked') soundButton.append(el(doc, 'span', '', label));
+  }
+  soundButton.addEventListener('click', () => {
+    if (sound.status() === 'on') sound.mute();
+    else sound.enable();
+  });
+  // Any gesture on the page lifts the browser's block, but never undoes a mute.
+  const onGesture = (event: Event) => {
+    if (event.target instanceof Node && soundButton.contains(event.target)) return;
+    if (sound.status() === 'blocked') sound.enable();
+  };
+  doc.addEventListener('pointerdown', onGesture);
+  doc.addEventListener('keydown', onGesture);
+  const offSound = sound.onChange(renderSound);
+  renderSound();
 
   // Nothing but the panel until the first state arrives.
   for (const node of [count, wait, lower, lobbyHint, result, miniJoin, leaders]) node.hidden = true;
@@ -335,7 +413,7 @@ export function mountBandejaDisplay(
     if (key === view.shown) return;
     view.shown = key;
     view.card.dataset.state = status === 'empty' || status === 'offline' ? status : 'seated';
-    view.name.textContent = seat ? seat.nickname : t('bandeja.display.seatFree');
+    view.name.textContent = seat ? seat.nickname : t(`bandeja.display.seatFree.${side}`);
     view.status.dataset.status = status;
     view.status.hidden = status === 'playing';
     view.status.textContent =
@@ -393,6 +471,26 @@ export function mountBandejaDisplay(
 
   let lastPublic: unknown;
   let latest: BandejaPublicState | null = null;
+  /** The ball as last published, where a lost ball starts falling from. */
+  let lastBall: BallWire | null = null;
+  /** Effects on the panel, started by the events. */
+  let effects: SceneEffect[] = [];
+  /** What the last state meant for the sound. */
+  let lastCue: CueState | null = null;
+
+  /** A short pop of the score when it goes up. */
+  const bump = (node: HTMLElement) => {
+    if (typeof node.animate !== 'function' || reducedMotion()) return;
+    node.animate(
+      [
+        { transform: 'scale(1)' },
+        { transform: 'scale(1.35)', offset: 0.3 },
+        { transform: 'scale(1)' },
+      ],
+      { duration: 500, easing: 'ease-out' },
+    );
+  };
+  const reducedMotion = () => win?.matchMedia('(prefers-reduced-motion: reduce)').matches === true;
   let leadersKey = '';
 
   function readSnapshot(): void {
@@ -401,8 +499,14 @@ export function mountBandejaDisplay(
     lastPublic = snapshot.publicState;
     if (!isPublicState(snapshot.publicState)) return;
     const state = snapshot.publicState;
+    if (latest && state.score > latest.score && state.matchId === latest.matchId) bump(score);
     latest = state;
+    if (state.ball) lastBall = state.ball;
     model.push(state, performance.now());
+    const cue = cueStateOf(state);
+    for (const countdown of countdownCues(lastCue, cue)) sound.play(countdown);
+    lastCue = cue;
+    sound.setMusic(musicFor(state.phase));
     const { phase } = state;
     root.dataset.phase = phase;
 
@@ -448,6 +552,13 @@ export function mountBandejaDisplay(
     }
 
     lower.hidden = !(phase === 'playing' && state.lowerBar);
+    if (!lower.hidden) {
+      const trap = state.lostHole === null ? undefined : holeNumbers[state.lostHole];
+      lower.textContent =
+        trap === undefined
+          ? t('bandeja.display.lowerBar.side')
+          : t('bandeja.display.lowerBar.hole', { number: trap });
+    }
 
     lobbyHint.hidden = !inLobby;
     lobbyHint.textContent = t(
@@ -494,6 +605,9 @@ export function mountBandejaDisplay(
   function draw(): void {
     readSnapshot();
     const now = performance.now();
+    if (effects.length > 0) {
+      effects = effects.filter((effect) => now < effect.startMs + effectMs(effect));
+    }
     const frame = model.sample(now);
     const state = frame?.state ?? latest;
     if (!state) return;
@@ -510,6 +624,8 @@ export function mountBandejaDisplay(
         target: state.target,
         score: state.score,
         lowerBar: state.lowerBar,
+        lostHole: state.lostHole,
+        effects,
         timeMs: now,
         targetLabel: t('bandeja.display.target'),
         holeNumbers,
@@ -521,8 +637,8 @@ export function mountBandejaDisplay(
       const fraction = fractionOf(bar[side]);
       view.gauge.dataset.level = String(fraction);
       view.gaugeFill.style.height = `${String(fraction * 100)}%`;
-      // The mark stays inside the gauge at both ends.
-      view.gaugeMark.style.bottom = `calc((100% - 1.2vh) * ${String(fraction)})`;
+      // The gauge spans the bar's travel, so the mark is level with the end it shows.
+      view.gaugeMark.style.bottom = `${String(fraction * 100)}%`;
       view.gauge.dataset.limit = String(state.bar.atLimit);
     }
   }
@@ -540,9 +656,37 @@ export function mountBandejaDisplay(
   readSnapshot();
   frameId = raf(loop);
   const unsubscribe = context.subscribe(readSnapshot);
+  const offEvent = context.onEvent((event) => {
+    // Started as late as the panel is drawn, so the effect meets the ball where it is seen.
+    const startMs = performance.now() + RENDER_DELAY_MS;
+    if (event.type === BANDEJA_EVENTS.targetScored) {
+      const scored = targetScoredPayloadSchema.safeParse(event.payload);
+      if (!scored.success) return;
+      const text = t('bandeja.display.scorePop', { points: number(1) });
+      effects.push({ kind: 'score', hole: scored.data.hole, text, startMs });
+      sound.play('score');
+    } else if (event.type === BANDEJA_EVENTS.ballLost) {
+      const lost = ballLostPayloadSchema.safeParse(event.payload);
+      if (!lost.success) return;
+      const { hole } = lost.data;
+      const [hx = 0, hy = 0] = hole === null ? [] : (panel.holes[hole] ?? []);
+      const from = lastBall ?? { x: hx, y: hy };
+      effects.push({ kind: 'fall', hole, from: { x: from.x, y: from.y }, startMs });
+      lastBall = null;
+      sound.play('lost');
+    } else if (event.type === BANDEJA_EVENTS.matchFinished) {
+      const finished = matchFinishedPayloadSchema.safeParse(event.payload);
+      if (finished.success && finished.data.completed) sound.play('complete');
+    }
+  });
 
   return () => {
     unsubscribe();
+    offEvent();
+    offSound();
+    doc.removeEventListener('pointerdown', onGesture);
+    doc.removeEventListener('keydown', onGesture);
+    sound.destroy();
     (win ?? window).cancelAnimationFrame(frameId);
     win?.removeEventListener('resize', onResize);
     renderer.destroy();

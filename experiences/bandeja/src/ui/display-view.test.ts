@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type {
+  ExperienceEvent,
   ExperienceUiContext,
   ExperienceUiJoin,
   ExperienceUiSnapshot,
@@ -9,12 +10,17 @@ import type { Locale } from '@vuoo/i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { catalogs } from '../catalogs.js';
-import type { BandejaPublicState, LeaderboardEntryWire } from '../contracts.js';
-import { BAR_MAX, BAR_MIN } from '../rules/physics.js';
+import {
+  BANDEJA_EVENTS,
+  type BandejaPublicState,
+  type LeaderboardEntryWire,
+} from '../contracts.js';
+import { BALL_R, BAR_MAX, BAR_MIN } from '../rules/physics.js';
 import { mount } from './display.js';
 import { mountBandejaDisplay } from './display-view.js';
 import type { Renderer } from './renderer.js';
-import type { Scene } from './scene.js';
+import { COLORS, type Scene, type Shape } from './scene.js';
+import type { Cue, MusicMode, SoundBoard, SoundStatus } from './sound-board.js';
 
 const JOIN: ExperienceUiJoin = { url: 'https://play.example/?code=ABC234', publicCode: 'ABC234' };
 const ANA = { participantId: 'p-ana', nickname: 'Ana', online: true, ready: true };
@@ -45,6 +51,7 @@ function publicState(overrides: Partial<BandejaPublicState> = {}): BandejaPublic
     bar: { left: BAR_MIN, right: BAR_MIN, atLimit: false },
     ball: null,
     lowerBar: false,
+    lostHole: null,
     target: 0,
     score: 0,
     targetsTotal: 8,
@@ -79,6 +86,7 @@ function harness(
     privateState: null,
   };
   const listeners = new Set<() => void>();
+  const eventListeners = new Set<(event: ExperienceEvent) => void>();
   const context: ExperienceUiContext<BandejaPublicState> = {
     role: 'display',
     experienceKey: 'vuoo.bandeja',
@@ -94,12 +102,23 @@ function harness(
         listeners.delete(listener);
       };
     },
-    onEvent: () => () => undefined,
+    onEvent: (listener) => {
+      eventListeners.add(listener);
+      return () => {
+        eventListeners.delete(listener);
+      };
+    },
     sendCommand: () => Promise.resolve({ ok: true }),
   };
   return {
     context,
     listeners,
+    eventListeners,
+    emit(type: string, payload: unknown) {
+      eventListeners.forEach((listener) => {
+        listener({ type, eventId: 'e-1', payload, sequence: 1 });
+      });
+    },
     update(next: BandejaPublicState) {
       snapshot = { ...snapshot, publicState: next };
       listeners.forEach((listener) => {
@@ -107,6 +126,41 @@ function harness(
       });
     },
   };
+}
+
+function fakeSound(initial: SoundStatus = 'blocked') {
+  let status = initial;
+  const calls: string[] = [];
+  const played: Cue[] = [];
+  const music: MusicMode[] = [];
+  const listeners = new Set<() => void>();
+  const set = (next: SoundStatus) => {
+    status = next;
+    listeners.forEach((listener) => {
+      listener();
+    });
+  };
+  const board: SoundBoard = {
+    status: () => status,
+    onChange: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    enable: () => {
+      calls.push('enable');
+      set('on');
+    },
+    mute: () => {
+      calls.push('mute');
+      set('muted');
+    },
+    play: (cue) => played.push(cue),
+    setMusic: (mode) => {
+      if (music.at(-1) !== mode) music.push(mode);
+    },
+    destroy: () => calls.push('destroy'),
+  };
+  return { board, calls, played, music };
 }
 
 function fakeRenderer() {
@@ -119,6 +173,13 @@ function fakeRenderer() {
     destroy: () => calls.push('destroy'),
   };
   return { renderer, scenes, calls };
+}
+
+/** Every text of the scene, groups opened. */
+function textsOf(shapes: readonly Shape[]): string[] {
+  return shapes.flatMap((shape) =>
+    shape.kind === 'text' ? [shape.text] : shape.kind === 'group' ? textsOf(shape.children) : [],
+  );
 }
 
 const q = (testId: string) => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
@@ -167,7 +228,7 @@ describe('bandeja big screen', () => {
   it('lobby with a free end: invites the next player', () => {
     mount(document.body, harness(publicState({ seats: { left: ANA, right: null } })).context);
     expect(text('bandeja-pair')).toBe('Waiting for players');
-    expect(text('bandeja-seat-right')).toContain('Free end');
+    expect(text('bandeja-seat-right')).toContain('Right end free');
     expect(text('bandeja-seat-right')).toContain('Scan the QR Code to play');
     expect(text('bandeja-lobby-hint')).toBe('Two players: scan the QR Code with your phones');
   });
@@ -202,7 +263,7 @@ describe('bandeja big screen', () => {
     expect(visible(gauge)).toBe(true);
     expect(gauge?.dataset.level).toBe('0.5');
     const scene = view.scenes.at(-1);
-    const texts = scene?.shapes.flatMap((shape) => (shape.kind === 'text' ? [shape.text] : []));
+    const texts = scene ? textsOf(scene.shapes) : [];
     // The third target of the classic panel is hole 9 (index 8): labelled "Target", numbered like every hole.
     expect(texts).toContain('Target');
     expect(texts).toContain('9');
@@ -210,12 +271,20 @@ describe('bandeja big screen', () => {
     expect(view.calls).toContain('mount');
   });
 
-  it('turns the clock red in the last ten seconds and asks to lower the bar', () => {
-    const game = harness({ ...PLAYING, remainingMs: 9_000, lowerBar: true, ball: null });
+  it('turns the clock red in the last ten seconds and asks to lower the bar, naming the trap', () => {
+    const game = harness({
+      ...PLAYING,
+      remainingMs: 9_000,
+      lowerBar: true,
+      lostHole: 4,
+      ball: null,
+    });
     mountBandejaDisplay(document.body, game.context, () => fakeRenderer().renderer);
     expect(q('bandeja-clock')?.dataset.low).toBe('true');
     expect(visible(q('bandeja-lower'))).toBe(true);
-    expect(text('bandeja-lower')).toBe('Lower the bar!');
+    expect(text('bandeja-lower')).toBe('Hole 5 was not the target! Lower the bar');
+    game.update({ ...PLAYING, lowerBar: true, lostHole: null, ball: null });
+    expect(text('bandeja-lower')).toBe('The ball fell off the end! Lower the bar');
   });
 
   it('paused: greys the panel and names who is missing, then counts down to resume', () => {
@@ -295,6 +364,117 @@ describe('bandeja big screen', () => {
     expect(text('bandeja-result')).toContain('1 of 8 target');
     expect(text('bandeja-result')).toContain('Back to the lobby in 1 second');
     expect(text('bandeja-result')).not.toContain('left on the clock');
+  });
+
+  describe('effects and sound', () => {
+    const mountWith = (game: ReturnType<typeof harness>, sound: ReturnType<typeof fakeSound>) => {
+      const view = fakeRenderer();
+      const unmount = mountBandejaDisplay(
+        document.body,
+        game.context,
+        () => view.renderer,
+        () => sound.board,
+      );
+      return { view, unmount };
+    };
+    /** The shapes of the last scene drawn. */
+    const lastScene = (view: ReturnType<typeof fakeRenderer>) => view.scenes.at(-1)?.shapes ?? [];
+
+    it('a point pops "+1" on the scored hole and plays the score sound', () => {
+      const sound = fakeSound('on');
+      const game = harness(PLAYING);
+      const { view } = mountWith(game, sound);
+      game.emit(BANDEJA_EVENTS.targetScored, { matchId: 2, target: 2, hole: 8, elapsedMs: 9000 });
+      expect(sound.played).toEqual(['score']);
+      vi.advanceTimersByTime(200);
+      expect(textsOf(lastScene(view))).toContain('+1');
+      vi.advanceTimersByTime(2000);
+      expect(textsOf(lastScene(view))).not.toContain('+1');
+    });
+
+    it('a ball lost in a trap falls into it and plays the loss sound; a bad payload is ignored', () => {
+      const sound = fakeSound('on');
+      const game = harness(PLAYING);
+      const { view } = mountWith(game, sound);
+      game.emit(BANDEJA_EVENTS.ballLost, { matchId: 2, cause: 'nope' });
+      expect(sound.played).toEqual([]);
+      game.update({ ...PLAYING, tick: 902, ball: null, lowerBar: true, lostHole: 4 });
+      game.emit(BANDEJA_EVENTS.ballLost, { matchId: 2, cause: 'hole', hole: 4, elapsedMs: 9000 });
+      expect(sound.played).toEqual(['lost']);
+      // The ball shrinks into the trap, then is gone until a new one appears.
+      const balls = (shapes: readonly Shape[]): number[] =>
+        shapes.flatMap((shape) =>
+          shape.kind === 'group'
+            ? balls(shape.children)
+            : shape.kind === 'circle' && shape.fill === COLORS.ball
+              ? [shape.r]
+              : [],
+        );
+      vi.advanceTimersByTime(400);
+      const [radius] = balls(lastScene(view));
+      expect(radius).toBeLessThan(BALL_R / 1.5);
+      vi.advanceTimersByTime(400);
+      expect(balls(lastScene(view))).toEqual([]);
+    });
+
+    it('beeps 3, 2, 1 and "Go!", plays the music of the phase and a fanfare for a completed panel', () => {
+      const sound = fakeSound('on');
+      const game = harness(publicState());
+      mountWith(game, sound);
+      expect(sound.music).toEqual(['lobby']);
+      const counting = { phase: 'countdown' as const, matchId: 1, phaseEndTick: 280 };
+      game.update(publicState({ ...counting, tick: 100 }));
+      game.update(publicState({ ...counting, tick: 110 }));
+      game.update(publicState({ ...counting, tick: 170 }));
+      game.update(publicState({ ...counting, tick: 230 }));
+      game.update(publicState({ phase: 'playing', matchId: 1, tick: 280 }));
+      expect(sound.played).toEqual(['countdown', 'countdown', 'countdown', 'go']);
+      expect(sound.music).toEqual(['lobby', 'none', 'match']);
+      game.emit(BANDEJA_EVENTS.matchFinished, {
+        matchId: 1,
+        score: 8,
+        targetsTotal: 8,
+        completed: true,
+        remainingMs: 30_000,
+        lastScoreMs: 60_000,
+      });
+      game.emit(BANDEJA_EVENTS.matchFinished, {
+        matchId: 2,
+        score: 3,
+        targetsTotal: 8,
+        completed: false,
+        remainingMs: null,
+        lastScoreMs: 60_000,
+      });
+      expect(sound.played.at(-1)).toBe('complete');
+      expect(sound.played.filter((cue) => cue === 'complete')).toHaveLength(1);
+    });
+
+    it('offers to turn the sound on while the browser blocks it, then toggles it', () => {
+      const sound = fakeSound('blocked');
+      mountWith(harness(PLAYING), sound);
+      const button = q('bandeja-sound');
+      expect(visible(button)).toBe(true);
+      expect(button?.textContent).toContain('Click to turn the sound on');
+      button?.click();
+      expect(sound.calls).toEqual(['enable']);
+      expect(button?.getAttribute('aria-label')).toBe('Turn the sound off');
+      button?.click();
+      expect(sound.calls).toEqual(['enable', 'mute']);
+      // A gesture elsewhere lifts a block, but never undoes a mute.
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      expect(sound.calls).toEqual(['enable', 'mute']);
+    });
+
+    it('hides the button without Web Audio and releases everything on unmount', () => {
+      const silent = fakeSound('unavailable');
+      const game = harness(PLAYING);
+      const { unmount } = mountWith(game, silent);
+      expect(visible(q('bandeja-sound'))).toBe(false);
+      unmount();
+      expect(silent.calls).toEqual(['destroy']);
+      expect(game.eventListeners.size).toBe(0);
+    });
   });
 
   it('works without a join link', () => {

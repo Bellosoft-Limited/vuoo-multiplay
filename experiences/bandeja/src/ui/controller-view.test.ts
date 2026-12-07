@@ -31,6 +31,7 @@ function publicState(overrides: Partial<BandejaPublicState> = {}): BandejaPublic
     bar: { left: BAR_MIN, right: BAR_MIN, atLimit: false },
     ball: null,
     lowerBar: false,
+    lostHole: null,
     target: 0,
     score: 0,
     targetsTotal: 5,
@@ -158,7 +159,7 @@ describe('bandeja phone screen', () => {
   it('paints the phone in the side colour and says which end the player holds', () => {
     mountBandejaController(document.body, harness(privateState({ side: 'right' })).context);
     expect(root()?.textContent).toContain('You hold the right end');
-    expect(root()?.style.getPropertyValue('--bdj-bg')).toBe('#4A5A70');
+    expect(root()?.style.getPropertyValue('--bdj-bg')).toBe('#8B5CF6');
     expect(root()?.querySelector('svg[data-side="right"]')).not.toBeNull();
   });
 
@@ -274,12 +275,14 @@ describe('bandeja phone screen', () => {
     expect(sliderOf().dataset.limit).toBe('true');
   });
 
-  it('asks to lower the bar while a lost ball waits', () => {
-    const game = harness(PLAYING.priv, { ...PLAYING.pub, lowerBar: true });
+  it('asks to lower the bar while a lost ball waits, saying it fell into a trap or off the end', () => {
+    const game = harness(PLAYING.priv, { ...PLAYING.pub, lowerBar: true, lostHole: 3 });
     mountBandejaController(document.body, game.context);
     const banner = () => root()?.querySelector<HTMLElement>('.bdj-banner') ?? null;
-    expect(banner()?.textContent).toBe('Lower the bar!');
+    expect(banner()?.textContent).toBe('Not the target! Lower the bar');
     expect(visible(banner())).toBe(true);
+    game.update(PLAYING.priv, { ...PLAYING.pub, lowerBar: true, lostHole: null });
+    expect(banner()?.textContent).toBe('The ball fell off the end! Lower the bar');
     game.update(PLAYING.priv, PLAYING.pub);
     expect(visible(banner())).toBe(false);
   });

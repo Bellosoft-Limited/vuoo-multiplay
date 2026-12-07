@@ -51,13 +51,14 @@ their side for the whole room session, across reconnections. `players.max: 2` ca
 cannot join; the next pair joins when the current one leaves the room. A seat freed by a leaving player goes to the
 next player who joins.
 
-| Side  | Icon  | Colour           |
-| ----- | ----- | ---------------- |
-| Left  | Fox   | Orange `#E8731A` |
-| Right | Panda | Slate `#4A5A70`  |
+| Side  | Icon               | Colour           |
+| ----- | ------------------ | ---------------- |
+| Left  | Arrow pointing `▶` | Orange `#E8731A` |
+| Right | Arrow pointing `◀` | Violet `#8B5CF6` |
 
-The icons are drawn in code with SVG DOM calls (`src/ui/sides.ts`), shared by the phone and the big screen; the platform has no avatars. The nickname is shown under the
-icon. Colours are starting values; check contrast on the dark panel when implementing.
+The icon is the arrow of that end's handle on the bar, pointing into the panel, drawn in code with SVG DOM calls
+(`src/ui/sides.ts`) and shared by the phone and the big screen; the platform has no avatars. The two colours are
+equally bright on the dark panel, so neither side looks like the main one.
 
 **Operational note.** A player who closes the browser instead of leaving keeps the seat for the platform's
 reconnection window (60 s, `REALTIME_RESUME_WINDOW_MS`). Event staff should ask pairs to leave the room from the
@@ -181,7 +182,8 @@ a loss) or under a closed target, so in practice only a ball the bar carried to 
 over a neighbouring hole; the protection is the safety net for that case.
 
 **Lost ball.** No ball is in play until **both ends are in the bottom zone** (`hL ≤ BOTTOM_ZONE` and
-`hR ≤ BOTTOM_ZONE`); meanwhile the big screen says "Lower the bar". Once both have stayed down for `SPAWN_DELAY_MS`
+`hR ≤ BOTTOM_ZONE`); meanwhile the screens ask to lower the bar and say why: "Hole N was not the target" (and the big
+screen rings that trap in red) or "The ball fell off the end". Once both have stayed down for `SPAWN_DELAY_MS`
 in a row, the new ball appears at the centre of the bar; an end leaving the zone restarts the wait. The lit target stays the same; the only penalty is the time lost. No hole
 lies in the bottom band (§6), so a ball after a loss never appears over a hole.
 
@@ -195,10 +197,10 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests; units 
 | `BAR_MIN`          | 60 px       | Lowest end height                                |
 | `BAR_MAX`          | 1140 px     | Highest end height                               |
 | `BAR_SPEED`        | 800 px/s    | Full height in about 1.35 s at `speed` 1         |
-| `MAX_TILT`         | 300 px      | 25% of the panel height (about 17°)              |
+| `MAX_TILT`         | 500 px      | About 42% of the panel height (about 27°)        |
 | `BAR_THICKNESS`    | 12 px       |                                                  |
 | `BALL_R`           | 18 px       |                                                  |
-| `G`                | 900 px/s²   | At the tilt limit the ball gains about 260 px/s² |
+| `G`                | 900 px/s²   | At the tilt limit the ball gains about 400 px/s² |
 | `FRICTION`         | 0.6 /s      | Linear damping                                   |
 | `V_MAX`            | 900 px/s    | 15 px per step: no tunnelling past a 24 px hole  |
 | `WALL_RESTITUTION` | 0.3         |                                                  |
@@ -267,14 +269,30 @@ Layout after the mockup:
 
 - **Top bar**: both side icons and "Left nickname & Right nickname · cooperative mode" on the left; "Pair's score"
   and the score in the middle; the clock (`m:ss`) and a "Speed ×1.0" badge on the right.
-- **Side columns**: for each side, the icon, the nickname and a vertical gauge with a marker at that end's current
-  height. A disconnected player's column is dimmed.
-- **Panel** (centre, a canvas): the holes, each with its number (1, 2, 3… in the panel's order: bottom row first,
-  left to right in the presets) so players can tell each other which hole they mean; the lit target with a pulsing
-  ring and a "Target" label; scored targets closed, green with a check; the bar with a triangle handle at each end (warning colour at the tilt limit); the
-  ball. A protected ball (§5) blinks, with a ring around it that closes as its protection runs out.
-- **Overlays**: countdown 3-2-1-go; "Lower the bar" while a lost ball waits; "Waiting for partner" while paused;
-  results.
+- **Side columns**: for each side, a card with the icon and the nickname ("Left end free" / "Right end free" while
+  the seat is empty). A disconnected player's card is dimmed.
+- **Gauges**: on each side of the panel, a vertical gauge with a marker at that end's current height. It spans the
+  bar's travel, so the marker is level with the end of the bar it shows.
+- **Panel** (centre, a canvas) inside a **frame**: a rail on top and at the bottom, and on the sides the walls the
+  ball bounces off. With `openSides` the frame has no side walls, and the panel's edges are dashed in red. In the
+  panel: the holes, drawn with depth (a raised rim and a dark well), each with its number centred in it (1, 2, 3… in
+  the panel's order: bottom row first, left to right in the presets) so players can tell each other which hole they
+  mean; the lit target with a pulsing ring and a "Target"
+  label; scored targets closed, green with a check; the bar with a triangle handle at each end (warning colour at the
+  tilt limit); the ball. A protected ball (§5) blinks, with a ring around it that closes as its protection runs out.
+- **Effects** (from the events, drawn as late as the interpolated panel): a point pops a green ring out of the scored
+  hole and a "+1" that rises and fades, and the pair's score in the top bar pops; a ball lost in a trap slides into
+  it and shrinks away while a red ring bursts out of it, and the trap keeps a red ring until a new ball is in play; a
+  ball lost off a side drops out past it.
+- **Sound**: the big screen is the only screen with sound, synthesised with Web Audio (no audio files): a music-box
+  waltz in the lobby and a light marimba groove (bossa bass, woodblock clave) during play (silence during countdowns,
+  pauses and results); a beep for each of 3, 2, 1 and a higher one for "Go!", at the start and on resuming; a cheerful
+  rising arpeggio for a point; a falling whistle and a thud for a lost ball; a fanfare when the pair scores every
+  target. Browsers start audio only after a gesture, so a button in the right column says "Click to turn the sound on"
+  until then; afterwards it mutes and unmutes. Any click or key on the page also turns a blocked sound on, but never
+  undoes a mute.
+- **Overlays**: countdown 3-2-1-go; "Hole N was not the target! Lower the bar" (or "The ball fell off the end!
+  Lower the bar") in the bottom band while a lost ball waits; "Waiting for partner" while paused; results.
 - **Lobby**: the join QR Code large (from `context.join` with `createJoinQr`), the two seats (empty, joined, ready)
   and the room leaderboard (§8). During a match the QR Code is small in a corner.
 - Interpolates the published states about 45 ms in the past for smooth motion (as Super Autorama and Stackles do).
@@ -296,8 +314,9 @@ The background is the player's side colour, with the side icon. It shows:
 
 - **Ready toggle**: white before it is pressed; green with a check once the player is ready. Under a mouse pointer
   or keyboard focus it turns grey and reads "Not yet", and a tap undoes Ready.
-- **Overlays** (countdowns, waiting for a partner) and the "Lower the bar!" warning float over the phone: they
-  never take room from the slider, and touches go through them to it.
+- **Overlays** (countdowns, waiting for a partner) and the warning to lower the bar ("Not the target! Lower the bar"
+  or "The ball fell off the end! Lower the bar") float over the phone: they never take room from the slider, and
+  touches go through them to it.
 - **Slider**: a fixed margin from the header and the bottom edge; the thumb travels inside the track, never past
   its ends.
 
@@ -366,7 +385,8 @@ changing them.
 **State.** Public state, defined in `src/contracts.ts` (positions as integers): phase (`lobby`, `countdown`,
 `playing`, `paused`, `results`), match id, tick, the countdown and resume end ticks, the clock (remaining ms), the
 seats (participant id, nickname, online, ready, per side), `hL` and `hR`, whether the bar is at the tilt limit, the
-ball (`x`, `y`, and the tick its protection ends, if protected) or `null` with the "lower the bar" flag, the lit target index, the score and targets total, the
+ball (`x`, `y`, and the tick its protection ends, if protected) or `null` with the "lower the bar" flag and the trap that
+took it (`lostHole`, `null` when it went off a side), the lit target index, the score and targets total, the
 result and the top 10 of the leaderboard. Private state per player: side, phase, match id and ready: enough for a
 reloaded phone to resume. The phone reads everything else, its end's real height and the result included, from the
 public state.
@@ -390,17 +410,19 @@ experiences/bandeja/src/
 ├── server/bandeja.ts        # Experience adapter: injected scheduler and clock, commands, publishing
 ├── ui/
 │   ├── display.ts           # mount() of the big screen
-│   ├── display-view.ts      # HUD: top bar, side columns and gauges, QR Code, leaderboard, overlays
+│   ├── display-view.ts      # HUD: top bar, side columns, gauges, QR Code, leaderboard, overlays; effects and sound
 │   ├── display-model.ts     # pure: interpolation buffer, ~45 ms in the past
 │   ├── configuration.ts     # the room configuration and panel, as the screens read them
-│   ├── scene.ts             # pure: (panel, state, time) → Scene
+│   ├── scene.ts             # pure: (panel, state, effects, time) → Scene
 │   ├── renderer.ts          # Renderer interface
 │   ├── canvas2d-renderer.ts # the only Renderer for now
 │   ├── controller.ts        # mount() of the phone
 │   ├── controller-model.ts  # pure: snapshot → phone screen (§7)
 │   ├── controller-view.ts   # the phone: slider, Ready, messages, vibration
 │   ├── input-sender.ts      # coalesced level sending (§4)
-│   ├── sides.ts             # side colours and the fox and panda icons, drawn in code
+│   ├── sound-board.ts       # the big screen's effects and music, synthesised with Web Audio (§7)
+│   ├── sound-cues.ts        # pure: which countdown cue and which music for each state (§7)
+│   ├── sides.ts             # side colours and arrow icons, drawn in code
 │   ├── icons.ts             # SVG drawing helper, check and clock icons
 │   └── dom.ts               # plain-DOM helpers and the clock format
 └── conformance.test.ts
@@ -441,7 +463,7 @@ platform feature).
 ### MVP
 
 - [ ] The creator opens a room; the big screen shows the `classic` panel, the QR Code and two empty seats.
-- [ ] The first phone takes the left side (fox), the second the right (panda); a third cannot join; sides are kept
+- [ ] The first phone takes the left side (orange), the second the right (violet); a third cannot join; sides are kept
       across reconnection.
 - [ ] Both Ready → countdown → playing; Start match (host) starts without Ready; neither starts with one seat empty
       or a player offline.
@@ -450,9 +472,11 @@ platform feature).
       real end height.
 - [ ] The tilt limit stops the end that tries to pass it, without moving the partner's end; the bar shows it.
 - [ ] The ball rolls towards the lower end and bounces at the walls; with `openSides` it is lost off an end.
-- [ ] Ball in the lit target: +1, next target lit, phones vibrate; the new ball appears under the scored hole, which
-      stays closed (the ball rolls over it). Ball in another hole: lost, "Lower the bar", a new ball only when both
-      ends are down; same target.
+- [ ] Ball in the lit target: +1 (a "+1" pops on the big screen with a cheerful sound), next target lit, phones
+      vibrate; the new ball appears under the scored hole, which stays closed (the ball rolls over it). Ball in
+      another hole: lost (it falls in with a sound, and the trap is ringed in red), "Hole N was not the target! Lower
+      the bar", a new ball only when both ends are down; same target.
+- [ ] The panel has a frame with walls on the sides; with `openSides` the side walls are gone.
 - [ ] A ball that appears over an open hole blinks with a closing ring and does not fall into that hole; it becomes
       ordinary once it leaves the hole, falls into it after 3 s still over it, and falls into any other hole as
       usual. A ball that appears clear of open holes does not blink.

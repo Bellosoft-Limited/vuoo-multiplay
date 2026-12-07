@@ -285,7 +285,7 @@ describe('Bandeja server: a match', () => {
     await game.frames(COUNTDOWN_TICKS);
     await game.until((state) => state.lowerBar);
     expect(game.eventsOf(BANDEJA_EVENTS.ballLost)).toMatchObject([{ cause: 'hole', hole: 0 }]);
-    expect(game.lastPublic().ball).toBeNull();
+    expect(game.lastPublic()).toMatchObject({ ball: null, lostHole: 0 });
   });
 });
 

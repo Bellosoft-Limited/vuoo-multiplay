@@ -15,6 +15,11 @@ function recordingContext() {
       if (key in object) return object[key];
       return (...args: unknown[]) => {
         calls.push(key === 'fillText' ? `fillText:${String(args[0])}` : key);
+        if (key === 'measureText')
+          return { actualBoundingBoxAscent: 10, actualBoundingBoxDescent: 0 };
+        if (key === 'createRadialGradient')
+          return { addColorStop: () => calls.push('addColorStop') };
+        return undefined;
       };
     },
     set(object, key: string, value) {
@@ -37,6 +42,8 @@ const scene = () =>
     target: 0,
     score: 0,
     lowerBar: false,
+    lostHole: null,
+    effects: [{ kind: 'score', hole: 0, text: '+1', startMs: 0 }],
     timeMs: 0,
     targetLabel: 'Target',
     holeNumbers: ['1'],
@@ -60,6 +67,13 @@ describe('bandeja canvas 2D renderer', () => {
     renderer.draw(scene());
     expect(calls).toContain('clip');
     expect(calls).toContain('fillText:Target');
+    // The panel sits inside its frame, and the "+1" is outlined to read over anything.
+    expect(calls).toContain('translate');
+    expect(calls).toContain('strokeText');
+    expect(calls).toContain('fillText:+1');
+    // The holes have depth: radial gradients.
+    expect(calls).toContain('createRadialGradient');
+    expect(calls).toContain('addColorStop');
     const holes = PANEL_PRESETS.classic.holes.length;
     expect(calls.filter((call) => call === 'arc').length).toBeGreaterThanOrEqual(holes + 3);
     expect(calls).toContain('save');
