@@ -1,6 +1,6 @@
 // `display` entrypoint (docs/experience-sdk.md §10.1, ADR-0009): the big screen. It renders only the public state
-// and places the join QR Code from `context.join`: large while nobody plays, small during play. Delete this file
-// when `presentation.display` is `none`.
+// and places the join QR Code from `context.join`: large in the lobby, small during a match. A status screen for
+// now: the match phase, the pair's score and the clock.
 import {
   createJoinQr,
   type ExperienceUiContext,
@@ -8,7 +8,7 @@ import {
 } from '@vuoo/experience-sdk/client';
 
 import type { BandejaPublicState } from '../contracts.js';
-import { BASE_CSS, createSharedView, el } from './shared-view.js';
+import { BASE_CSS, el } from './dom.js';
 
 const CSS = `${BASE_CSS}
 .bdj-display { flex-direction: row; gap: 3rem; padding: 3rem; font-size: 1.5rem; }
@@ -47,14 +47,22 @@ function mountBandejaDisplay(
     join.hidden = true;
   }
 
-  const shared = createSharedView(doc, context);
-  root.append(join, shared.element);
+  const status = el(doc, 'div');
+  const phase = el(doc, 'p', 'bdj-muted');
+  const score = el(doc, 'p', 'bdj-total');
+  const clock = el(doc, 'p', 'bdj-muted');
+  status.append(phase, score, clock);
+  root.append(join, status);
   element.append(style, root);
 
   const render = () => {
     const state = context.getSnapshot().publicState;
-    join.dataset.size = (state?.players ?? 0) > 0 ? 'small' : 'large';
-    shared.render(state);
+    join.dataset.size = !state || state.phase === 'lobby' ? 'large' : 'small';
+    phase.textContent = t(`bandeja.phase.${state?.phase ?? 'lobby'}`);
+    score.textContent = t('bandeja.display.score', { score: state?.score ?? 0 });
+    clock.textContent = t('bandeja.display.clock', {
+      seconds: Math.ceil((state?.remainingMs ?? 0) / 1000),
+    });
   };
   const unsubscribe = context.subscribe(render);
   render();

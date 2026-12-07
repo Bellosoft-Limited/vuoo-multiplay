@@ -1,7 +1,7 @@
 // The match state machine (GDD §2, §3, §5, §8): seats and sides, ready, lobby → countdown → playing ⇄ paused →
 // results → lobby, scoring, lost balls, the end rules and the room leaderboard. Pure: time is the integer step counter
 // `tick` (60 per second), advanced only by `stepMatch`; the server adapter owns the clock, publishing and errors.
-import { LEVEL_MAX, TICKS_PER_SECOND } from '../contracts.js';
+import { LEVEL_MAX, TICKS_PER_SECOND, type MatchPhase, type Side } from '../contracts.js';
 import {
   createLeaderboard,
   forgetParticipant,
@@ -28,8 +28,7 @@ export const RESUME_TICKS = 3 * TICKS_PER_SECOND;
 /** How long the results stay up before the lobby returns. */
 export const RESULTS_TICKS = 10 * TICKS_PER_SECOND;
 
-export type MatchPhase = 'lobby' | 'countdown' | 'playing' | 'paused' | 'results';
-export type Side = 'left' | 'right';
+export type { MatchPhase, Side };
 export const SIDES: readonly Side[] = ['left', 'right'];
 
 /** The part of the room configuration the match needs. */
@@ -224,25 +223,37 @@ function discard(match: Match, reason: DiscardReason): MatchEvent[] {
   return [{ kind: 'matchDiscarded', matchId, reason }];
 }
 
-/** A participant joined or came back: the same side as before, or the free side (left first). */
+/** Both seated players connected and ready, in the lobby: the countdown starts. */
+function bothReady(match: Match): boolean {
+  return (
+    match.phase === 'lobby' &&
+    pairPresent(match) &&
+    SIDES.every((side) => match.seats[side]?.ready === true)
+  );
+}
+
+/**
+ * A participant joined or came back: the same side as before, or the free side (left first). A player back in the
+ * lobby with both ready starts the countdown; back during a pause, the resume countdown.
+ */
 export function connectParticipant(
   match: Match,
   participant: { participantId: string; nickname: string },
-): void {
+): MatchEvent[] {
   const side = sideOf(match, participant.participantId);
   if (side) {
     const seat = match.seats[side];
-    if (!seat) return;
+    if (!seat) return [];
     seat.online = true;
     seat.nickname = participant.nickname;
     seat.seq = -1;
     if (match.phase === 'paused' && pairPresent(match)) {
       match.phaseEndTick = match.tick + RESUME_TICKS;
     }
-    return;
+    return bothReady(match) ? beginCountdown(match) : [];
   }
   const free = SIDES.find((candidate) => match.seats[candidate] === null);
-  if (!free) return;
+  if (!free) return [];
   match.seats[free] = {
     participantId: participant.participantId,
     nickname: participant.nickname,
@@ -251,18 +262,18 @@ export function connectParticipant(
     level: 0,
     seq: -1,
   };
+  return [];
 }
 
 /**
- * A participant's connection dropped; they keep the seat. In the lobby they are no longer ready; a countdown is
- * cancelled; play pauses until both are back (GDD §3).
+ * A participant's connection dropped; they keep the seat and their Ready (the private state survives a reconnection).
+ * A countdown is cancelled; play pauses until both are back (GDD §3).
  */
 export function disconnectParticipant(match: Match, participantId: string): MatchEvent[] {
   const side = sideOf(match, participantId);
   const seat = side ? match.seats[side] : null;
   if (!seat) return [];
   seat.online = false;
-  seat.ready = false;
   switch (match.phase) {
     case 'countdown':
       return discard(match, 'disconnected');
@@ -297,8 +308,7 @@ export function setReady(
   if (!seat) return { refused: 'no seat' };
   if (match.phase !== 'lobby') return { refused: 'not in the lobby' };
   seat.ready = ready;
-  const both = SIDES.every((s) => match.seats[s]?.ready === true);
-  return both && pairPresent(match) ? beginCountdown(match) : [];
+  return bothReady(match) ? beginCountdown(match) : [];
 }
 
 /** Host action Start match: from the lobby, without waiting for Ready, with both players seated and connected. */

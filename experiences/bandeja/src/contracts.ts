@@ -79,43 +79,157 @@ export const bandejaConfigurationSchema = z
   });
 export type BandejaConfiguration = z.infer<typeof bandejaConfigurationSchema>;
 
+// ---------------------------------------------------------------------------------------------------------------
+// Commands and events (GDD §10).
+
 export const BANDEJA_COMMANDS = {
-  /** A participant taps the button. */
-  tap: 'bandeja.tap',
-  /** Host action: a new round with every score at zero. */
-  roundReset: 'bandeja.round.reset',
+  /** The height the phone asks for its end of the bar. */
+  endSet: 'bandeja.end.set',
+  /** The phone's Ready toggle, in the lobby. */
+  readySet: 'bandeja.ready.set',
+  /** Host action: start a match from the lobby without waiting for Ready. */
+  matchStart: 'bandeja.match.start',
+  /** Host action: end the match in progress, without results. */
+  matchEnd: 'bandeja.match.end',
 } as const;
 
+/** Event types; each key matches the `kind` of the rule event it publishes (`rules/match.ts`). */
 export const BANDEJA_EVENTS = {
-  roundReset: 'bandeja.round.reset',
+  matchStarted: 'bandeja.match.started',
+  targetScored: 'bandeja.target.scored',
+  ballLost: 'bandeja.ball.lost',
+  matchFinished: 'bandeja.match.finished',
+  matchDiscarded: 'bandeja.match.discarded',
 } as const;
+
+const MAX_SEQ = 2_147_483_647;
 
 /** Payload of commands that carry no data. Host actions always have an empty payload (ADR-0008). */
 export const emptyPayloadSchema = z.strictObject({});
 
-/** `bandeja.round.reset` event: the number of the round that starts. */
-export const roundResetPayloadSchema = z.strictObject({
-  roundNumber: z.int().min(1),
+export const endSetPayloadSchema = z.strictObject({
+  level: z.int().min(0).max(LEVEL_MAX),
+  /** Increases with every send from one phone; the server ignores anything not newer than the last. */
+  seq: z.int().min(0).max(MAX_SEQ),
 });
-export type RoundResetPayload = z.infer<typeof roundResetPayloadSchema>;
+export type EndSetPayload = z.infer<typeof endSetPayloadSchema>;
 
-/** One ranking row. No participant id: the public state goes to every screen and needs only what is shown. */
-export interface RankingRow {
+export const readySetPayloadSchema = z.strictObject({ ready: z.boolean() });
+export type ReadySetPayload = z.infer<typeof readySetPayloadSchema>;
+
+const matchId = z.int().min(1);
+const ms = z.int().min(0);
+
+export const matchStartedPayloadSchema = z.strictObject({
+  matchId,
+  left: z.string().min(1),
+  right: z.string().min(1),
+});
+
+export const targetScoredPayloadSchema = z.strictObject({
+  matchId,
+  /** Index of the scored target in the panel's `targets` (0 for the first). */
+  target: z.int().min(0),
+  /** Index of its hole in the panel's `holes`. */
+  hole: z.int().min(0),
+  elapsedMs: ms,
+});
+
+export const ballLostPayloadSchema = z.strictObject({
+  matchId,
+  cause: z.enum(['hole', 'side']),
+  hole: z.int().min(0).nullable(),
+  elapsedMs: ms,
+});
+
+export const matchFinishedPayloadSchema = z.strictObject({
+  matchId,
+  score: z.int().min(0),
+  targetsTotal: z.int().min(1),
+  completed: z.boolean(),
+  remainingMs: ms.nullable(),
+  lastScoreMs: ms.nullable(),
+});
+export type MatchFinishedPayload = z.infer<typeof matchFinishedPayloadSchema>;
+
+export const matchDiscardedPayloadSchema = z.strictObject({
+  matchId,
+  reason: z.enum(['host', 'left', 'disconnected']),
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// State on the wire (GDD §10, "State"). Positions are whole virtual pixels of the panel space; times are simulation
+// ticks (60 per second) unless named `…Ms`.
+
+export type MatchPhase = 'lobby' | 'countdown' | 'playing' | 'paused' | 'results';
+export type Side = 'left' | 'right';
+
+export interface SeatWire {
+  participantId: string;
   nickname: string;
-  taps: number;
   online: boolean;
+  ready: boolean;
 }
 
-/** Public state (`updateState`): every screen receives it, the Display and all phones. */
+export interface BallWire {
+  /** Centre of the ball. */
+  x: number;
+  y: number;
+  /** Tick its spawn protection ends (GDD §5); `null` for an ordinary ball. */
+  graceEndTick: number | null;
+}
+
+/** The result of the match just finished: the payload of `bandeja.match.finished`. */
+export type ResultWire = MatchFinishedPayload;
+
+/** One leaderboard entry. Nicknames are `''` once a player of the pair left the room (ADR-0012). */
+export interface LeaderboardEntryWire {
+  matchId: number;
+  /** "Pair N". */
+  pair: number;
+  left: string;
+  right: string;
+  score: number;
+  targetsTotal: number;
+  completed: boolean;
+  remainingMs: number | null;
+}
+
+/** Public state (`updateState`): every screen receives it. */
 export interface BandejaPublicState {
-  roundNumber: number;
-  total: number;
-  players: number;
-  ranking: RankingRow[];
+  phase: MatchPhase;
+  /** Increases with every match started; 0 before the first. */
+  matchId: number;
+  /** Simulation tick of this state (monotonic for the instance); screens interpolate on it. */
+  tick: number;
+  /** Tick the countdown, the resume countdown or the results end; `null` otherwise and while a pause waits. */
+  phaseEndTick: number | null;
+  /** Clock left in the match. */
+  remainingMs: number;
+  seats: Record<Side, SeatWire | null>;
+  /** Heights of the two ends, and whether they are at the tilt limit. */
+  bar: { left: number; right: number; atLimit: boolean };
+  ball: BallWire | null;
+  /** A lost ball waits for both ends to come down. */
+  lowerBar: boolean;
+  /** Index of the lit target in the panel's `targets`. */
+  target: number;
+  score: number;
+  targetsTotal: number;
+  /** While `phase` is `results`. */
+  result: ResultWire | null;
+  /** Ranked; the best `LEADERBOARD_SIZE` entries. */
+  leaderboard: LeaderboardEntryWire[];
 }
 
-/** Private state (`updateParticipantState`): only the phone of that participant receives it. */
+/** Entries of the leaderboard in the public state. */
+export const LEADERBOARD_SIZE = 10;
+
+/** Private state (`updateParticipantState`): enough for a reloaded phone to resume. */
 export interface BandejaPrivateState {
-  roundNumber: number;
-  taps: number;
+  /** `null` for a participant without a seat. */
+  side: Side | null;
+  phase: MatchPhase;
+  matchId: number;
+  ready: boolean;
 }

@@ -148,13 +148,15 @@ describe('starting a match', () => {
     expect(match.phase).toBe('lobby');
   });
 
-  it('does not count down while a ready player is offline, and a drop clears Ready', () => {
+  it('keeps Ready through a drop and counts down once the dropped player is back', () => {
     const match = seated();
     setReady(match, 'ana', true);
     disconnectParticipant(match, 'ana');
-    expect(match.seats.left?.ready).toBe(false);
+    expect(match.seats.left?.ready).toBe(true);
     expect(setReady(match, 'bruno', true)).toEqual([]);
     expect(match.phase).toBe('lobby');
+    expect(connectParticipant(match, ana)).toMatchObject([{ kind: 'matchStarted', matchId: 1 }]);
+    expect(match.phase).toBe('countdown');
   });
 
   it('starts from the host action without Ready, only with both players seated and connected', () => {

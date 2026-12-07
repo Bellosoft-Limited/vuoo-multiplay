@@ -64,13 +64,28 @@ const options: ConformanceOptions = {
     null,
   ],
   validCommands: [
-    { type: 'bandeja.tap', actor: 'participant', payload: {} },
-    { type: 'bandeja.round.reset', actor: 'host', payload: {} },
+    { type: 'bandeja.end.set', actor: 'participant', payload: { level: 1000, seq: 1 } },
+    { type: 'bandeja.ready.set', actor: 'participant', payload: { ready: true } },
+    { type: 'bandeja.match.start', actor: 'host', payload: {} },
+    { type: 'bandeja.match.end', actor: 'host', payload: {} },
   ],
   invalidCommands: [
-    // The client never sends a score: only the intention.
-    { type: 'bandeja.tap', actor: 'participant', payload: { taps: 100 } },
-    { type: 'bandeja.round.reset', actor: 'host', payload: { roundNumber: 2 } },
+    { type: 'bandeja.end.set', actor: 'participant', payload: {} },
+    { type: 'bandeja.end.set', actor: 'participant', payload: { level: 1001, seq: 1 } },
+    { type: 'bandeja.end.set', actor: 'participant', payload: { level: -1, seq: 1 } },
+    { type: 'bandeja.end.set', actor: 'participant', payload: { level: 2.5, seq: 1 } },
+    { type: 'bandeja.end.set', actor: 'participant', payload: { level: 4, seq: -1 } },
+    // The phone sends only the height it asks for: never positions, the ball or a score.
+    {
+      type: 'bandeja.end.set',
+      actor: 'participant',
+      payload: { level: 500, seq: 2, height: 600 },
+    },
+    { type: 'bandeja.end.set', actor: 'participant', payload: { level: 500, seq: 3, score: 8 } },
+    { type: 'bandeja.ready.set', actor: 'participant', payload: { ready: 'yes' } },
+    { type: 'bandeja.ready.set', actor: 'participant', payload: {} },
+    { type: 'bandeja.match.start', actor: 'host', payload: { durationSec: 30 } },
+    { type: 'bandeja.match.end', actor: 'host', payload: null },
   ],
 };
 

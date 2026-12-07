@@ -1,13 +1,19 @@
 // Bandeja Cooperativa (GDD.md): two players lift the two ends of one bar to carry a ball into the lit hole. The
-// commands, rules and screens are still the template's tap game; the game's own replace them layer by layer.
+// manifest, the commands and events the Runtime checks, and the configuration with its panel validation.
 import { defineExperience, SDK_VERSION } from '@vuoo/experience-sdk';
 
 import {
-  emptyPayloadSchema,
-  roundResetPayloadSchema,
   BANDEJA_COMMANDS,
   BANDEJA_EVENTS,
+  ballLostPayloadSchema,
   bandejaConfigurationSchema,
+  emptyPayloadSchema,
+  endSetPayloadSchema,
+  matchDiscardedPayloadSchema,
+  matchFinishedPayloadSchema,
+  matchStartedPayloadSchema,
+  readySetPayloadSchema,
+  targetScoredPayloadSchema,
   type BandejaConfiguration,
 } from './contracts.js';
 import { validatePanel } from './rules/panel.js';
@@ -16,7 +22,6 @@ import { createBandeja, type BandejaOptions } from './server/bandeja.js';
 export * from './contracts.js';
 export * from './rules/panel.js';
 export * from './rules/panels/index.js';
-export * from './rules/taps.js';
 export { createBandeja, type BandejaOptions } from './server/bandeja.js';
 export { catalogs, type BandejaKey } from './catalogs.js';
 
@@ -51,13 +56,14 @@ export function defineBandeja(options: BandejaOptions = {}) {
       // The big screen shows the panel; each phone is one end of the bar (GDD §2).
       presentation: { display: 'required', creator: 'display' },
       hostActions: [
+        { command: BANDEJA_COMMANDS.matchStart, label: 'bandeja.admin.startMatch' },
         {
-          command: BANDEJA_COMMANDS.roundReset,
-          label: 'bandeja.admin.newRound',
+          command: BANDEJA_COMMANDS.matchEnd,
+          label: 'bandeja.admin.endMatch',
           confirm: {
-            title: 'bandeja.admin.confirmTitle',
-            description: 'bandeja.admin.confirmBody',
-            action: 'bandeja.admin.confirm',
+            title: 'bandeja.admin.endTitle',
+            description: 'bandeja.admin.endBody',
+            action: 'bandeja.admin.endConfirm',
           },
         },
       ],
@@ -67,11 +73,17 @@ export function defineBandeja(options: BandejaOptions = {}) {
     configurationSchema,
     // The Runtime refuses a disallowed role and a payload outside the schema before the game sees it.
     commands: {
-      [BANDEJA_COMMANDS.tap]: { actors: ['participant'], payload: emptyPayloadSchema },
-      [BANDEJA_COMMANDS.roundReset]: { actors: ['host'], payload: emptyPayloadSchema },
+      [BANDEJA_COMMANDS.endSet]: { actors: ['participant'], payload: endSetPayloadSchema },
+      [BANDEJA_COMMANDS.readySet]: { actors: ['participant'], payload: readySetPayloadSchema },
+      [BANDEJA_COMMANDS.matchStart]: { actors: ['host'], payload: emptyPayloadSchema },
+      [BANDEJA_COMMANDS.matchEnd]: { actors: ['host'], payload: emptyPayloadSchema },
     },
     events: {
-      [BANDEJA_EVENTS.roundReset]: { payload: roundResetPayloadSchema },
+      [BANDEJA_EVENTS.matchStarted]: { payload: matchStartedPayloadSchema },
+      [BANDEJA_EVENTS.targetScored]: { payload: targetScoredPayloadSchema },
+      [BANDEJA_EVENTS.ballLost]: { payload: ballLostPayloadSchema },
+      [BANDEJA_EVENTS.matchFinished]: { payload: matchFinishedPayloadSchema },
+      [BANDEJA_EVENTS.matchDiscarded]: { payload: matchDiscardedPayloadSchema },
     },
     create: () => createBandeja(options),
   });

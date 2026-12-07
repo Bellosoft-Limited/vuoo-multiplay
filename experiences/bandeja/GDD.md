@@ -79,8 +79,9 @@ LOBBY ──both Ready, or Start match (host)──▶ COUNTDOWN ──3 s──
   no practice before a match, and `end.set` is refused. Each phone has a **Ready** toggle; a
   player may take it back while in the lobby. When both seated players are connected and ready, the countdown
   starts. The host action **Start match** starts it without waiting for Ready, but still needs both seats filled
-  and connected; otherwise it is `COMMAND_NOT_ALLOWED`. Ready flags are cleared when a match starts, so each match
-  needs a new Ready.
+  and connected; otherwise it is `COMMAND_NOT_ALLOWED`. Ready survives a dropped connection (the private state
+  survives a reconnection), so when a ready player comes back to a ready partner, the countdown starts. Ready flags
+  are cleared when a match starts, so each match needs a new Ready.
 - **Countdown.** 3-2-1-go. Both ends are **locked at the bottom**, so every pair starts from the same position.
   Every match starts from level 0: the levels of the previous match are forgotten, and the phone's slider returns
   to the bottom. Slider moves during the countdown are stored and apply from "go". At "go" the ball appears at the
@@ -355,8 +356,9 @@ changing them.
 `playing`, `paused`, `results`), match id, tick, the countdown and resume end ticks, the clock (remaining ms), the
 seats (participant id, nickname, online, ready, per side), `hL` and `hR`, whether the bar is at the tilt limit, the
 ball (`x`, `y`, and the tick its protection ends, if protected) or `null` with the "lower the bar" flag, the lit target index, the score and targets total, the
-result and the leaderboard when relevant. Private state per player: side, phase, ready, and the result: enough for a
-reloaded phone to resume. The phone reads its end's real height from the public state.
+result and the top 10 of the leaderboard. Private state per player: side, phase, match id and ready: enough for a
+reloaded phone to resume. The phone reads everything else, its end's real height and the result included, from the
+public state.
 
 ## 11. Architecture mapping
 
