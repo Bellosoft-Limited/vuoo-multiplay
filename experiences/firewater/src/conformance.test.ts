@@ -1,7 +1,8 @@
 import { validateExperienceConfig } from '@vuoo/experience-sdk';
-import { runExperienceConformance } from '@vuoo/experience-sdk/testing';
+import { configLabelProblems, runExperienceConformance } from '@vuoo/experience-sdk/testing';
 import { describe, expect, it } from 'vitest';
 
+import { catalogs } from './catalogs.js';
 import { firewaterExperience } from './index.js';
 
 runExperienceConformance(firewaterExperience, {
@@ -58,6 +59,10 @@ runExperienceConformance(firewaterExperience, {
 });
 
 describe('Fire x Water configuration', () => {
+  it('labels every field and start level of the room-creation form with its own keys, in every locale', () => {
+    expect(configLabelProblems(firewaterExperience, catalogs)).toEqual([]);
+  });
+
   it('fills every field with its default; the time limit stays empty', () => {
     expect(validateExperienceConfig(firewaterExperience, {})).toEqual({
       ok: true,

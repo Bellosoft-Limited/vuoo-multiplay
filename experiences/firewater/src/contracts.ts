@@ -1,6 +1,7 @@
 // Fire x Water contracts under the `firewater.*` namespace (GDD §9, §10): configuration, commands, events and the
 // public/private state on the wire, plus the space and time units the wire uses. Schemas, types and constants only,
 // no game rules: UIs import from here without pulling in server code.
+import { CONFIG_OPTION_LABELS_META_KEY } from '@vuoo/experience-sdk';
 import { z } from 'zod';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -80,34 +81,36 @@ const MAX_INT32 = 2_147_483_647;
 const MAX_TIME_MS = MAX_TIME_LIMIT_SECONDS * 1000;
 
 // ---------------------------------------------------------------------------------------------------------------
-// Configuration (GDD §9). Flat, so the room-creation form renders it. Labels come from `.meta()` and are English:
-// the platform does not localize them (O3). Empty fields take the defaults.
+// Configuration (GDD §9). Flat, so the room-creation form renders it. Each field's label and help, and each option of
+// `startLevel`, are keys of the game's catalogs, which the form translates (ADR-0018). Empty fields take the defaults.
 
 /** `startLevel` values: the form renders only string enums. One per built-in level, in play order. */
 export const START_LEVELS = ['1', '2', '3'] as const;
 export type StartLevel = (typeof START_LEVELS)[number];
 
+/** The catalog keys of a field's label and help in the room-creation form. */
+const formText = (field: string) => ({
+  title: `firewater.config.${field}.title`,
+  description: `firewater.config.${field}.description`,
+});
+
 export const firewaterConfigurationSchema = z.strictObject({
-  startLevel: z.enum(START_LEVELS).default('1').meta({
-    title: 'Start level',
-    description:
-      'The built-in level the room opens on (1 to 3). Levels unlock in order from here: 1 First Steps, 2 Hold On, 3 The Crossing.',
-  }),
-  hearts: z.int().min(MIN_HEARTS).max(MAX_HEARTS).default(DEFAULT_HEARTS).meta({
-    title: 'Hearts',
-    description:
-      'Hearts each player has in every level (1 to 5). A death costs one; losing the last one fails the level.',
-  }),
+  startLevel: z
+    .enum(START_LEVELS)
+    .default('1')
+    .meta({
+      ...formText('startLevel'),
+      [CONFIG_OPTION_LABELS_META_KEY]: Object.fromEntries(
+        START_LEVELS.map((level) => [level, `firewater.config.startLevel.option.${level}`]),
+      ),
+    }),
+  hearts: z.int().min(MIN_HEARTS).max(MAX_HEARTS).default(DEFAULT_HEARTS).meta(formText('hearts')),
   timeLimitSeconds: z
     .int()
     .min(MIN_TIME_LIMIT_SECONDS)
     .max(MAX_TIME_LIMIT_SECONDS)
     .optional()
-    .meta({
-      title: 'Time limit (seconds)',
-      description:
-        "Seconds to clear each level (60 to 600). Leave empty to use each level's own limit (180 seconds when it has none).",
-    }),
+    .meta(formText('timeLimitSeconds')),
 });
 export type FirewaterConfiguration = z.infer<typeof firewaterConfigurationSchema>;
 

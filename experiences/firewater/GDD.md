@@ -296,8 +296,9 @@ Every string goes through `context.t()`.
 ## 9. Configuration
 
 One flat `configurationSchema` (strict Zod object) in `src/contracts.ts`, so the room-creation form can render it.
-Empty fields take the defaults. Each field has a label and help text through Zod `.meta({ title, description })`;
-the platform does not localize them, so they are written in English (O3).
+Empty fields take the defaults. Each field's label and help (`.meta({ title, description })`) and each
+`startLevel` option label ("Level 1: First Steps"…) are keys of the game's catalogs, so the form shows them in the
+creator's language (ADR-0018); the conformance test checks them with `configLabelProblems`.
 
 | Field              | Form input | Default | Range / values                                                          |
 | ------------------ | ---------- | ------- | ----------------------------------------------------------------------- |
@@ -421,7 +422,7 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
 - **Level editor**: an offline companion page in the game package (`experiences/firewater/editor/`), built into one
   self-contained HTML file. It paints tiles, places and links pieces, validates with `validateLevel`, plays the
   level on one keyboard with the same `rules/`, and imports and exports the JSON. The platform does not serve it:
-  `docs/product.md` §6 lists authoring tools as out of the platform's scope (O4).
+  `docs/product.md` §6 lists authoring tools as out of the platform's scope (O3).
 - More built-in levels.
 - Sound on the big screen.
 - A single-device (`presentation.display: 'none'`) version.
@@ -434,11 +435,9 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
   grid and the respawn delay in playtests.
 - **O2 — level layouts.** The three built-in levels are drawn during implementation; check that novice pairs finish
   each within about 3 minutes.
-- **O3 — form labels.** The configuration labels and help (`.meta()`) are English for every locale, because the
-  platform does not localize them yet; CIATEC was asked whether a PR may propose a way to translate them.
-- **O4 — editor and product scope.** Confirm with Fernando, before phase 2, that the level editor ships as a
+- **O3 — editor and product scope.** Confirm with Fernando, before phase 2, that the level editor ships as a
   companion page outside the platform.
-- **O5 — presence at start (platform gap).** `ParticipantInfo` carries no presence, so on a manual experience start
+- **O4 — presence at start (platform gap).** `ParticipantInfo` carries no presence, so on a manual experience start
   the game seats every listed participant as online, including disconnected ones. Proposed SDK change: presence in
   `context.participants`, or a `participantDisconnected` notice after initialize.
 
