@@ -89,6 +89,7 @@ describe('effectsFor', () => {
     fallen: null,
     shifted: false,
     landedAt: 0,
+    vanished: null,
     ...overrides,
   });
   const state = (overrides: Partial<Parameters<typeof effectsFor>[0]> = {}) => ({

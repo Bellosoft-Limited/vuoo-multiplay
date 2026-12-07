@@ -10,6 +10,7 @@ import {
   type Team,
   type WinResult,
 } from './board.js';
+import { noMarks, placeMark, type GameKind, type Marks } from './ghost.js';
 
 /** The board size of the MVP (GDD 2.1). */
 export const BOARD_SIZE = 4;
@@ -40,14 +41,26 @@ export const MOVE_LIMIT_MIN = 6;
 export const MOVE_LIMIT_MAX = 30;
 export const MOVE_LIMIT_STEP = 2;
 export const DEFAULT_MOVE_LIMIT = 10;
+/** The Ghost game allows shorter and much longer limits (GDD decision 41). */
+export const GHOST_MOVE_LIMIT_MIN = 2;
+export const GHOST_MOVE_LIMIT_MAX = 100;
 
-export function isValidMoveLimit(value: number): boolean {
-  return (
-    Number.isInteger(value) &&
-    value >= MOVE_LIMIT_MIN &&
-    value <= MOVE_LIMIT_MAX &&
-    value % MOVE_LIMIT_STEP === 0
-  );
+/** The smallest and largest limit the host can pick for `game`. */
+export function moveLimitRange(game: GameKind = 'push'): { min: number; max: number } {
+  return game === 'ghost'
+    ? { min: GHOST_MOVE_LIMIT_MIN, max: GHOST_MOVE_LIMIT_MAX }
+    : { min: MOVE_LIMIT_MIN, max: MOVE_LIMIT_MAX };
+}
+
+export function isValidMoveLimit(value: number, game: GameKind = 'push'): boolean {
+  const { min, max } = moveLimitRange(game);
+  return Number.isInteger(value) && value >= min && value <= max && value % MOVE_LIMIT_STEP === 0;
+}
+
+/** The limit brought into the range of `game`, for when the host changes the game with a limit already set. */
+export function clampMoveLimit(value: number, game: GameKind): number {
+  const { min, max } = moveLimitRange(game);
+  return Math.min(max, Math.max(min, value));
 }
 
 /** A player sitting on a side. */
@@ -109,6 +122,10 @@ export interface Match {
   endedBy: 'line' | 'limit' | null;
   /** The match ended by the limit with the same marks on both sides. */
   draw: boolean;
+  /** Which game is played: pushing the line or marks that vanish. */
+  game: GameKind;
+  /** Ghost only: the cells of each team in placement order, the oldest first. */
+  marks: Marks;
 }
 
 /** A new match on an empty board. Throws if the sides cannot start: the caller checks `startRefusal` first. */
@@ -118,6 +135,7 @@ export function startMatch(
   size: number = BOARD_SIZE,
   pushStyle: PushStyle = 'classic',
   moveLimit: number | null = null,
+  game: GameKind = 'push',
 ): Match {
   const refusal = startRefusal(seats.map((seat) => seat.team));
   if (refusal) throw new Error(`Cannot start a match: ${refusal}`);
@@ -134,6 +152,8 @@ export function startMatch(
     movesLeft: moveLimit === null ? null : { X: moveLimit, O: moveLimit },
     endedBy: null,
     draw: false,
+    game,
+    marks: noMarks(),
   };
 }
 
@@ -151,34 +171,29 @@ function nextTurn(match: Match, from: number, movesLeft: Match['movesLeft']): nu
 const countMarks = (board: Board, team: Team) => board.filter((cell) => cell === team).length;
 
 /** Why a move was refused. */
-export type MoveRefusal = 'NOT_PLAYING' | 'NOT_YOUR_TURN';
+export type MoveRefusal =
+  | 'NOT_PLAYING'
+  | 'NOT_YOUR_TURN'
+  /** A push in the Ghost game, or a placement in the push game. */
+  | 'WRONG_GAME'
+  | 'CELL_TAKEN';
 
 export type MoveResult =
   | { ok: true; match: Match; fallen: Team | null; shifted: boolean; landedAt: number }
   | { ok: false; reason: MoveRefusal };
 
-/**
- * Applies the move of `actorId`: pushes the mark of their team, checks the winner and passes the turn. Returns a new
- * match; the input is never changed. Refuses a move out of turn or after the match ended.
- */
-export function applyMove(match: Match, actorId: string, entry: Entry): MoveResult {
-  if (match.status !== 'playing') return { ok: false, reason: 'NOT_PLAYING' };
-  const player = match.order[match.turn];
-  if (!player || player.id !== actorId) return { ok: false, reason: 'NOT_YOUR_TURN' };
-  const { board, fallen, shifted, landedAt } = push(
-    match.board,
-    match.size,
-    player.team,
-    entry,
-    match.pushStyle,
-  );
+export type PlaceResult =
+  { ok: true; match: Match; vanished: number | null } | { ok: false; reason: MoveRefusal };
+
+/** Counts the move, decides the winner or the draw and passes the turn: shared by pushes and placements. */
+function finishMove(match: Match, team: Team, board: Board, marks: Marks): Match {
   const movesLeft = match.movesLeft && {
     ...match.movesLeft,
-    [player.team]: match.movesLeft[player.team] - 1,
+    [team]: match.movesLeft[team] - 1,
   };
-  // With a limit, a push that aligns both teams goes to the team with more moves left; the pusher wins a tie.
-  const rival: Team = player.team === 'X' ? 'O' : 'X';
-  const preferred = movesLeft && movesLeft[rival] > movesLeft[player.team] ? rival : player.team;
+  // With a limit, a move that aligns both teams goes to the team with more moves left; the mover wins a tie.
+  const rival: Team = team === 'X' ? 'O' : 'X';
+  const preferred = movesLeft && movesLeft[rival] > movesLeft[team] ? rival : team;
   const winner = resolveWinner(board, match.size, preferred);
   const outOfMoves = movesLeft !== null && movesLeft.X === 0 && movesLeft.O === 0;
   let finalWinner = winner;
@@ -193,21 +208,59 @@ export function applyMove(match: Match, actorId: string, entry: Entry): MoveResu
   }
   const finished = endedBy !== null;
   return {
+    ...match,
+    board,
+    marks,
+    movesLeft,
+    winner: finalWinner,
+    draw,
+    endedBy,
+    status: finished ? 'finished' : 'playing',
+    turn: finished ? match.turn : nextTurn(match, match.turn, movesLeft),
+    missed: 0,
+  };
+}
+
+/**
+ * Applies the push of `actorId`: pushes the mark of their team, checks the winner and passes the turn. Returns a new
+ * match; the input is never changed. Refuses a move out of turn, after the match ended or in the Ghost game.
+ */
+export function applyMove(match: Match, actorId: string, entry: Entry): MoveResult {
+  if (match.status !== 'playing') return { ok: false, reason: 'NOT_PLAYING' };
+  const player = match.order[match.turn];
+  if (!player || player.id !== actorId) return { ok: false, reason: 'NOT_YOUR_TURN' };
+  if (match.game !== 'push') return { ok: false, reason: 'WRONG_GAME' };
+  const { board, fallen, shifted, landedAt } = push(
+    match.board,
+    match.size,
+    player.team,
+    entry,
+    match.pushStyle,
+  );
+  return {
     ok: true,
     fallen,
     shifted,
     landedAt,
-    match: {
-      ...match,
-      board,
-      movesLeft,
-      winner: finalWinner,
-      draw,
-      endedBy,
-      status: finished ? 'finished' : 'playing',
-      turn: finished ? match.turn : nextTurn(match, match.turn, movesLeft),
-      missed: 0,
-    },
+    match: finishMove(match, player.team, board, match.marks),
+  };
+}
+
+/**
+ * Applies the placement of `actorId` in the Ghost game: the mark goes into the empty `cell` and, with the team at its
+ * limit, its oldest mark vanishes before the winner is checked. Refuses a taken cell or a push game.
+ */
+export function applyPlace(match: Match, actorId: string, cell: number): PlaceResult {
+  if (match.status !== 'playing') return { ok: false, reason: 'NOT_PLAYING' };
+  const player = match.order[match.turn];
+  if (!player || player.id !== actorId) return { ok: false, reason: 'NOT_YOUR_TURN' };
+  if (match.game !== 'ghost') return { ok: false, reason: 'WRONG_GAME' };
+  const placed = placeMark(match.board, match.size, player.team, match.marks, cell);
+  if (!placed) return { ok: false, reason: 'CELL_TAKEN' };
+  return {
+    ok: true,
+    vanished: placed.vanished,
+    match: finishMove(match, player.team, placed.board, placed.marks),
   };
 }
 

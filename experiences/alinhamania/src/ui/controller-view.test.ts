@@ -23,6 +23,8 @@ const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   turn: null,
   winner: null,
   mode: 'single',
+  game: 'push',
+  vanishing: null,
   pushStyle: 'classic',
   series: null,
   turnSeconds: null,
@@ -354,6 +356,7 @@ describe('slide animation', () => {
     fallen: null,
     shifted: true,
     landedAt: 4,
+    vanished: null,
   } as const;
 
   it('slides the pushed row when a new move arrives', () => {
@@ -380,6 +383,7 @@ describe('slide animation', () => {
           fallen: null,
           shifted: true,
           landedAt: 14,
+          vanished: null,
         },
       }),
     });
@@ -697,6 +701,7 @@ describe('arrival of a new mark', () => {
           fallen: null,
           shifted: false,
           landedAt: Number(expected[0]),
+          vanished: null,
         },
       }),
     });
@@ -1151,7 +1156,15 @@ describe('sliding push', () => {
       publicState: playing({
         pushStyle: 'sliding',
         turn: 1,
-        lastMove: { team: 'X', edge: 'left', index: 1, fallen: null, shifted: false, landedAt: 7 },
+        lastMove: {
+          team: 'X',
+          edge: 'left',
+          index: 1,
+          fallen: null,
+          shifted: false,
+          landedAt: 7,
+          vanished: null,
+        },
       }),
     });
     const slid = [...document.querySelectorAll('[class*="vm-slide-"]')].map(
@@ -1168,7 +1181,15 @@ describe('sliding push', () => {
     update({
       publicState: playing({
         turn: 1,
-        lastMove: { team: 'X', edge: 'left', index: 1, fallen: null, shifted: true, landedAt: 4 },
+        lastMove: {
+          team: 'X',
+          edge: 'left',
+          index: 1,
+          fallen: null,
+          shifted: true,
+          landedAt: 4,
+          vanished: null,
+        },
       }),
     });
     const slid = [...document.querySelectorAll('[class*="vm-slide-"]')].map(
@@ -1467,6 +1488,7 @@ describe('sound effects', () => {
     fallen: null,
     shifted: false,
     landedAt: 0,
+    vanished: null,
     ...overrides,
   });
 

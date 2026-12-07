@@ -62,7 +62,8 @@ export function effectsFor(
   const move = state.lastMove;
   if (!move) return [];
   const effects: Effect[] = [move.shifted ? 'push' : 'insert'];
-  if (move.fallen) effects.push('fall');
+  // A mark that fell off the line (push) or vanished (Ghost) makes the same low sound.
+  if (move.fallen || move.vanished !== null) effects.push('fall');
   if (state.phase === 'finished' && state.winner) effects.push('win');
   return effects;
 }

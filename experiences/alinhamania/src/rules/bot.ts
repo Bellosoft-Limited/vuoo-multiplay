@@ -8,10 +8,10 @@ import {
   winLengthFor,
   type Board,
   type Entry,
-  type PushStyle,
   type Team,
 } from './board.js';
-import { applyMove, type Match } from './match.js';
+import { emptyCells, placeMark, type Marks } from './ghost.js';
+import { applyMove, applyPlace, type Match } from './match.js';
 
 type Locale = 'pt-BR' | 'en-GB';
 
@@ -97,11 +97,23 @@ export function pickBotName(
 
 const other = (team: Team): Team => (team === 'X' ? 'O' : 'X');
 
-/** How many entries win at once for `team` on `board` (the real winner rule: the pusher wins a tie). */
-function threats(board: Board, size: number, team: Team, style: PushStyle): number {
+/** What the bot plays: an entry of the edge (push game) or an empty cell (Ghost game). */
+export type BotMove = { kind: 'push'; entry: Entry } | { kind: 'place'; cell: number };
+
+/** How many moves win at once for `team` after the bot moved (the real winner rule: the mover wins a tie). */
+function threats(after: Match, team: Team): number {
+  const { board, size, marks, pushStyle, game } = after;
+  if (game === 'ghost') return placementThreats(board, size, team, marks);
   return entriesFor(size).filter((entry) => {
-    const pushed = push(board, size, team, entry, style).board;
+    const pushed = push(board, size, team, entry, pushStyle).board;
     return resolveWinner(pushed, size, team)?.winner === team;
+  }).length;
+}
+
+function placementThreats(board: Board, size: number, team: Team, marks: Marks): number {
+  return emptyCells(board).filter((cell) => {
+    const placed = placeMark(board, size, team, marks, cell);
+    return placed !== null && resolveWinner(placed.board, size, team)?.winner === team;
   }).length;
 }
 
@@ -117,28 +129,35 @@ function shape(board: Board, size: number, team: Team): number {
   return score + mine - board.filter((cell) => cell === other(team)).length;
 }
 
+/** Every legal move of the bot with the match it leads to. */
+function legalMoves(match: Match, botId: string): { move: BotMove; after: Match }[] {
+  if (match.game === 'ghost') {
+    return emptyCells(match.board).flatMap((cell) => {
+      const result = applyPlace(match, botId, cell);
+      return result.ok ? [{ move: { kind: 'place' as const, cell }, after: result.match }] : [];
+    });
+  }
+  return entriesFor(match.size).flatMap((entry) => {
+    const result = applyMove(match, botId, entry);
+    return result.ok ? [{ move: { kind: 'push' as const, entry }, after: result.match }] : [];
+  });
+}
+
 /**
- * The normal level: wins when it can; otherwise avoids handing the win over, blocks the other team's winning entries,
- * and then prefers the push that leaves the best shape. Ties go to a random pick.
+ * The normal level: wins when it can; otherwise avoids handing the win over, blocks the other team's winning moves,
+ * and then prefers the move that leaves the best shape. Ties go to a random pick. Plays either game.
  */
-export function chooseBotMove(match: Match, botId: string, random: () => number): Entry {
+export function chooseBotMove(match: Match, botId: string, random: () => number): BotMove {
   const team = match.order.find((seat) => seat.id === botId)?.team ?? 'O';
   const rival = other(team);
-  const candidates = entriesFor(match.size).flatMap((entry) => {
-    const result = applyMove(match, botId, entry);
-    return result.ok ? [{ entry, result }] : [];
-  });
-  const winning = candidates.filter(({ result }) => result.match.winner?.winner === team);
-  if (winning.length > 0)
-    return pick(
-      winning.map(({ entry }) => entry),
-      random,
-    );
-  const scored = candidates.map(({ entry, result }) => ({
-    entry,
-    lost: result.match.winner?.winner === rival ? 1 : 0,
-    open: threats(result.match.board, match.size, rival, match.pushStyle),
-    shape: shape(result.match.board, match.size, team),
+  const candidates = legalMoves(match, botId);
+  const winning = candidates.filter(({ after }) => after.winner?.winner === team);
+  if (winning.length > 0) return pick(winning, random).move;
+  const scored = candidates.map(({ move, after }) => ({
+    move,
+    lost: after.winner?.winner === rival ? 1 : 0,
+    open: threats(after, rival),
+    shape: shape(after.board, match.size, team),
   }));
   scored.sort((a, b) => a.lost - b.lost || a.open - b.open || b.shape - a.shape);
   const best = scored[0];
@@ -149,10 +168,7 @@ export function chooseBotMove(match: Match, botId: string, random: () => number)
       candidate.open === best.open &&
       candidate.shape === best.shape,
   );
-  return pick(
-    ties.map(({ entry }) => entry),
-    random,
-  );
+  return pick(ties, random).move;
 }
 
 function pick<T>(items: readonly T[], random: () => number): T {

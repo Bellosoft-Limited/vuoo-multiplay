@@ -17,7 +17,8 @@ import {
   type GamePublicState,
   type MoveMadePayload,
 } from '../contracts.js';
-import { chooseBotMove, pickBotName } from '../rules/bot.js';
+import { chooseBotMove, pickBotName, type BotMove } from '../rules/bot.js';
+import { vanishingCell, type GameKind } from '../rules/ghost.js';
 import { emptyBoard, type PushStyle, type Team } from '../rules/board.js';
 import {
   champion,
@@ -32,6 +33,8 @@ import {
 } from '../rules/series.js';
 import {
   applyMove,
+  applyPlace,
+  clampMoveLimit,
   BOARD_SIZE,
   type BoardSize,
   isFastTurnSeconds,
@@ -111,6 +114,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   let boardSize: BoardSize = BOARD_SIZE;
   /** How marks enter the board, picked in the lobby by the game host. */
   let pushStyle: PushStyle = 'classic';
+  /** The game picked in the lobby by the game host: pushing the line or the Ghost game. */
+  let game: GameKind = 'push';
   /** Moves each team may make, picked in the lobby by the game host; `null` without a limit. */
   let moveLimit: number | null = null;
   /** Seconds per move of the fast mode, picked in the lobby by the game host; `null` for normal turns. */
@@ -208,6 +213,11 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           }
         : null,
       turnSeconds,
+      game: match?.game ?? game,
+      vanishing:
+        match?.status === 'playing' && match.game === 'ghost' && mover
+          ? vanishingCell(match.marks, mover.team, match.size)
+          : null,
       moveLimit,
       movesLeft: match?.movesLeft ? { ...match.movesLeft } : null,
       draw: match?.draw ?? false,
@@ -293,7 +303,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     if (id !== timerId || !running || match?.status !== 'playing') return;
     const mover = match.order[match.turn];
     if (!mover || !players.get(mover.id)?.bot) return;
-    await applyPush(mover.id, chooseBotMove(match, mover.id, random));
+    await commitMove(mover.id, chooseBotMove(match, mover.id, random));
   }
 
   /** The player of the turn lost it; after `MAX_MISSED_TURNS` in a row the match ends (GDD 2.2). */
@@ -348,7 +358,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** Starts the match: a single one draws who opens; a series draws it for the first match only. */
   async function beginMatch(first: Team): Promise<void> {
-    match = startMatch(lobbySeats(), first, boardSize, pushStyle, moveLimit);
+    match = startMatch(lobbySeats(), first, boardSize, pushStyle, moveLimit, game);
     lastMove = null;
     notice = null;
     armTimer();
@@ -409,12 +419,21 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await publishAll();
   }
 
+  async function setGame(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the game is picked in the lobby');
+    game = (command.payload as { game: GameKind }).game;
+    // The Ghost game allows longer limits than pushing: a limit out of the new range is brought into it.
+    if (moveLimit !== null) moveLimit = clampMoveLimit(moveLimit, game);
+    await publishAll();
+  }
+
   async function setMoveLimit(command: ExperienceCommand): Promise<void> {
     requireMatchControl(command);
     if (match)
       throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the move limit is picked in the lobby');
     const { limit } = command.payload as { limit: number | null };
-    if (limit !== null && !isValidMoveLimit(limit)) {
+    if (limit !== null && !isValidMoveLimit(limit, game)) {
       throw new ExperienceError('COMMAND_NOT_ALLOWED', 'invalid move limit');
     }
     moveLimit = limit;
@@ -479,27 +498,50 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     if (entry.index >= match.size) {
       throw new ExperienceError('COMMAND_NOT_ALLOWED', 'entry outside the board');
     }
-    await applyPush(participantId, entry);
+    await commitMove(participantId, { kind: 'push', entry });
   }
 
-  /** Applies a push of `participantId` (a person or a bot), records the series and publishes. */
-  async function applyPush(
-    participantId: string,
-    entry: { edge: 'left' | 'right' | 'top' | 'bottom'; index: number },
-  ): Promise<void> {
+  async function placeMarkCommand(command: ExperienceCommand): Promise<void> {
+    const participantId = requireParticipant(command);
     if (!match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'no match running');
-    const result = applyMove(match, participantId, entry);
-    if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
+    const { cell } = command.payload as { cell: number };
+    if (cell >= match.size * match.size) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'cell outside the board');
+    }
+    await commitMove(participantId, { kind: 'place', cell });
+  }
+
+  /** Applies the move of `participantId` (a person or a bot), records the series and publishes. */
+  async function commitMove(participantId: string, move: BotMove): Promise<void> {
+    if (!match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'no match running');
     const team = match.order[match.turn]?.team as Team;
-    match = result.match;
-    lastMove = {
-      team,
-      edge: entry.edge,
-      index: entry.index,
-      fallen: result.fallen,
-      shifted: result.shifted,
-      landedAt: result.landedAt,
-    };
+    if (move.kind === 'push') {
+      const result = applyMove(match, participantId, move.entry);
+      if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
+      match = result.match;
+      lastMove = {
+        team,
+        edge: move.entry.edge,
+        index: move.entry.index,
+        fallen: result.fallen,
+        shifted: result.shifted,
+        landedAt: result.landedAt,
+        vanished: null,
+      };
+    } else {
+      const result = applyPlace(match, participantId, move.cell);
+      if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
+      match = result.match;
+      lastMove = {
+        team,
+        edge: null,
+        index: null,
+        fallen: null,
+        shifted: false,
+        landedAt: move.cell,
+        vanished: result.vanished,
+      };
+    }
     if (match.status === 'playing') {
       armTimer();
     } else {
@@ -557,6 +599,10 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return setPushStyle(command);
         case GAME_COMMANDS.setMoveLimit:
           return setMoveLimit(command);
+        case GAME_COMMANDS.setGame:
+          return setGame(command);
+        case GAME_COMMANDS.place:
+          return placeMarkCommand(command);
         case GAME_COMMANDS.addBot:
           return addBot(command);
         case GAME_COMMANDS.removeBot:
