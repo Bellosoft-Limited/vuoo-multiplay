@@ -29,10 +29,11 @@ const STEP = BAR_SPEED * STEP_DT;
 
 const noHoles: PanelSpec = { holeRadius: 30, holes: [], targets: [] };
 const ball = (x: number, v = 0): Ball => ({ x, v, protectedHole: null, graceTicks: 0 });
-const settings = (panel: PanelSpec = noHoles, openSides = false) => ({
+const settings = (panel: PanelSpec = noHoles, openSides = false, closed: number[] = []) => ({
   panel,
   speed: 1,
   openSides,
+  closed,
 });
 
 describe('levels and heights', () => {
@@ -164,6 +165,17 @@ describe('stepBall: capture', () => {
     expect(segmentEntry({ x: 45, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 0 }, 20)).toBe(0);
   });
 
+  it('rolls over a closed hole', () => {
+    const panel: PanelSpec = { holeRadius: 30, holes: [[500, 300 + LIFT]], targets: [0] };
+    const b = ball(470, 300);
+    for (let i = 0; i < 20; i += 1) {
+      expect(stepBall(b, flat(300), flat(300), settings(panel, false, [0]))).toEqual({
+        kind: 'rolling',
+      });
+    }
+    expect(b.x).toBeGreaterThan(530);
+  });
+
   it('falls into the first hole along the path when one step crosses two', () => {
     // The step goes from x 530 to about 545; it enters hole 1 at about 533 and hole 0 at about 543.
     const panel: PanelSpec = {
@@ -199,6 +211,16 @@ describe('spawn protection', () => {
       v: 0,
       protectedHole: 0,
       graceTicks: SPAWN_GRACE_TICKS,
+    });
+  });
+
+  it('appears where it is asked, and is not protected from a closed hole', () => {
+    expect(spawnBall(panel, bar, 640)).toMatchObject({ x: 640, protectedHole: 1 });
+    expect(spawnBall(panel, bar, 500, [0])).toEqual({
+      x: 500,
+      v: 0,
+      protectedHole: null,
+      graceTicks: 0,
     });
   });
 

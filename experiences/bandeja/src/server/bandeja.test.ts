@@ -233,7 +233,7 @@ describe('Bandeja server: a match', () => {
     expect(game.lastPrivate(ana)).toMatchObject({ phase: 'lobby', ready: false });
   });
 
-  it('publishes about 20 states per second while playing, with the bar moving', async () => {
+  it('publishes about 30 states per second while playing, with the bar moving', async () => {
     const game = await running();
     await game.send(BANDEJA_COMMANDS.matchStart, {});
     await game.frames(COUNTDOWN_TICKS);
@@ -241,8 +241,8 @@ describe('Bandeja server: a match', () => {
     const before = game.recorded.states.length;
     await game.frames(60);
     const published = game.recorded.states.length - before;
-    expect(published).toBeGreaterThanOrEqual(19);
-    expect(published).toBeLessThanOrEqual(21);
+    expect(published).toBeGreaterThanOrEqual(29);
+    expect(published).toBeLessThanOrEqual(31);
     expect(game.lastPublic().bar.left).toBeGreaterThan(BAR_MIN);
     expect(game.lastPublic().remainingMs).toBeLessThan(90_000);
   });
@@ -258,13 +258,13 @@ describe('Bandeja server: a match', () => {
     ]);
   });
 
-  it('marks the ball protected after a score while it is over the scored hole', async () => {
+  it('brings the ball back under the scored hole, an ordinary ball since that hole is closed', async () => {
     const game = await running();
     await game.send(BANDEJA_COMMANDS.matchStart, {});
     await game.lift(1000);
     await game.frames(COUNTDOWN_TICKS);
     await game.until((state) => state.score === 1);
-    expect(game.lastPublic().ball?.graceEndTick).toBeGreaterThan(game.lastPublic().tick);
+    expect(game.lastPublic().ball).toMatchObject({ x: 500, graceEndTick: null });
   });
 
   it('tells the screens to lower the bar after a lost ball', async () => {

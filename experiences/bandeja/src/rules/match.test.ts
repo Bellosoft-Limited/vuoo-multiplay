@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TICKS_PER_SECOND } from '../contracts.js';
 import {
+  closedHoles,
   connectParticipant,
   COUNTDOWN_TICKS,
   createMatch,
@@ -21,7 +22,7 @@ import {
   type MatchSettings,
 } from './match.js';
 import type { PanelSpec } from './panel.js';
-import { BAR_MIN, SPAWN_DELAY_TICKS } from './physics.js';
+import { BAR_MIN, levelForHeight, SPAWN_DELAY_TICKS } from './physics.js';
 
 /**
  * Two targets straight above the centre, where every ball appears: lifting the bar level carries the ball into
@@ -215,8 +216,8 @@ describe('scoring', () => {
     ]);
     expect(match.score).toBe(1);
     expect(match.target).toBe(1);
-    // The new ball appears over the scored hole, protected from it, and the bar carries it on.
-    expect(match.ball).toMatchObject({ x: 500, protectedHole: 0 });
+    // The new ball appears under the scored hole, which is closed now, and the bar carries it on.
+    expect(match.ball).toMatchObject({ x: 500, protectedHole: null });
 
     const rest = runUntil(match, 'matchFinished');
     const elapsed = match.elapsedTicks;
@@ -243,6 +244,29 @@ describe('scoring', () => {
         completed: true,
       },
     ]);
+  });
+
+  it('brings the new ball back under the scored hole, which no longer catches it', () => {
+    const offCentre: PanelSpec = {
+      holeRadius: 30,
+      holes: [
+        [200, 400],
+        [800, 700],
+      ],
+      targets: [0, 1],
+    };
+    const match = playing({ panel: offCentre });
+    // A level bar with the ball's centre right on hole 0 (the centre is 24 above the bar).
+    const height = 400 - 24;
+    lift(match, levelForHeight(height));
+    match.bar = { left: height, right: height };
+    match.ball = { x: 200, v: 0, protectedHole: null, graceTicks: 0 };
+    expect(run(match, 1)).toEqual([expect.objectContaining({ kind: 'targetScored', hole: 0 })]);
+    expect(match.ball).toMatchObject({ x: 200, v: 0, protectedHole: null });
+    expect(closedHoles(match)).toEqual([0]);
+    expect(run(match, 2 * TICKS_PER_SECOND)).toEqual([]);
+    // The flat bar holds the ball still over the closed hole.
+    expect(Math.round(match.ball.x)).toBe(200);
   });
 
   it('ends when the clock runs out, with no remaining time recorded', () => {

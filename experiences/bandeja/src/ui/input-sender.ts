@@ -1,10 +1,10 @@
 // Turns slider moves into `bandeja.end.set` commands without flooding the server (GDD §4): a level
 // is sent only when it differs from the last one delivered, at least MIN_GAP_MS apart (latest value wins, at most
-// 8 per second against the platform limit of 10), with an increasing `seq`, and the latest level is retried after
+// 10 per second: the platform limit, which the burst allowance covers for Ready), with an increasing `seq`, and the latest level is retried after
 // a failed send. Pure: the clock and timers are injected.
 import { BANDEJA_COMMANDS, LEVEL_MAX, type EndSetPayload } from '../contracts.js';
 
-export const MIN_GAP_MS = 125;
+export const MIN_GAP_MS = 100;
 const MAX_SEQ = 2_147_483_647;
 
 export interface InputSenderDeps {
@@ -28,11 +28,11 @@ export interface InputSender {
 }
 
 /**
- * A starting `seq` that grows with the clock faster than sends can (one every 100 ms against one per MIN_GAP_MS at
+ * A starting `seq` that grows with the clock faster than sends can (one every 50 ms against one per MIN_GAP_MS at
  * most), so the sends of a reloaded phone are still newer than everything it sent before.
  */
 export function initialSeq(nowMs: number): number {
-  return Math.floor(nowMs / 100) % 2 ** 30;
+  return Math.floor(nowMs / 50) % 2 ** 30;
 }
 
 export function createInputSender(deps: InputSenderDeps): InputSender {

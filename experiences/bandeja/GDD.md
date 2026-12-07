@@ -116,8 +116,8 @@ player's end of the bar.
 
 - The thumb **stays where it is released**; it does not spring back. Tapping the track moves the thumb there.
 - The phone sends `bandeja.end.set { level: 0..1000, seq }`. `0` is the lowest height, `1000` the highest.
-- Sent only when the level changes; the client coalesces to at most 8 commands per second (125 ms minimum gap,
-  latest value wins), below the platform limit of 10 per second per participant. Same pattern as Super Autorama's
+- Sent only when the level changes; the client coalesces to at most 10 commands per second (100 ms minimum gap,
+  latest value wins): the platform limit per participant, whose burst allowance covers the Ready toggle. Same pattern as Super Autorama's
   `ui/input-sender.ts` (copied and adapted; a game never imports another game).
 - The server keeps the last level per side and accepts only a higher `seq` (out-of-order and duplicate sends are
   ignored).
@@ -127,7 +127,7 @@ player's end of the bar.
 
 ## 5. Physics
 
-The server is the only authority: it simulates at a fixed 60 Hz step and publishes state at 20 Hz. The phone sends
+The server is the only authority: it simulates at a fixed 60 Hz step and publishes state at 30 Hz. The phone sends
 only the height it asks for.
 
 **Space.** The panel is a fixed virtual space of **1000 × 1200** (width × height). `x` grows to the right and `y`
@@ -162,20 +162,23 @@ height of each end, `hL` and `hR`, between `BAR_MIN` and `BAR_MAX`. Each step:
 segment its centre moved along during the step comes within `holeRadius` of the hole's centre. The segment check
 covers both rolling and being carried up or down by the bar, so a fast ball cannot skip a hole.
 
-- Lit target: +1 point (event `target.scored`), the next target lights up, and a new ball appears at once at the
-  centre of the bar, where the bar is. If that was the last target, the match ends. The new ball may appear over a
-  hole; then it is protected (below).
+- Lit target: +1 point (event `target.scored`), the next target lights up, and a new ball appears at once on the bar
+  right under the scored hole (at its `x`, where the bar is). If that was the last target, the match ends.
+- A scored target is **closed** for the rest of the match: the ball rolls over it without falling in, so the new
+  ball does not drop back into it.
 - Any other hole: the ball is lost (cause `hole`).
 
-**Spawn protection.** A ball that appears with its centre over a hole is **protected from that hole only**: it does
+**Spawn protection.** A ball that appears with its centre over an open hole is **protected from that hole only**: it does
 not fall into it. Every other hole captures it as usual. The protection ends at the first of:
 
 - the ball's centre is no longer over that hole: from then on it is an ordinary ball;
 - `SPAWN_GRACE_MS` pass with the ball still over that hole: it falls into it under the capture rule (lost in a trap;
   a point in the lit target, which the pair "kept" there).
 
-A ball that appears clear of every hole is never protected. The protection cannot be used to cross traps: it covers
-only the hole the ball appeared over, and only until the ball leaves it.
+A ball that appears clear of every open hole is never protected. The protection cannot be used to cross traps: it
+covers only the hole the ball appeared over, and only until the ball leaves it. Balls appear at the bottom (go, after
+a loss) or under a closed target, so in practice only a ball the bar carried to the very edge of a scored hole lands
+over a neighbouring hole; the protection is the safety net for that case.
 
 **Lost ball.** No ball is in play until **both ends are in the bottom zone** (`hL ≤ BOTTOM_ZONE` and
 `hR ≤ BOTTOM_ZONE`); meanwhile the big screen says "Lower the bar". Once both have stayed down for `SPAWN_DELAY_MS`
@@ -191,7 +194,7 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests; units 
 | ------------------ | ----------- | ------------------------------------------------ |
 | `BAR_MIN`          | 60 px       | Lowest end height                                |
 | `BAR_MAX`          | 1140 px     | Highest end height                               |
-| `BAR_SPEED`        | 400 px/s    | Full height in about 2.7 s at `speed` 1          |
+| `BAR_SPEED`        | 800 px/s    | Full height in about 1.35 s at `speed` 1         |
 | `MAX_TILT`         | 300 px      | 25% of the panel height (about 17°)              |
 | `BAR_THICKNESS`    | 12 px       |                                                  |
 | `BALL_R`           | 18 px       |                                                  |
@@ -266,14 +269,15 @@ Layout after the mockup:
   and the score in the middle; the clock (`m:ss`) and a "Speed ×1.0" badge on the right.
 - **Side columns**: for each side, the icon, the nickname and a vertical gauge with a marker at that end's current
   height. A disconnected player's column is dimmed.
-- **Panel** (centre, a canvas): the holes; the lit target with a pulsing ring and a "Target N" label; scored targets
-  marked with a green check; the bar with a triangle handle at each end (warning colour at the tilt limit); the
+- **Panel** (centre, a canvas): the holes, each with its number (1, 2, 3… in the panel's order: bottom row first,
+  left to right in the presets) so players can tell each other which hole they mean; the lit target with a pulsing
+  ring and a "Target" label; scored targets closed, green with a check; the bar with a triangle handle at each end (warning colour at the tilt limit); the
   ball. A protected ball (§5) blinks, with a ring around it that closes as its protection runs out.
 - **Overlays**: countdown 3-2-1-go; "Lower the bar" while a lost ball waits; "Waiting for partner" while paused;
   results.
 - **Lobby**: the join QR Code large (from `context.join` with `createJoinQr`), the two seats (empty, joined, ready)
   and the room leaderboard (§8). During a match the QR Code is small in a corner.
-- Interpolates the published states about 60 ms in the past for smooth motion (as Super Autorama and Stackles do).
+- Interpolates the published states about 45 ms in the past for smooth motion (as Super Autorama and Stackles do).
 - The panel geometry is not sent in the state: the big screen resolves it from the configuration
   (`context.configuration`) with the same `rules/` code as the server.
 
@@ -387,7 +391,7 @@ experiences/bandeja/src/
 ├── ui/
 │   ├── display.ts           # mount() of the big screen
 │   ├── display-view.ts      # HUD: top bar, side columns and gauges, QR Code, leaderboard, overlays
-│   ├── display-model.ts     # pure: interpolation buffer, ~60 ms in the past
+│   ├── display-model.ts     # pure: interpolation buffer, ~45 ms in the past
 │   ├── configuration.ts     # the room configuration and panel, as the screens read them
 │   ├── scene.ts             # pure: (panel, state, time) → Scene
 │   ├── renderer.ts          # Renderer interface
@@ -418,11 +422,14 @@ experiences/bandeja/src/
    last commit.
 
 **Phase 2** (after the MVP): a visual panel editor in the room-creation form (as Super Autorama's track editor),
-obstacles, a radius per hole, more presets, and UI tuning with the team. Each new optional field is a minor
-version.
+obstacles, a radius per hole, more presets, UI tuning with the team, and a **queue of pairs**: the next pair waits
+in the room while one plays, and takes the seats when it leaves. The queue needs its own design (`players.max`
+grows beyond 2, so seats and the waiting list become game rules), and it is the natural place to revisit keeping
+pairs' nicknames on the leaderboard after they leave, which ADR-0012 does not allow today. Each new optional field
+is a minor version.
 
-**Out of scope**: research metrics (defined by the researchers later), a queue of pairs, and a leaderboard across
-rooms or events (a platform feature).
+**Out of scope**: research metrics (defined by the researchers later) and a leaderboard across rooms or events (a
+platform feature).
 
 ## 13. Open questions
 
@@ -443,11 +450,13 @@ rooms or events (a platform feature).
       real end height.
 - [ ] The tilt limit stops the end that tries to pass it, without moving the partner's end; the bar shows it.
 - [ ] The ball rolls towards the lower end and bounces at the walls; with `openSides` it is lost off an end.
-- [ ] Ball in the lit target: +1, next target lit, phones vibrate. Ball in another hole: lost, "Lower the bar",
-      a new ball only when both ends are down; same target.
-- [ ] A ball that appears over a hole after a score blinks with a closing ring and does not fall into that hole;
-      it becomes ordinary once it leaves the hole, falls into it after 3 s still over it, and falls into any other
-      hole as usual. A ball that appears clear of holes does not blink.
+- [ ] Ball in the lit target: +1, next target lit, phones vibrate; the new ball appears under the scored hole, which
+      stays closed (the ball rolls over it). Ball in another hole: lost, "Lower the bar", a new ball only when both
+      ends are down; same target.
+- [ ] A ball that appears over an open hole blinks with a closing ring and does not fall into that hole; it becomes
+      ordinary once it leaves the hole, falls into it after 3 s still over it, and falls into any other hole as
+      usual. A ball that appears clear of open holes does not blink.
+- [ ] Every hole shows its number; the lit target reads "Target".
 - [ ] The match ends at zero or when the last target is scored, recording the remaining time; results for 10 s,
       then the lobby.
 - [ ] A disconnect pauses physics and clock; the return resumes after 3 s. A player leaving, or End match,

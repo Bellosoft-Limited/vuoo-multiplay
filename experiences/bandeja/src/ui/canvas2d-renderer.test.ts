@@ -38,7 +38,8 @@ const scene = () =>
     score: 0,
     lowerBar: false,
     timeMs: 0,
-    targetLabel: 'Target 1',
+    targetLabel: 'Target',
+    holeNumbers: ['1'],
   });
 
 describe('bandeja canvas 2D renderer', () => {
@@ -58,7 +59,7 @@ describe('bandeja canvas 2D renderer', () => {
     renderer.mount(host);
     renderer.draw(scene());
     expect(calls).toContain('clip');
-    expect(calls).toContain('fillText:Target 1');
+    expect(calls).toContain('fillText:Target');
     const holes = PANEL_PRESETS.classic.holes.length;
     expect(calls.filter((call) => call === 'arc').length).toBeGreaterThanOrEqual(holes + 3);
     expect(calls).toContain('save');

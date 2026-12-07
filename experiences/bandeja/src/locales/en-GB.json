@@ -69,7 +69,7 @@
   "bandeja.display.seatOffline": "Offline",
   "bandeja.display.lobbyJoin": "Two players: scan the QR Code with your phones",
   "bandeja.display.lobbyReady": "Press Ready on both phones to start",
-  "bandeja.display.target": "Target {number}",
+  "bandeja.display.target": "Target",
   "bandeja.display.getReady": "Get ready",
   "bandeja.display.go": "Go!",
   "bandeja.display.lowerBar": "Lower the bar!",

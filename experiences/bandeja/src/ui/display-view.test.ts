@@ -202,9 +202,11 @@ describe('bandeja big screen', () => {
     expect(visible(gauge)).toBe(true);
     expect(gauge?.dataset.level).toBe('0.5');
     const scene = view.scenes.at(-1);
-    expect(scene?.shapes.some((shape) => shape.kind === 'text' && shape.text === 'Target 3')).toBe(
-      true,
-    );
+    const texts = scene?.shapes.flatMap((shape) => (shape.kind === 'text' ? [shape.text] : []));
+    // The third target of the classic panel is hole 9 (index 8): labelled "Target", numbered like every hole.
+    expect(texts).toContain('Target');
+    expect(texts).toContain('9');
+    expect(texts).toContain('24');
     expect(view.calls).toContain('mount');
   });
 

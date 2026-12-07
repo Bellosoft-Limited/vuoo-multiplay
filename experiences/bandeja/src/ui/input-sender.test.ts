@@ -75,7 +75,7 @@ describe('input sender', () => {
     expect(sent.map((entry) => entry.level)).toEqual([8, 0]);
   });
 
-  it('stays at or below eight commands per second while the player hammers the trigger', () => {
+  it('stays at or below ten commands per second, the platform limit, while the player hammers the slider', () => {
     const sender = make();
     for (let i = 0; i < 80; i += 1) {
       sender.set(i % 2 === 0 ? 8 : 0);
@@ -85,7 +85,7 @@ describe('input sender', () => {
       expect((sent[i]?.at ?? 0) - (sent[i - 1]?.at ?? 0)).toBeGreaterThanOrEqual(MIN_GAP_MS);
     }
     const start = sent[0]?.at ?? 0;
-    expect(sent.filter((entry) => entry.at < start + 1000).length).toBeLessThanOrEqual(8);
+    expect(sent.filter((entry) => entry.at < start + 1000).length).toBeLessThanOrEqual(10);
   });
 
   it('increases seq on every send, from the given start', () => {
