@@ -56,6 +56,7 @@ function boundaries(allowedInternal, { core = false, extra = [] } = {}) {
     'controller',
     'typeshot',
     'stackles',
+    'superautorama',
     'firewater',
   ]
     .filter((p) => !allowedInternal.includes(p))
@@ -180,6 +181,8 @@ export default defineConfig(
             '@vuoo/typeshot/*',
             '@vuoo/stackles',
             '@vuoo/stackles/*',
+            '@vuoo/superautorama',
+            '@vuoo/superautorama/*',
             '@vuoo/firewater',
             '@vuoo/firewater/*',
           ],

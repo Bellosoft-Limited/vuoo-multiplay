@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { CONFIG_EDITOR_META_KEY } from './config-editor-name.js';
 import { describeExperienceConfig, validateExperienceConfig } from './configuration.js';
 import {
   defineExperience,
@@ -10,7 +11,7 @@ import {
 } from './definition.js';
 import { ExperienceError } from './errors.js';
 import { createExperienceRegistry, ExperienceDefinitionError } from './registry.js';
-import { runExperienceConformance, testCatalog } from './testing/index.js';
+import { missingConfigEditors, runExperienceConformance, testCatalog } from './testing/index.js';
 import type { Experience, ExperienceCommand, ExperienceContext } from './types.js';
 
 const configurationSchema = z.strictObject({
@@ -95,9 +96,9 @@ describe('validateExperienceDefinition', () => {
       ok: false,
       code: 'UNSUPPORTED_SDK_VERSION',
       declared: '2.0',
-      supported: '1.5',
+      supported: '1.6',
     });
-    const newerMinor = { ...fixture, manifest: { ...fixture.manifest, sdkVersion: '1.6' } };
+    const newerMinor = { ...fixture, manifest: { ...fixture.manifest, sdkVersion: '1.7' } };
     expect(validateExperienceDefinition(newerMinor)).toMatchObject({
       code: 'UNSUPPORTED_SDK_VERSION',
     });
@@ -374,6 +375,47 @@ describe('describeExperienceConfig (ADR-0009)', () => {
   it('does not fail with a type that has no JSON Schema representation', () => {
     const definition = { ...fixture, configurationSchema: z.object({ when: z.date() }) };
     expect(describeExperienceConfig(definition)).toMatchObject({ properties: { when: {} } });
+  });
+
+  it('carries the field editor marker (ADR-0017)', () => {
+    const definition = {
+      ...fixture,
+      configurationSchema: z.object({
+        path: z.array(z.number()).meta({ [CONFIG_EDITOR_META_KEY]: 'path' }),
+      }),
+    };
+    expect(describeExperienceConfig(definition)).toMatchObject({
+      properties: { path: { type: 'array', 'x-vuoo-editor': 'path' } },
+    });
+  });
+});
+
+describe('missingConfigEditors (ADR-0017)', () => {
+  const mount = () => () => undefined;
+  const withEditors = (names: unknown[]) => ({
+    ...fixture,
+    configurationSchema: z.object(
+      Object.fromEntries(
+        names.map((name, index) => [
+          `field${index}`,
+          z.unknown().meta({ [CONFIG_EDITOR_META_KEY]: name }),
+        ]),
+      ),
+    ),
+  });
+
+  it('is empty when every named editor is exported, or when no field names one', () => {
+    expect(missingConfigEditors(withEditors(['track']), { editors: { track: mount } })).toEqual([]);
+    expect(missingConfigEditors(fixture, { editors: {} })).toEqual([]);
+  });
+
+  it('lists the editors the module does not export and the invalid names', () => {
+    const definition = withEditors(['track', 'grid', 'two words', 'toString']);
+    expect(missingConfigEditors(definition, { editors: { track: mount } })).toEqual([
+      'grid',
+      'two words',
+      'toString',
+    ]);
   });
 });
 

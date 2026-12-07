@@ -1,11 +1,14 @@
 // Super Autorama phone (GDD §4, §7): portrait, one hand, the background in the player's car colour. In a race it is
-// a throttle: one big trigger (`hold`) or an 8-step slider (`analog`). It sends only the throttle level and shows
+// a throttle: one big trigger (`hold`) or a 32-step slider (`analog`), with a power-up button above it when the room
+// has power-ups (GDD §13). In a cup it also shows the round, the player's cup points and the final standing
+// (GDD §14). It sends only the throttle level and shows
 // what the server published; it decides nothing. Every text goes through `t()` and is set with `textContent`.
 // Pointer handling follows Stackles: pointer capture, released on pointerup, pointercancel and lostpointercapture.
 import type { ExperienceUiContext } from '@vuoo/experience-sdk/client';
 import { formatNumber } from '@vuoo/i18n';
 
 import {
+  SUPERAUTORAMA_COMMANDS,
   THROTTLE_MAX,
   type SuperautoramaPrivateState,
   type SuperautoramaPublicState,
@@ -15,6 +18,7 @@ import { laneColor } from './colors.js';
 import { phoneViewOf, type PhoneView } from './controller-model.js';
 import { configurationOf } from './configuration.js';
 import { el, formatRaceTime, type Translate } from './dom.js';
+import { POWER_UP_ICONS } from './icons.js';
 import { createInputSender, initialSeq } from './input-sender.js';
 
 const CSS = `
@@ -30,6 +34,9 @@ const CSS = `
 .sa-who { font-size: clamp(20px, 4.4dvh, 32px); font-weight: 900; }
 .sa-stats { display: flex; gap: 14px; justify-content: center; font-size: clamp(16px, 3.2dvh, 24px); }
 .sa-stats span { padding: 2px 12px; border-radius: 999px; background: rgba(0,0,0,0.16); }
+.sa-cup { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px;
+  font-size: clamp(13px, 2.4dvh, 18px); opacity: 0.9; }
+.sa-message .sa-points { font-size: clamp(22px, 4.6dvh, 36px); font-weight: 900; opacity: 1; }
 .sa-note { margin-top: 6px; padding: 6px 12px; border-radius: 12px; background: #fff5d3; color: #6e5200;
   text-align: center; font-size: 14px; }
 .sa-message { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -43,7 +50,12 @@ const CSS = `
 .sa-lights i[data-on='red'] { background: #eb2828; box-shadow: 0 0 18px #eb2828; }
 .sa-lights i[data-on='green'] { background: #3cdc5a; box-shadow: 0 0 18px #3cdc5a; }
 .sa-control { flex: 0 0 70%; display: flex; min-height: 0; margin-top: auto; padding-top: 10px; box-sizing: border-box; }
-.sa-control[data-dim='true'] { flex-basis: 45%; opacity: 0.55; }
+.sa-control[data-dim='true'] { opacity: 0.55; }
+.sa-control[data-dim='true'][data-mode='hold'] { flex-basis: 45%; }
+.sa-phone[data-mode='analog'][data-screen='off'] .sa-message { gap: 2px; }
+.sa-phone[data-mode='analog'][data-screen='off'] .sa-message h1 { font-size: clamp(20px, 4dvh, 30px); }
+.sa-phone[data-mode='analog'][data-screen='off'] .sa-message p { font-size: clamp(13px, 2.2dvh, 16px); }
+.sa-phone[data-mode='analog'][data-screen='off'] .sa-message .sa-big { font-size: clamp(24px, 5dvh, 40px); }
 .sa-trigger { flex: 1; border: 0; border-radius: 32px; background: rgba(255,255,255,0.92); color: #14161a;
   font: inherit; font-size: clamp(22px, 5dvh, 40px); font-weight: 900; box-shadow: 0 10px 0 rgba(0,0,0,0.3);
   touch-action: none; transition: transform 0.05s, box-shadow 0.05s; padding: 16px; }
@@ -55,7 +67,18 @@ const CSS = `
 .sa-slider-fill { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,0.85); }
 .sa-slider-notch { position: absolute; left: 18%; right: 18%; height: 3px; border-radius: 2px; background: rgba(0,0,0,0.25); }
 .sa-slider-hint { position: absolute; left: 0; right: 0; top: 8px; text-align: center; font-size: clamp(14px, 2.6dvh, 18px); pointer-events: none; }
-@media (prefers-reduced-motion: reduce) { .sa-trigger, .sa-phone { transition: none; } }
+
+.sa-power { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 10px 16px;
+  border: 0; border-radius: 22px; background: rgba(0,0,0,0.22); color: inherit; font: inherit; text-align: start;
+  min-height: 64px; touch-action: manipulation; box-shadow: inset 0 0 0 3px rgba(255,255,255,0.35); }
+.sa-power:enabled { background: #fff; color: #14161a; box-shadow: 0 6px 0 rgba(0,0,0,0.3); }
+.sa-power:enabled:active { transform: translateY(6px); box-shadow: none; }
+.sa-power-icon { font-size: 34px; line-height: 1; width: 40px; text-align: center; }
+.sa-power-text { display: flex; flex-direction: column; gap: 2px; }
+.sa-power-name { font-size: clamp(18px, 3.4dvh, 24px); font-weight: 900; }
+.sa-power-hint { font-size: 14px; font-weight: 600; opacity: 0.8; }
+.sa-stats .sa-effect { background: #fff; color: #14161a; }
+@media (prefers-reduced-motion: reduce) { .sa-trigger, .sa-phone, .sa-power { transition: none; } }
 `;
 
 type Context = ExperienceUiContext<SuperautoramaPublicState, SuperautoramaPrivateState>;
@@ -65,6 +88,7 @@ const NO_CONTEXT_MENU = (event: Event) => {
   event.preventDefault();
 };
 const DESLOT_VIBRATION = [90, 40, 140];
+const NOTCH_EVERY = 4;
 
 /** A control that turns pointers into a throttle level, 0..THROTTLE_MAX. */
 interface ThrottleControl {
@@ -135,7 +159,8 @@ function createSlider(doc: Document, t: Translate, changed: () => void): Throttl
   const track = el(doc, 'div', 'sa-slider-track');
   const fill = el(doc, 'div', 'sa-slider-fill');
   track.append(fill);
-  for (let step = 1; step < THROTTLE_MAX; step++) {
+  // A notch every 4 steps: 32 lines would only blur the slider.
+  for (let step = NOTCH_EVERY; step < THROTTLE_MAX; step += NOTCH_EVERY) {
     const notch = el(doc, 'div', 'sa-slider-notch');
     notch.style.bottom = `${String((step / THROTTLE_MAX) * 100)}%`;
     track.append(notch);
@@ -201,12 +226,14 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
   const doc = element.ownerDocument;
   const t: Translate = (key, params) => context.t(key, params);
   const time = (ms: number) => formatRaceTime(t, context.locale, ms);
-  const mode: ThrottleMode = configurationOf(context.configuration).throttleMode;
+  const configuration = configurationOf(context.configuration);
+  const mode: ThrottleMode = configuration.throttleMode;
 
   const style = el(doc, 'style');
   style.textContent = CSS;
   const root = el(doc, 'div', 'sa-phone');
   root.dataset.testid = 'superautorama-controller';
+  root.dataset.mode = mode;
 
   const status = el(doc, 'header', 'sa-status');
   status.dataset.testid = 'superautorama-phase';
@@ -214,8 +241,16 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
   const stats = el(doc, 'div', 'sa-stats');
   const lapChip = el(doc, 'span');
   const positionChip = el(doc, 'span');
-  stats.append(lapChip, positionChip);
-  status.append(who, stats);
+  const shieldChip = el(doc, 'span', 'sa-effect');
+  const boostChip = el(doc, 'span', 'sa-effect');
+  stats.append(lapChip, positionChip, shieldChip, boostChip);
+  // In a cup: the round and the player's place in the standings.
+  const cupLine = el(doc, 'div', 'sa-cup');
+  cupLine.dataset.testid = 'superautorama-cup-line';
+  const cupRound = el(doc, 'span');
+  const cupStanding = el(doc, 'span');
+  cupLine.append(cupRound, cupStanding);
+  status.append(who, stats, cupLine);
   const note = el(doc, 'div', 'sa-note', t('superautorama.controller.reconnecting'));
 
   const message = el(doc, 'div', 'sa-message');
@@ -223,12 +258,43 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
   const body = el(doc, 'p');
   const big = el(doc, 'p', 'sa-big');
   const extra = el(doc, 'p');
+  const pointsLine = el(doc, 'p', 'sa-points');
+  pointsLine.dataset.testid = 'superautorama-round-points';
   const lights = el(doc, 'div', 'sa-lights');
   const bulbs = [el(doc, 'i'), el(doc, 'i'), el(doc, 'i')];
   lights.append(...bulbs);
-  message.append(lights, title, big, body, extra);
+  message.append(lights, title, big, pointsLine, body, extra);
+
+  const power = el(doc, 'button', 'sa-power');
+  power.type = 'button';
+  power.dataset.testid = 'superautorama-powerup';
+  const powerIcon = el(doc, 'span', 'sa-power-icon');
+  powerIcon.setAttribute('aria-hidden', 'true');
+  const powerText = el(doc, 'span', 'sa-power-text');
+  const powerName = el(doc, 'span', 'sa-power-name');
+  const powerHint = el(doc, 'span', 'sa-power-hint');
+  powerText.append(powerName, powerHint);
+  power.append(powerIcon, powerText);
+  /** A use is on its way: one tap spends one power-up, so a second tap waits for the answer. */
+  let using = false;
+  power.addEventListener('click', () => {
+    if (using || power.disabled) return;
+    using = true;
+    power.disabled = true;
+    void context
+      .sendCommand(SUPERAUTORAMA_COMMANDS.powerUpUse, {})
+      .catch(() => undefined)
+      .finally(() => {
+        using = false;
+        render();
+      });
+  });
+  power.addEventListener('contextmenu', NO_CONTEXT_MENU);
 
   const controlBox = el(doc, 'div', 'sa-control');
+  // Off the track the trigger shrinks, but the slider keeps its size: the level comes from where the finger is on
+  // it, so a slider that changed size would change the level the player set for coming back on the track.
+  controlBox.dataset.mode = mode;
   const sender = createInputSender({
     send: (type, payload) => context.sendCommand(type, payload),
     now: () => Date.now(),
@@ -246,7 +312,7 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
     mode === 'analog' ? createSlider(doc, t, onControl) : createTrigger(doc, t, onControl);
   controlBox.append(control.element);
 
-  root.append(status, note, message, controlBox);
+  root.append(status, note, message, power, controlBox);
   element.append(style, root);
 
   let previous: PhoneView | null = null;
@@ -259,6 +325,36 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
     // Still off the track: the big number never reads 0 while the next state is on its way.
     big.textContent = formatNumber(context.locale, Math.max(1, seconds));
     body.textContent = t('superautorama.controller.offBody', { count: seconds });
+  }
+
+  /**
+   * The power-up button: only in rooms with power-ups, while the throttle is live. It cannot be used off the track,
+   * so an analog phone hides it there to leave the full-size slider room for the penalty.
+   */
+  function renderPower(view: PhoneView): void {
+    power.hidden =
+      !configuration.powerUps || !view.throttleLive || (mode === 'analog' && view.screen === 'off');
+    if (power.hidden) return;
+    const held = view.powerUp;
+    power.dataset.powerUp = held ?? 'none';
+    power.disabled = using || !view.powerUpReady;
+    powerIcon.textContent = held ? POWER_UP_ICONS[held] : '';
+    powerIcon.hidden = held === null;
+    if (held === null) {
+      powerName.textContent = t('superautorama.controller.powerUpNone');
+      powerHint.hidden = true;
+      power.removeAttribute('aria-label');
+      return;
+    }
+    const name = t(`superautorama.powerUp.${held}`);
+    powerName.textContent = name;
+    powerHint.hidden = false;
+    powerHint.textContent = t(
+      view.noTarget
+        ? 'superautorama.controller.powerUpNoTarget'
+        : `superautorama.controller.powerUpHint.${held}`,
+    );
+    power.setAttribute('aria-label', t('superautorama.controller.powerUpButton', { name }));
   }
 
   function render(): void {
@@ -285,6 +381,30 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
     positionChip.textContent = t('superautorama.controller.position', {
       position: view.position ?? 0,
     });
+    shieldChip.hidden = view.shieldSeconds === 0 || screen !== 'racing';
+    shieldChip.textContent = t('superautorama.controller.shieldOn', { count: view.shieldSeconds });
+    boostChip.hidden = view.boostSeconds === 0 || screen !== 'racing';
+    boostChip.textContent = t('superautorama.controller.boostOn', { count: view.boostSeconds });
+
+    const cup = view.cup;
+    cupLine.hidden =
+      cup === null || screen === 'podium' || screen === 'full' || screen === 'connecting';
+    if (cup) {
+      cupRound.textContent = t('superautorama.controller.cupRound', {
+        round: cup.round,
+        rounds: cup.rounds,
+      });
+      cupStanding.textContent = t('superautorama.controller.cupStanding', {
+        position: cup.position,
+        count: cup.points,
+      });
+    }
+    pointsLine.hidden = view.phase !== 'results' || view.roundPoints === null;
+    pointsLine.textContent = t('superautorama.controller.roundPoints', {
+      count: view.roundPoints ?? 0,
+    });
+
+    renderPower(view);
 
     // Throttle: live in countdown, racing and off the track (stored by the server, applied from "go").
     const wasLive = live;
@@ -362,13 +482,19 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
         break;
       case 'racing':
         break;
-      case 'off':
-        title.textContent = t('superautorama.controller.offTitle');
+      case 'off': {
+        const banana = view.offCause === 'banana';
+        title.textContent = t(
+          banana ? 'superautorama.controller.bananaTitle' : 'superautorama.controller.offTitle',
+        );
         big.hidden = false;
         showPenalty(view);
         extra.hidden = false;
-        extra.textContent = t('superautorama.controller.offHint');
+        extra.textContent = t(
+          banana ? 'superautorama.controller.bananaHint' : 'superautorama.controller.offHint',
+        );
         break;
+      }
       case 'finished':
         title.textContent = t('superautorama.controller.finishedTitle');
         big.hidden = false;
@@ -387,6 +513,15 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
             ? 'superautorama.controller.nextSoon'
             : 'superautorama.controller.dnfBody',
         );
+        break;
+      case 'podium':
+        title.textContent = t('superautorama.controller.podiumTitle');
+        body.textContent = t('superautorama.controller.podiumBody', {
+          position: cup?.position ?? 0,
+          count: cup?.points ?? 0,
+        });
+        extra.hidden = false;
+        extra.textContent = t('superautorama.controller.podiumNext');
         break;
     }
     if ((screen === 'finished' || screen === 'dnf') && view.bestLapMs !== null) {

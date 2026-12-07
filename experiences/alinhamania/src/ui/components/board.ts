@@ -1,0 +1,222 @@
+// The board with its entries around it: draws the marks, the winning line and the slide of the last move, and owns
+// the choice of the move (cursor over an entry or arrow keys select, click or Enter and Space confirm). The selection
+// changes the existing nodes in place, because rebuilding the board under the cursor would lose the click.
+import type { Edge, GamePublicState, Team } from '../../contracts.js';
+import { push } from '../../rules/board.js';
+import {
+  lineCells,
+  moveSelection,
+  type NavigationKey,
+  type Selection,
+} from '../controller-model.js';
+import { el } from '../dom.js';
+import type { Translate } from '../types.js';
+import { button } from './button.js';
+
+/** Arrow drawn on each edge: the direction the line is pushed. */
+const ARROW: Record<Edge, string> = { left: '▶', right: '◀', top: '▼', bottom: '▲' };
+const ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+
+export const BOARD_CSS = `
+.vm-board { --size: 6; display: grid; grid-template-columns: repeat(var(--size), minmax(0, 1fr)); gap: .5rem;
+  width: min(100%, 28rem); aspect-ratio: 1; padding: 1rem; border-radius: 1.25rem; background: var(--vm-surface);
+  box-shadow: 0 0 0 2px var(--vm-border); }
+.vm-cell { display: grid; place-items: center; border-radius: .5rem; background: var(--vm-cell); font-size: 2rem;
+  font-weight: 800; aspect-ratio: 1; transition: background-color .2s, border-radius .2s; }
+.vm-mark-X { color: var(--vm-x); }
+.vm-mark-O { color: var(--vm-o); border-radius: 50%; }
+.vm-selected { background: var(--vm-highlight-soft); border-color: var(--vm-highlight); }
+.vm-ghost-X { color: var(--vm-x); }
+.vm-ghost-O { color: var(--vm-o); }
+.vm-line { background: var(--vm-line); animation: vm-pulse .9s ease-in-out infinite alternate; }
+@keyframes vm-pulse { to { filter: brightness(1.12); } }
+@keyframes vm-pop { 0% { transform: scale(.6); } 70% { transform: scale(1.12); } 100% { transform: scale(1); } }
+.vm-new { animation: vm-pop .35s ease-out; }
+@keyframes vm-from-left { from { transform: translateX(calc(-100% * var(--vm-travel, 1))); } }
+@keyframes vm-from-right { from { transform: translateX(calc(100% * var(--vm-travel, 1))); } }
+@keyframes vm-from-top { from { transform: translateY(calc(-100% * var(--vm-travel, 1))); } }
+@keyframes vm-from-bottom { from { transform: translateY(calc(100% * var(--vm-travel, 1))); } }
+.vm-slide-left { animation: vm-from-left .3s cubic-bezier(.2, .8, .3, 1); }
+.vm-slide-right { animation: vm-from-right .3s cubic-bezier(.2, .8, .3, 1); }
+.vm-slide-top { animation: vm-from-top .3s cubic-bezier(.2, .8, .3, 1); }
+.vm-slide-bottom { animation: vm-from-bottom .3s cubic-bezier(.2, .8, .3, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .vm-slide-left, .vm-slide-right, .vm-slide-top, .vm-slide-bottom, .vm-line, .vm-new { animation: none; }
+}
+.vm-preview-X { color: color-mix(in srgb, var(--vm-x) 45%, transparent); }
+.vm-preview-O { color: color-mix(in srgb, var(--vm-o) 45%, transparent); border-radius: 50%; }
+.vm-win, .vm-win.vm-line { outline: 4px solid var(--vm-highlight); background: var(--vm-win-soft); animation: none; }
+`;
+
+export interface BoardOptions {
+  state: GamePublicState;
+  /** Whether this screen may push now (my turn). */
+  canMove: boolean;
+  /** The side of this player, drawn as the ghost mark on the selected entry. */
+  mySide: Team | null;
+  /** Slide the last move's line: false on the first render and when the move was already drawn. */
+  animate: boolean;
+  /** The entry selected before a redraw, so the selection survives a new state. */
+  selection: Selection | null;
+  /** Whether the preview of the move (faded marks and the highlighted line) is drawn. */
+  preview: boolean;
+  t: Translate;
+  onPush: (edge: Edge, index: number) => void;
+}
+
+export interface Board {
+  node: HTMLElement;
+  selection(): Selection | null;
+  /** Turns the preview on or off in place, keeping the selected entry. */
+  setPreview(on: boolean): void;
+  /** Handles a key press; returns true when the board used it. */
+  handleKey(event: KeyboardEvent): boolean;
+}
+
+/** How many cells the new mark travelled from the entry cell to where it landed (1 for a classic push). */
+function travelledCells(move: NonNullable<GamePublicState['lastMove']>, size: number): number {
+  const line = lineCells(move, size);
+  const entryAt = move.edge === 'left' || move.edge === 'top' ? 0 : size - 1;
+  return Math.max(1, Math.abs(line.indexOf(move.landedAt) - entryAt));
+}
+
+const entryKey = (edge: Edge, index: number) => `${edge}:${String(index)}`;
+
+export function createBoard(doc: Document, options: BoardOptions): Board {
+  const { state, canMove, mySide, t } = options;
+  const { size } = state;
+  let selection = canMove ? options.selection : null;
+  let preview = options.preview;
+  const entries = new Map<string, HTMLButtonElement>();
+  const cells: HTMLElement[] = [];
+
+  function paintSelection(): void {
+    const lit = new Set(selection && canMove && preview ? lineCells(selection, size) : []);
+    // The preview is the rule itself applied to the board: every cell the push changes shows its new mark faded.
+    const after =
+      selection && canMove && preview && mySide
+        ? push(state.board, size, mySide, selection, state.pushStyle).board
+        : null;
+    const selectedKey = selection ? entryKey(selection.edge, selection.index) : null;
+    for (const [key, entry] of entries) {
+      const on = canMove && key === selectedKey;
+      entry.classList.toggle('vm-selected', on);
+      entry.classList.toggle('vm-ghost-X', on && mySide === 'X');
+      entry.classList.toggle('vm-ghost-O', on && mySide === 'O');
+      entry.textContent = on && mySide ? mySide : ARROW[entry.dataset['edge'] as Edge];
+    }
+    cells.forEach((cell, at) => {
+      cell.classList.toggle('vm-line', lit.has(at));
+      // The preview: the faded mark each changed cell will hold, in place of what is there now.
+      const next = after && lit.has(at) && after[at] !== state.board[at] ? after[at] : null;
+      for (const team of ['X', 'O'] as const) {
+        cell.classList.toggle(`vm-preview-${team}`, next === team);
+      }
+      cell.textContent = next ?? state.board[at] ?? '';
+    });
+  }
+
+  function select(next: Selection): void {
+    if (!canMove) return;
+    selection = next;
+    paintSelection();
+  }
+
+  function entry(edge: Edge, index: number): HTMLButtonElement {
+    const node = button(doc, {
+      label: ARROW[edge],
+      variant: 'edge',
+      disabled: !canMove,
+      onClick: () => {
+        options.onPush(edge, index);
+      },
+    });
+    node.dataset.edge = edge;
+    node.dataset.index = String(index);
+    node.setAttribute('aria-label', t(`alinhamania.game.edge.${edge}`, { number: index + 1 }));
+    node.addEventListener('pointerenter', () => {
+      select({ edge, index });
+    });
+    // The cursor leaving the entry it selected drops the selection, so no preview stays behind a pointer that left.
+    node.addEventListener('pointerleave', () => {
+      if (selection?.edge !== edge || selection.index !== index) return;
+      selection = null;
+      paintSelection();
+    });
+    entries.set(entryKey(edge, index), node);
+    return node;
+  }
+
+  const winning = new Set(state.winner?.cells ?? []);
+  const move = state.lastMove;
+  const drawing = move !== null && options.animate;
+  // A mark that slid over empty cells moves alone, from the edge to where it landed; otherwise the whole line moves.
+  const traveller = drawing && !move.shifted ? move.landedAt : -1;
+  const slidingCells =
+    drawing && move.shifted
+      ? new Set(lineCells(move, size))
+      : new Set<number>(traveller >= 0 ? [traveller] : []);
+  const travel = move && traveller >= 0 ? travelledCells(move, size) : 1;
+  /** The cell where the new mark ended: it pops in. */
+  const landed = drawing ? move.landedAt : -1;
+
+  function cell(at: number, row: number, col: number): HTMLElement {
+    const mark = state.board[at] ?? null;
+    const classes = ['vm-cell'];
+    if (mark) classes.push(`vm-mark-${mark}`);
+    if (winning.has(at)) classes.push('vm-win');
+    if (slidingCells.has(at)) classes.push(`vm-slide-${move?.edge ?? 'left'}`);
+    if (at === landed) classes.push('vm-new');
+    const node = el(doc, 'div', classes.join(' '), mark ?? '');
+    if (at === traveller && travel > 1) node.style.setProperty('--vm-travel', String(travel));
+    node.dataset.cell = String(at);
+    node.setAttribute(
+      'aria-label',
+      t('alinhamania.game.cell', {
+        row: row + 1,
+        column: col + 1,
+        mark: mark ?? t('alinhamania.game.empty'),
+      }),
+    );
+    cells.push(node);
+    return node;
+  }
+
+  const node = el(doc, 'div', 'vm-board');
+  node.style.setProperty('--size', String(size + 2));
+  node.setAttribute('role', 'group');
+  const corner = () => el(doc, 'span');
+  const columns = Array.from({ length: size }, (_, col) => col);
+  node.append(corner(), ...columns.map((col) => entry('top', col)), corner());
+  for (let row = 0; row < size; row += 1) {
+    node.append(
+      entry('left', row),
+      ...columns.map((col) => cell(row * size + col, row, col)),
+      entry('right', row),
+    );
+  }
+  node.append(corner(), ...columns.map((col) => entry('bottom', col)), corner());
+  paintSelection();
+
+  return {
+    node,
+    selection: () => selection,
+    setPreview(on) {
+      preview = on;
+      paintSelection();
+    },
+    handleKey(event) {
+      if (!canMove || event.ctrlKey || event.metaKey || event.altKey) return false;
+      if (event.key === 'Enter' || event.key === ' ') {
+        if (!selection) return false;
+        event.preventDefault();
+        options.onPush(selection.edge, selection.index);
+        return true;
+      }
+      if (!ARROW_KEYS.includes(event.key)) return false;
+      event.preventDefault();
+      select(moveSelection(selection, event.key as NavigationKey, size));
+      return true;
+    },
+  };
+}

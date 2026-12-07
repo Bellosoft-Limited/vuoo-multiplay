@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { catalogs } from './catalogs.js';
 import { superautoramaExperience } from './index.js';
+import { ISSUE_KEYS } from './ui/track-editor-model.js';
 
 const locales = Object.keys(catalogs) as Locale[];
 const keysOf = (locale: Locale) => Object.keys(catalogs[locale]).sort();
@@ -42,6 +43,15 @@ describe('superautorama catalogs', () => {
     for (const locale of supported) {
       const messages: Record<string, unknown> = catalogs[locale];
       for (const key of keys) expect(messages[key], `${locale} ${key}`).toBeTruthy();
+    }
+  });
+
+  it('have the track editor texts, with every issue message, in every supported locale', () => {
+    const editorKeys = keysOf('en-GB').filter((key) => key.startsWith('superautorama.editor.'));
+    expect(editorKeys).toEqual(expect.arrayContaining(Object.values(ISSUE_KEYS)));
+    for (const locale of superautoramaExperience.manifest.locales) {
+      const messages: Record<string, unknown> = catalogs[locale];
+      for (const key of editorKeys) expect(messages[key], `${locale} ${key}`).toBeTruthy();
     }
   });
 });

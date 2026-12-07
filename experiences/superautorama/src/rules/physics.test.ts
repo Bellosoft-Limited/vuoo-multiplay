@@ -80,7 +80,7 @@ describe('speed', () => {
     const car = createCarPhysics();
     car.v = 300;
     const before = car.s;
-    stepCar(car, track, input(4));
+    stepCar(car, track, input(THROTTLE_MAX / 2));
     expect(car.s - before).toBeCloseTo(300 * STEP_DT);
   });
 });

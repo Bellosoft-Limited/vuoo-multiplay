@@ -70,7 +70,7 @@ around it.
 ```text
 experiences/<game>/
 ├── package.json                  # @vuoo/<game>; exports ".", "./controller", "./display" (unless presentation
-│                                 #   is none), "./assets/*", "./locales"
+│                                 #   is none), "./assets/*", "./locales", "./editors" (optional)
 └── src/
     ├── index.ts                  # defineExperience({ manifest, configurationSchema, commands, events, create })
     ├── contracts.ts              # Zod schemas and name constants, all in the <game>.* namespace
@@ -79,6 +79,7 @@ experiences/<game>/
     ├── server/                   # Experience implementation (adapter Runtime ↔ rules)
     ├── ui/display.ts             # shared big-screen view + join QR Code; mount(); plain DOM
     ├── ui/controller.ts          # the phone; mount(); plain DOM
+    ├── ui/editors.ts             # optional: configuration field editors of the room creation form; plain DOM
     ├── assets/icon.svg           # catalog icon
     ├── locales/en-GB.json, locales/pt-BR.json
     ├── content/                  # optional per-locale content packs (e.g. pt-br-words.ts)
@@ -100,6 +101,11 @@ experiences/<game>/
    - `catalog`: `title` and `description` keys (starting with the namespace), `icon`, `players: { min, max }`
      (`max` caps the seats; `min` is informative), `order`, `visibility` (`listed` | `hidden`).
    - `configurationSchema` (Zod) next to the manifest. No locale in the configuration: it is `context.locale`.
+     Label every field for the room creation form with catalog keys: `.meta({ title, description })`, plus
+     `[CONFIG_OPTION_LABELS_META_KEY]: { <value>: <key> }` on an enum, and check them in the conformance test with
+     `configLabelProblems(definition, catalogs)` ([experience-sdk.md](../experience-sdk.md) §11).
+     A field the form would show as JSON (an object or array) may name an editor of the game with
+     `.meta({ [CONFIG_EDITOR_META_KEY]: '<name>' })`; see step 10.
    - Per-command rate limits are not in the manifest schema yet; do not declare them.
 2. **Namespace.** Every command and event is prefixed by the namespace (`vuoo.typeshot` → `typeshot.keys.typed`).
    Nothing from this namespace enters the core `contracts`.
@@ -116,7 +122,7 @@ experiences/<game>/
 6. **Idempotency.** The Runtime deduplicates by actor and `commandId`.
 7. **Rejection.** An invalid or out-of-state command returns an SDK error (`INVALID_COMMAND`,
    `COMMAND_NOT_ALLOWED`, `EXPERIENCE_NOT_READY`). A host action that does not apply now is `COMMAND_NOT_ALLOWED`;
-   the room settings show the refusal.
+   the room settings tell the host the game cannot do that right now (not a network error).
 8. **Lifecycle.** `stop()` and `dispose()` are idempotent; clear timers in `stop()`, `pause()` and `dispose()`.
 9. **Participants.** Handle join (also mid-round), leave, disconnect and reconnect without losing consistency; the
    private state must be enough for a Controller to resume after reconnection.
@@ -127,6 +133,9 @@ experiences/<game>/
       creator screen is `controller` and `context.viewer.isHost`.
     - Screens render received state and send commands; no rule, no randomness on the client. Every string goes
       through `context.t()`.
+    - Configuration editors (optional, experience-sdk.md §11.1): `src/ui/editors.ts`, exported as `./editors`, exports
+      `editors` (`name → (element, context) → unmount`) and `catalogs`. An editor only helps fill its field in the
+      creator's browser; the server still validates the configuration. Test it with `missingConfigEditors`.
 11. **Locales.** `src/locales/en-GB.json` and `src/locales/pt-BR.json` with identical keys, including the catalog
     title and description and the host action labels ([localizing.md](localizing.md)).
 12. **Registration.** See [Putting the game in the menu](#putting-the-game-in-the-menu).
@@ -143,6 +152,8 @@ The menu is derived entirely from manifests; there is no separate list of games.
    - `apps/web/src/experiences.ts`: the `controller` entrypoint and, unless `presentation.display` is `none`, the
      `display` entrypoint (the creator's big screen);
    - `apps/web/src/experience-catalogs.ts`: the `./locales` export (menu card texts);
+   - `apps/web/src/experiences.ts`, `experienceConfigEditors`: the `./editors` export, only for a game with
+     configuration editors;
    - `apps/display/src/experiences.ts`: the `display` entrypoint (paired big screens).
 4. Run `pnpm test --filter @vuoo/server --filter "@vuoo/web"`: the registration tests check that every registered
    experience has a UI registration in each app its manifest requires and that icons resolve.

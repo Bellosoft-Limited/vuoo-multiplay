@@ -87,6 +87,9 @@ and a `host` example for every command that allows the host.
 | QA-S09 | Handling of timeout, exceptions and shutdown; the other rooms continue |
 | QA-S10 | Compatibility with the declared SDK version |
 
+A game with configuration editors ([experience-sdk.md](experience-sdk.md) §11.1) also checks that
+`missingConfigEditors(definition, module)` is empty: every editor its schema names is exported by `./editors`.
+
 ### 6.3. Isolation and authorization
 
 Origin: [architecture.md](architecture.md) §8.
@@ -142,7 +145,7 @@ Playwright specs in `apps/e2e/tests`, run in both locales.
 | QA-E02 | Room settings: join link, QR Code, visibility, restart and close | `admin-rooms.e2e.ts` |
 | QA-E03 | Phone on a mobile profile: join from the QR Code, refusals, repeated nickname, reload resuming the participant, drop and return, end of the room | `controller.e2e.ts` |
 | QA-E04 | Display: pairing code, room, state and participants in real time, closing, layouts at 1280, 1920 and 3840 px | `display.e2e.ts` |
-| QA-E05 | Each game end to end: creator screen, two phones joining by the QR Code, a host action | `typeshot.e2e.ts`, `stackles.e2e.ts`, `superautorama.e2e.ts`, `firewater.e2e.ts` |
+| QA-E05 | Each game end to end: creator screen, two phones joining by the QR Code, a host action | `typeshot.e2e.ts`, `stackles.e2e.ts`, `superautorama.e2e.ts`, `bandeja.e2e.ts`, `firewater.e2e.ts` |
 
 ## 7. Capacity tests
 

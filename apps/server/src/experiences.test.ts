@@ -12,6 +12,7 @@ describe('experience catalog assets', () => {
     ['@vuoo/typeshot', experienceRegistry.get('vuoo.typeshot')],
     ['@vuoo/stackles', experienceRegistry.get('vuoo.stackles')],
     ['@vuoo/superautorama', experienceRegistry.get('vuoo.superautorama')],
+    ['@vuoo/bandeja', experienceRegistry.get('vuoo.bandeja')],
     ['@vuoo/firewater', experienceRegistry.get('vuoo.firewater')],
   ] as const;
 

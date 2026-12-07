@@ -15,6 +15,7 @@
     "admin:create": "node --env-file-if-exists=../../.env.development --env-file-if-exists=../../.env --import tsx src/cli/admin-create.ts"
   },
   "dependencies": {
+    "@vuoo/bandeja": "workspace:*",
     "@vuoo/contracts": "workspace:*",
     "@vuoo/domain": "workspace:*",
     "@vuoo/experience-sdk": "workspace:*",
@@ -23,6 +24,7 @@
     "@vuoo/stackles": "workspace:*",
     "@vuoo/superautorama": "workspace:*",
     "@vuoo/typeshot": "workspace:*",
+    "@vuoo/alinhamania": "workspace:*",
     "drizzle-orm": "0.45.4",
     "fastify": "5.12.8",
     "pg": "8.23.1",

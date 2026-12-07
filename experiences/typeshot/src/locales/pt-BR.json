@@ -76,5 +76,9 @@
   "typeshot.patterns.CVV": "consoante + duas vogais (pai)",
   "typeshot.patterns.CVVC": "consoante + duas vogais + consoante (quar-to)",
   "typeshot.patterns.CCVV": "encontro consonantal + duas vogais (prai-a)",
-  "typeshot.patterns.VVC": "duas vogais + consoante"
+  "typeshot.patterns.VVC": "duas vogais + consoante",
+  "typeshot.config.wordsPerGame.title": "Palavras por rodada",
+  "typeshot.config.wordsPerGame.description": "Quantas palavras caem em uma rodada (de 5 a 40).",
+  "typeshot.config.lateToleranceMs.title": "Tolerância para teclas atrasadas (ms)",
+  "typeshot.config.lateToleranceMs.description": "Até quanto tempo atrás uma tecla ainda conta, para compensar conexões lentas."
 }

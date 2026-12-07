@@ -1,0 +1,1104 @@
+import { type ExperienceCommand } from '@vuoo/experience-sdk';
+import { createTestContext } from '@vuoo/experience-sdk/testing';
+import { describe, expect, it } from 'vitest';
+
+import type { GamePrivateState, GamePublicState } from '../contracts.js';
+import { createGame } from './game.js';
+
+const ANA = { participantId: 'p-ana', nickname: 'Ana' };
+const BIA = { participantId: 'p-bia', nickname: 'Bia' };
+const CAIO = { participantId: 'p-caio', nickname: 'Caio' };
+
+let commandCount = 0;
+const id = () => `c-${String((commandCount += 1))}`;
+const choose = (participantId: string, side: 'X' | 'O'): ExperienceCommand => ({
+  type: 'alinhamania.side.choose',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { side },
+});
+const push = (
+  participantId: string,
+  edge: 'left' | 'right' | 'top' | 'bottom',
+  index: number,
+): ExperienceCommand => ({
+  type: 'alinhamania.move.push',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { edge, index },
+});
+const host = (type: string): ExperienceCommand => ({
+  type,
+  commandId: id(),
+  actor: { role: 'host' },
+  payload: {},
+});
+const start = () => host('alinhamania.match.start');
+const backToLobby = () => host('alinhamania.lobby.return');
+const restart = () => host('alinhamania.match.restart');
+const nextMatch = () => host('alinhamania.match.next');
+const setPushStyle = (participantId: string, style: 'classic' | 'sliding'): ExperienceCommand => ({
+  type: 'alinhamania.push.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { style },
+});
+const setMoveLimit = (participantId: string, limit: number | null): ExperienceCommand => ({
+  type: 'alinhamania.limit.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { limit },
+});
+const setTurnTime = (participantId: string, seconds: 3 | 5 | 8 | 4 | null): ExperienceCommand => ({
+  type: 'alinhamania.time.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { seconds },
+});
+const setSize = (participantId: string, size: 3 | 4 | 5): ExperienceCommand => ({
+  type: 'alinhamania.size.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { size },
+});
+const setMode = (participantId: string, mode: 'single' | 'bestOf3'): ExperienceCommand => ({
+  type: 'alinhamania.mode.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { mode },
+});
+/** The same command sent as a participant: only the first seat (the game host) may. */
+const asPlayer = (participantId: string, type: string): ExperienceCommand => ({
+  type,
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: {},
+});
+
+/** A manual scheduler: timers only run when the test fires them. */
+function manualScheduler() {
+  const tasks: { ms: number; run: () => void; cancelled: boolean }[] = [];
+  return {
+    scheduler: {
+      after(ms: number, run: () => void) {
+        const task = { ms, run, cancelled: false };
+        tasks.push(task);
+        return () => {
+          task.cancelled = true;
+        };
+      },
+    },
+    /** Timers that were set and not cancelled. */
+    active: () => tasks.filter((task) => !task.cancelled),
+    /** Every timer ever set, in order, including the cancelled ones. */
+    all: () => tasks,
+    /** Fires the timer in force, as the clock would. */
+    async fire() {
+      const task = tasks.filter((candidate) => !candidate.cancelled).at(-1);
+      if (!task) throw new Error('no active timer');
+      task.run();
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    },
+  };
+}
+
+/** `first` is who the draw picks: 0 gives X, 0.99 gives O. */
+async function opened(draw = 0, participants = [ANA, BIA]) {
+  const clock = { ms: 0 };
+  const timers = manualScheduler();
+  const game = createGame({
+    random: () => draw,
+    now: () => clock.ms,
+    scheduler: timers.scheduler,
+  });
+  const { context, recorded } = createTestContext({ configuration: {}, participants });
+  await game.initialize(context);
+  await game.start();
+  const pub = () => recorded.states.at(-1) as GamePublicState;
+  const priv = (participantId: string) =>
+    recorded.participantStates.get(participantId)?.at(-1) as GamePrivateState | undefined;
+  return { game, recorded, pub, priv, clock, timers };
+}
+
+/** Ana on X and Bia on O, match started. With `draw` 0 Ana opens. */
+async function playing(draw = 0) {
+  const room = await opened(draw);
+  await room.game.handleCommand(choose(ANA.participantId, 'X'));
+  await room.game.handleCommand(choose(BIA.participantId, 'O'));
+  await room.game.handleCommand(start());
+  return room;
+}
+
+describe('lobby', () => {
+  it('publishes the lobby with every participant seated and no side picked', async () => {
+    const { pub, priv } = await opened();
+    expect(pub()).toMatchObject({
+      phase: 'lobby',
+      size: 4,
+      turn: null,
+      winner: null,
+      startRefusal: 'NOT_ENOUGH_PLAYERS',
+      notice: null,
+      turnEndsInMs: null,
+      players: [
+        { nickname: 'Ana', side: null, online: true },
+        { nickname: 'Bia', side: null, online: true },
+      ],
+    });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: null, host: true });
+    expect(priv(BIA.participantId)).toEqual({ index: 1, side: null, host: false });
+  });
+
+  it('lets a participant pick and change sides and tells the start state', async () => {
+    const { game, pub, priv } = await opened();
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    expect(pub().players[0]?.side).toBe('X');
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    await game.handleCommand(choose(BIA.participantId, 'X'));
+    expect(pub().startRefusal).toBe('NOT_ENOUGH_PLAYERS');
+    await game.handleCommand(choose(BIA.participantId, 'O'));
+    expect(pub().startRefusal).toBeNull();
+  });
+
+  it('lets a third player move to a side that already has two, but blocks the start', async () => {
+    const { game, pub } = await opened(0, [ANA, BIA, CAIO]);
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    await game.handleCommand(choose(CAIO.participantId, 'X'));
+    await game.handleCommand(choose(BIA.participantId, 'O'));
+    expect(pub().startRefusal).toBe('UNBALANCED_SIDES');
+    await expect(game.handleCommand(start())).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('refuses to start without a player on each side', async () => {
+    const { game } = await opened();
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    await expect(game.handleCommand(start())).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('seats a newcomer without a side and renumbers when someone leaves', async () => {
+    const { game, pub, priv } = await opened();
+    await game.participantJoined?.(CAIO);
+    expect(pub().players.map((p) => p.nickname)).toEqual(['Ana', 'Bia', 'Caio']);
+    expect(priv(CAIO.participantId)).toEqual({ index: 2, side: null, host: false });
+    await game.participantLeft?.(ANA.participantId);
+    expect(pub().players.map((p) => p.nickname)).toEqual(['Bia', 'Caio']);
+    expect(priv(CAIO.participantId)).toEqual({ index: 1, side: null, host: false });
+  });
+});
+
+describe('starting a match', () => {
+  it('opens with the team the draw picks and emits the event', async () => {
+    const x = await playing(0);
+    expect(x.pub()).toMatchObject({ phase: 'playing', turn: 0 });
+    expect(x.recorded.events.at(-1)).toEqual({
+      type: 'alinhamania.match.started',
+      payload: { first: 'X' },
+    });
+    const o = await playing(0.99);
+    expect(o.pub()).toMatchObject({ phase: 'playing', turn: 1 });
+    expect(o.recorded.events.at(-1)).toEqual({
+      type: 'alinhamania.match.started',
+      payload: { first: 'O' },
+    });
+  });
+
+  it('refuses a second start and a side change while playing', async () => {
+    const { game } = await playing();
+    await expect(game.handleCommand(start())).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await expect(game.handleCommand(choose(ANA.participantId, 'O'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('leaves a participant who joins during the match waiting, unable to move or pick a side', async () => {
+    const { game, pub, priv } = await playing();
+    await game.participantJoined?.(CAIO);
+    expect(pub().players[2]).toMatchObject({ nickname: 'Caio', side: null });
+    expect(priv(CAIO.participantId)).toEqual({ index: 2, side: null, host: false });
+    await expect(game.handleCommand(choose(CAIO.participantId, 'X'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await expect(game.handleCommand(push(CAIO.participantId, 'left', 0))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+});
+
+describe('moves', () => {
+  it('applies the move of the player of the turn, passes the turn and emits it', async () => {
+    const { game, pub, recorded } = await playing();
+    await game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(pub().board[0]).toBe('X');
+    expect(pub().turn).toBe(1);
+    expect(pub().lastMove).toEqual({
+      team: 'X',
+      edge: 'left',
+      index: 0,
+      fallen: null,
+      shifted: false,
+      landedAt: 0,
+    });
+    expect(recorded.events.at(-1)).toEqual({
+      type: 'alinhamania.move.made',
+      payload: { team: 'X', edge: 'left', index: 0, fallen: null, shifted: false, landedAt: 0 },
+    });
+  });
+
+  it('refuses a move out of turn without changing the state', async () => {
+    const { game, pub } = await playing();
+    const before = pub();
+    await expect(game.handleCommand(push(BIA.participantId, 'left', 0))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    expect(pub()).toBe(before);
+  });
+
+  it('refuses a move before the match starts', async () => {
+    const { game } = await opened();
+    await expect(game.handleCommand(push(ANA.participantId, 'left', 0))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('ends the match with the winner and refuses further moves', async () => {
+    const { game, pub } = await playing();
+    for (let round = 0; round < 3; round += 1) {
+      await game.handleCommand(push(ANA.participantId, 'left', 0));
+      await game.handleCommand(push(BIA.participantId, 'left', 1));
+    }
+    await game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(pub()).toMatchObject({
+      phase: 'finished',
+      turn: null,
+      winner: { team: 'X', cells: [0, 1, 2, 3] },
+    });
+    await expect(game.handleCommand(push(BIA.participantId, 'left', 1))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+});
+
+describe('going back to the lobby', () => {
+  it('keeps the sides and clears the board', async () => {
+    const { game, pub, priv } = await playing();
+    await game.handleCommand(push(ANA.participantId, 'left', 0));
+    await game.handleCommand(backToLobby());
+    expect(pub()).toMatchObject({ phase: 'lobby', turn: null, winner: null, lastMove: null });
+    expect(pub().board.every((cell) => cell === null)).toBe(true);
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(pub().startRefusal).toBeNull();
+  });
+
+  it('is refused in the lobby', async () => {
+    const { game } = await opened();
+    await expect(game.handleCommand(backToLobby())).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('happens by itself when a player leaves during the match', async () => {
+    const { game, pub } = await playing();
+    await game.participantLeft?.(BIA.participantId);
+    expect(pub()).toMatchObject({ phase: 'lobby', turn: null });
+    expect(pub().players.map((p) => p.nickname)).toEqual(['Ana']);
+  });
+
+  it('does not end the match when someone who only waited leaves', async () => {
+    const { game, pub } = await playing();
+    await game.participantJoined?.(CAIO);
+    await game.participantLeft?.(CAIO.participantId);
+    expect(pub().phase).toBe('playing');
+  });
+});
+
+describe('connection', () => {
+  it('keeps seat and side across a disconnection and restores the private state', async () => {
+    const { game, pub, priv } = await playing();
+    await game.participantDisconnected?.(ANA.participantId);
+    expect(pub().players[0]).toMatchObject({ side: 'X', online: false });
+    await game.participantReconnected?.(ANA);
+    expect(pub().players[0]).toMatchObject({ side: 'X', online: true });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+  });
+
+  it('refuses commands after stop', async () => {
+    const { game } = await opened();
+    await game.stop();
+    await expect(game.handleCommand(choose(ANA.participantId, 'X'))).rejects.toMatchObject({
+      code: 'EXPERIENCE_NOT_READY',
+    });
+  });
+});
+
+describe('turn timer (20 s per move)', () => {
+  it('starts when the match starts: the deadline is published and one timer is set', async () => {
+    const { pub, timers } = await playing();
+    expect(pub().turnEndsInMs).toBe(20_000);
+    expect(timers.active()).toHaveLength(1);
+    expect(timers.active()[0]?.ms).toBe(20_000);
+  });
+
+  it('publishes the time left at the moment of each publication', async () => {
+    const { game, pub, clock } = await playing();
+    clock.ms = 5_000;
+    await game.participantDisconnected?.(ANA.participantId);
+    expect(pub().turnEndsInMs).toBe(15_000);
+  });
+
+  it('restarts the 20 s after a move, cancelling the previous timer', async () => {
+    const { game, pub, clock, timers } = await playing();
+    clock.ms = 12_000;
+    await game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(pub().turnEndsInMs).toBe(20_000);
+    expect(timers.all()).toHaveLength(2);
+    expect(timers.all()[0]?.cancelled).toBe(true);
+    expect(timers.active()).toHaveLength(1);
+  });
+
+  it('passes the turn without a move when the time runs out', async () => {
+    const { game, pub, timers } = await playing();
+    await timers.fire();
+    expect(pub().turn).toBe(1);
+    expect(pub().board.every((cell) => cell === null)).toBe(true);
+    expect(pub().turnEndsInMs).toBe(20_000);
+    expect(timers.active()).toHaveLength(1);
+    // Ana lost her turn: she cannot move now, Bia can.
+    await expect(game.handleCommand(push(ANA.participantId, 'left', 0))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(push(BIA.participantId, 'left', 0));
+    expect(pub().board[0]).toBe('O');
+  });
+
+  it('ends the match after three turns lost in a row and goes back to the lobby', async () => {
+    const { pub, priv, timers } = await playing();
+    await timers.fire();
+    await timers.fire();
+    expect(pub().phase).toBe('playing');
+    await timers.fire();
+    expect(pub()).toMatchObject({
+      phase: 'lobby',
+      turn: null,
+      turnEndsInMs: null,
+      notice: 'INACTIVITY',
+      lastMove: null,
+    });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(timers.active()).toHaveLength(0);
+  });
+
+  it('forgives lost turns once somebody moves', async () => {
+    const { game, pub, timers } = await playing();
+    await timers.fire();
+    await timers.fire();
+    await game.handleCommand(push(ANA.participantId, 'left', 0));
+    await timers.fire();
+    await timers.fire();
+    expect(pub().phase).toBe('playing');
+  });
+
+  it('clears the inactivity notice when the next match starts', async () => {
+    const { game, pub, timers } = await playing();
+    await timers.fire();
+    await timers.fire();
+    await timers.fire();
+    expect(pub().notice).toBe('INACTIVITY');
+    await game.handleCommand(start());
+    expect(pub()).toMatchObject({ phase: 'playing', notice: null });
+  });
+
+  it('ignores a timer that was cancelled but still fires', async () => {
+    const { game, pub, timers } = await playing();
+    const stale = timers.all()[0];
+    await game.handleCommand(push(ANA.participantId, 'left', 0));
+    stale?.run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pub().turn).toBe(1);
+    expect(pub().board[0]).toBe('X');
+  });
+
+  it('stops counting when the match is won, left, stopped or disposed', async () => {
+    const won = await playing();
+    for (let round = 0; round < 3; round += 1) {
+      await won.game.handleCommand(push(ANA.participantId, 'left', 0));
+      await won.game.handleCommand(push(BIA.participantId, 'left', 1));
+    }
+    await won.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(won.pub()).toMatchObject({ phase: 'finished', turnEndsInMs: null });
+    // Only the result screen timer is left, not a turn timer.
+    expect(won.timers.active().map((task) => task.ms)).toEqual([30_000]);
+
+    const back = await playing();
+    await back.game.handleCommand(backToLobby());
+    expect(back.timers.active()).toHaveLength(0);
+
+    const left = await playing();
+    await left.game.participantLeft?.(BIA.participantId);
+    expect(left.timers.active()).toHaveLength(0);
+
+    const stopped = await playing();
+    await stopped.game.stop();
+    expect(stopped.timers.active()).toHaveLength(0);
+
+    const disposed = await playing();
+    await disposed.game.dispose();
+    expect(disposed.timers.active()).toHaveLength(0);
+  });
+});
+
+describe('result screen (30 s)', () => {
+  async function finished() {
+    const room = await playing();
+    for (let round = 0; round < 3; round += 1) {
+      await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+      await room.game.handleCommand(push(BIA.participantId, 'left', 1));
+    }
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    return room;
+  }
+
+  it('goes back to the lobby by itself, keeping the sides, when the host does not', async () => {
+    const { pub, priv, timers } = await finished();
+    expect(pub().phase).toBe('finished');
+    await timers.fire();
+    expect(pub()).toMatchObject({ phase: 'lobby', winner: null, lastMove: null, notice: null });
+    expect(pub().board.every((cell) => cell === null)).toBe(true);
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(timers.active()).toHaveLength(0);
+  });
+
+  it('is cancelled when the host goes back first', async () => {
+    const { game, pub, timers } = await finished();
+    await game.handleCommand(backToLobby());
+    expect(timers.active()).toHaveLength(0);
+    await game.handleCommand(start());
+    expect(pub().phase).toBe('playing');
+    expect(timers.active().map((task) => task.ms)).toEqual([20_000]);
+  });
+
+  it('does nothing if it fires after the next match started', async () => {
+    const { game, pub, timers } = await finished();
+    const stale = timers.all().at(-1);
+    await game.handleCommand(backToLobby());
+    await game.handleCommand(start());
+    stale?.run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(pub().phase).toBe('playing');
+  });
+});
+
+describe('the first player is the game host', () => {
+  it('marks only the first seat as host in the private state', async () => {
+    const { priv } = await opened(0, [ANA, BIA, CAIO]);
+    expect(priv(ANA.participantId)?.host).toBe(true);
+    expect(priv(BIA.participantId)?.host).toBe(false);
+    expect(priv(CAIO.participantId)?.host).toBe(false);
+  });
+
+  it('passes the role to the next seat when the host leaves', async () => {
+    const { game, priv } = await opened(0, [ANA, BIA, CAIO]);
+    await game.participantLeft?.(ANA.participantId);
+    expect(priv(BIA.participantId)?.host).toBe(true);
+    expect(priv(CAIO.participantId)?.host).toBe(false);
+  });
+
+  it('lets the host start the match from their own screen; others and the platform host too, others no', async () => {
+    const { game, pub } = await opened();
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    await game.handleCommand(choose(BIA.participantId, 'O'));
+    await expect(
+      game.handleCommand(asPlayer(BIA.participantId, 'alinhamania.match.start')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    expect(pub().phase).toBe('lobby');
+    await game.handleCommand(asPlayer(ANA.participantId, 'alinhamania.match.start'));
+    expect(pub().phase).toBe('playing');
+  });
+
+  it('keeps the platform host actions working for the creator without a seat', async () => {
+    const { game, pub } = await opened();
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    await game.handleCommand(choose(BIA.participantId, 'O'));
+    await game.handleCommand(start());
+    expect(pub().phase).toBe('playing');
+  });
+
+  it('lets only the host go back to the lobby', async () => {
+    const { game, pub } = await playing();
+    await expect(
+      game.handleCommand(asPlayer(BIA.participantId, 'alinhamania.lobby.return')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    expect(pub().phase).toBe('playing');
+    await game.handleCommand(asPlayer(ANA.participantId, 'alinhamania.lobby.return'));
+    expect(pub().phase).toBe('lobby');
+  });
+});
+
+describe('restarting the match', () => {
+  it('starts a new match with the same sides, a new draw and a fresh board', async () => {
+    const { game, pub, recorded, timers } = await playing(0);
+    await game.handleCommand(push(ANA.participantId, 'left', 0));
+    await game.handleCommand(asPlayer(ANA.participantId, 'alinhamania.match.restart'));
+    expect(pub()).toMatchObject({
+      phase: 'playing',
+      turn: 0,
+      lastMove: null,
+      turnEndsInMs: 20_000,
+    });
+    expect(pub().board.every((cell) => cell === null)).toBe(true);
+    expect(pub().players.map((p) => p.side)).toEqual(['X', 'O']);
+    expect(recorded.events.at(-1)).toEqual({
+      type: 'alinhamania.match.started',
+      payload: { first: 'X' },
+    });
+    expect(timers.active().map((task) => task.ms)).toEqual([20_000]);
+  });
+
+  it('works from the final screen too, cancelling the result timer', async () => {
+    const room = await playing();
+    for (let round = 0; round < 3; round += 1) {
+      await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+      await room.game.handleCommand(push(BIA.participantId, 'left', 1));
+    }
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().phase).toBe('finished');
+    await room.game.handleCommand(restart());
+    expect(room.pub()).toMatchObject({ phase: 'playing', winner: null });
+    expect(room.timers.active().map((task) => task.ms)).toEqual([20_000]);
+  });
+
+  it('is refused in the lobby and to players who are not the host', async () => {
+    const lobby = await opened();
+    await expect(lobby.game.handleCommand(restart())).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    const { game, pub } = await playing();
+    await expect(
+      game.handleCommand(asPlayer(BIA.participantId, 'alinhamania.match.restart')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    expect(pub().turn).toBe(0);
+  });
+
+  it('drops players who left or have no side from the new match without failing', async () => {
+    const { game, pub } = await playing();
+    await game.participantJoined?.(CAIO);
+    await game.handleCommand(restart());
+    expect(pub().phase).toBe('playing');
+    expect(pub().players[2]).toMatchObject({ nickname: 'Caio', side: null });
+  });
+});
+
+describe('best of 3', () => {
+  /** Ana on X and Bia on O in a best of 3. With `draw` 0 the series opens with X, Ana. */
+  async function series(draw = 0) {
+    const room = await opened(draw);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setMode(ANA.participantId, 'bestOf3'));
+    await room.game.handleCommand(start());
+    return room;
+  }
+
+  /** The winner fills row 0; the loser pushes marks that never line up. Whoever opens moves first. */
+  async function winMatch(
+    room: Awaited<ReturnType<typeof opened>>,
+    winner: string,
+    loser: string,
+    winnerOpens: boolean,
+  ) {
+    const losing = [
+      ['left', 3],
+      ['right', 3],
+      ['bottom', 1],
+      ['right', 2],
+    ] as const;
+    let won = 0;
+    let lost = 0;
+    let winnerTurn = winnerOpens;
+    while (won < 4) {
+      if (winnerTurn) {
+        await room.game.handleCommand(push(winner, 'left', 0));
+        won += 1;
+      } else {
+        const [edge, index] = losing[lost] as (typeof losing)[number];
+        await room.game.handleCommand(push(loser, edge, index));
+        lost += 1;
+      }
+      winnerTurn = !winnerTurn;
+    }
+  }
+
+  it('lets the game host pick the mode in the lobby only, and publishes it', async () => {
+    const { game, pub } = await opened();
+    expect(pub().mode).toBe('single');
+    await game.handleCommand(setMode(ANA.participantId, 'bestOf3'));
+    expect(pub().mode).toBe('bestOf3');
+    await expect(game.handleCommand(setMode(BIA.participantId, 'single'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    await game.handleCommand(choose(BIA.participantId, 'O'));
+    await game.handleCommand(start());
+    await expect(game.handleCommand(setMode(ANA.participantId, 'single'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('starts a series at 0 x 0, and a single match has none', async () => {
+    const room = await series();
+    expect(room.pub().series).toEqual({
+      wins: { X: 0, O: 0 },
+      played: 0,
+      champion: null,
+      over: false,
+    });
+    const single = await playing();
+    expect(single.pub().series).toBeNull();
+  });
+
+  it('scores a win, waits for the next match and the other team opens it', async () => {
+    const room = await series();
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    expect(room.pub()).toMatchObject({
+      phase: 'finished',
+      winner: { team: 'X' },
+      series: { wins: { X: 1, O: 0 }, played: 1, champion: null, over: false },
+      turnEndsInMs: 10_000,
+    });
+    expect(room.timers.active().at(-1)?.ms).toBe(10_000);
+    await room.game.handleCommand(nextMatch());
+    expect(room.pub()).toMatchObject({
+      phase: 'playing',
+      winner: null,
+      lastMove: null,
+      turn: 1,
+      series: { wins: { X: 1, O: 0 }, played: 1 },
+    });
+    expect(room.pub().board.every((cell) => cell === null)).toBe(true);
+    expect(room.pub().players.map((player) => player.side)).toEqual(['X', 'O']);
+  });
+
+  it('starts the next match by itself when the host does not', async () => {
+    const room = await series();
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    await room.timers.fire();
+    expect(room.pub()).toMatchObject({ phase: 'playing', turn: 1 });
+  });
+
+  it('alternates the opener: the third match is opened by the first team again', async () => {
+    const room = await series();
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    await room.game.handleCommand(nextMatch());
+    await winMatch(room, BIA.participantId, ANA.participantId, true);
+    expect(room.pub().series).toEqual({
+      wins: { X: 1, O: 1 },
+      played: 2,
+      champion: null,
+      over: false,
+    });
+    await room.game.handleCommand(nextMatch());
+    expect(room.pub().turn).toBe(0);
+  });
+
+  it('ends the series at two wins, then returns to the lobby after the result time', async () => {
+    const room = await series();
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    await room.game.handleCommand(nextMatch());
+    await winMatch(room, ANA.participantId, BIA.participantId, false);
+    expect(room.pub().series).toEqual({
+      wins: { X: 2, O: 0 },
+      played: 2,
+      champion: 'X',
+      over: true,
+    });
+    expect(room.pub().turnEndsInMs).toBeNull();
+    expect(room.timers.active().at(-1)?.ms).toBe(30_000);
+    await expect(room.game.handleCommand(nextMatch())).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await room.timers.fire();
+    expect(room.pub()).toMatchObject({ phase: 'lobby', series: null });
+  });
+
+  it('refuses the next match outside a result, and to a player who is not the game host', async () => {
+    const room = await series();
+    await expect(room.game.handleCommand(nextMatch())).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    await expect(
+      room.game.handleCommand(asPlayer(BIA.participantId, 'alinhamania.match.next')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await room.game.handleCommand(asPlayer(ANA.participantId, 'alinhamania.match.next'));
+    expect(room.pub().phase).toBe('playing');
+  });
+
+  it('ends the whole series when a match is abandoned for inactivity', async () => {
+    const room = await series();
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    await room.game.handleCommand(nextMatch());
+    for (let at = 0; at < 3; at += 1) await room.timers.fire();
+    expect(room.pub()).toMatchObject({ phase: 'lobby', series: null, notice: 'INACTIVITY' });
+  });
+
+  it('ends the series when a player leaves, and back to the lobby drops it too', async () => {
+    const left = await series();
+    await winMatch(left, ANA.participantId, BIA.participantId, true);
+    await left.game.participantLeft?.(BIA.participantId);
+    expect(left.pub()).toMatchObject({ phase: 'lobby', series: null });
+
+    const back = await series();
+    await winMatch(back, ANA.participantId, BIA.participantId, true);
+    await back.game.handleCommand(backToLobby());
+    expect(back.pub()).toMatchObject({ phase: 'lobby', series: null });
+  });
+
+  it('restarting during a series starts a fresh one', async () => {
+    const room = await series();
+    await winMatch(room, ANA.participantId, BIA.participantId, true);
+    await room.game.handleCommand(restart());
+    expect(room.pub()).toMatchObject({
+      phase: 'playing',
+      series: { wins: { X: 0, O: 0 }, played: 0 },
+    });
+  });
+});
+
+describe('board size', () => {
+  async function sized(size: 3 | 4 | 5) {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setSize(ANA.participantId, size));
+    return room;
+  }
+
+  it('defaults to 4 x 4 and lets only the game host pick the size in the lobby', async () => {
+    const { game, pub } = await opened();
+    expect(pub()).toMatchObject({ size: 4 });
+    expect(pub().board).toHaveLength(16);
+    await game.handleCommand(setSize(ANA.participantId, 5));
+    expect(pub().size).toBe(5);
+    expect(pub().board).toHaveLength(25);
+    await expect(game.handleCommand(setSize(BIA.participantId, 3))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    await game.handleCommand(choose(BIA.participantId, 'O'));
+    await game.handleCommand(start());
+    await expect(game.handleCommand(setSize(ANA.participantId, 3))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it.each([3, 4, 5] as const)('starts the match on a %i x %i board', async (size) => {
+    const room = await sized(size);
+    await room.game.handleCommand(start());
+    expect(room.pub().size).toBe(size);
+    expect(room.pub().board).toHaveLength(size * size);
+  });
+
+  it('refuses an entry outside the smaller board', async () => {
+    const room = await sized(3);
+    await room.game.handleCommand(start());
+    await expect(room.game.handleCommand(push(ANA.participantId, 'left', 3))).rejects.toMatchObject(
+      { code: 'COMMAND_NOT_ALLOWED' },
+    );
+    await room.game.handleCommand(push(ANA.participantId, 'left', 2));
+    expect(room.pub().lastMove).toMatchObject({ edge: 'left', index: 2 });
+  });
+
+  it('wins with three in a row on a 3 x 3 board', async () => {
+    const room = await sized(3);
+    await room.game.handleCommand(start());
+    for (const [mover, edge, index] of [
+      [ANA, 'left', 0],
+      [BIA, 'left', 2],
+      [ANA, 'left', 0],
+      [BIA, 'left', 2],
+      [ANA, 'left', 0],
+    ] as const) {
+      await room.game.handleCommand(push(mover.participantId, edge, index));
+    }
+    expect(room.pub()).toMatchObject({
+      phase: 'finished',
+      winner: { team: 'X', cells: [0, 1, 2] },
+    });
+  });
+
+  it('needs five in a row on a 5 x 5 board: four is not enough', async () => {
+    const room = await sized(5);
+    await room.game.handleCommand(start());
+    const answers = [
+      ['left', 4],
+      ['right', 4],
+      ['bottom', 1],
+      ['right', 3],
+    ] as const;
+    for (const [edge, index] of answers) {
+      await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+      await room.game.handleCommand(push(BIA.participantId, edge, index));
+    }
+    // Row 1 holds four X: the match goes on.
+    expect(room.pub().phase).toBe('playing');
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub()).toMatchObject({
+      phase: 'finished',
+      winner: { team: 'X', cells: [0, 1, 2, 3, 4] },
+    });
+  });
+
+  it('keeps the size for the whole series and after going back to the lobby', async () => {
+    const room = await sized(5);
+    await room.game.handleCommand(setMode(ANA.participantId, 'bestOf3'));
+    await room.game.handleCommand(start());
+    expect(room.pub().size).toBe(5);
+    await room.game.handleCommand(backToLobby());
+    expect(room.pub()).toMatchObject({ phase: 'lobby', size: 5 });
+  });
+});
+
+describe('push style', () => {
+  async function styled(style: 'classic' | 'sliding') {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setPushStyle(ANA.participantId, style));
+    return room;
+  }
+
+  it('defaults to classic and lets only the game host pick it in the lobby', async () => {
+    const { game, pub } = await opened();
+    expect(pub().pushStyle).toBe('classic');
+    await game.handleCommand(setPushStyle(ANA.participantId, 'sliding'));
+    expect(pub().pushStyle).toBe('sliding');
+    await expect(
+      game.handleCommand(setPushStyle(BIA.participantId, 'classic')),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    await game.handleCommand(choose(BIA.participantId, 'O'));
+    await game.handleCommand(start());
+    await expect(
+      game.handleCommand(setPushStyle(ANA.participantId, 'classic')),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('classic: the mark takes the entry cell', async () => {
+    const room = await styled('classic');
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().board[0]).toBe('X');
+    expect(room.pub().lastMove).toMatchObject({ shifted: false, landedAt: 0 });
+  });
+
+  it('sliding: the mark travels to the last free cell and nobody is pushed', async () => {
+    const room = await styled('sliding');
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().board[3]).toBe('X');
+    expect(room.pub().board[0]).toBeNull();
+    expect(room.pub().lastMove).toMatchObject({ shifted: false, landedAt: 3 });
+    await room.game.handleCommand(push(BIA.participantId, 'left', 0));
+    expect(room.pub().board.slice(0, 4)).toEqual([null, null, 'O', 'X']);
+    expect(room.pub().lastMove).toMatchObject({ landedAt: 2 });
+  });
+
+  it('sliding: a taken entry cell pushes the line like the classic push', async () => {
+    const room = await styled('sliding');
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(push(BIA.participantId, 'right', 0));
+    // X sits on the right end of row 1; O entering from the right finds the entry cell taken and pushes it.
+    expect(room.pub().board.slice(0, 4)).toEqual([null, null, 'X', 'O']);
+    expect(room.pub().lastMove).toMatchObject({ shifted: true, landedAt: 3 });
+  });
+
+  it('keeps the style for the series and after going back to the lobby', async () => {
+    const room = await styled('sliding');
+    await room.game.handleCommand(setMode(ANA.participantId, 'bestOf3'));
+    await room.game.handleCommand(start());
+    expect(room.pub().pushStyle).toBe('sliding');
+    await room.game.handleCommand(backToLobby());
+    expect(room.pub()).toMatchObject({ phase: 'lobby', pushStyle: 'sliding' });
+  });
+});
+
+describe('move limit', () => {
+  type Room = Awaited<ReturnType<typeof opened>>;
+
+  async function limited(limit: number | null, mode: 'single' | 'bestOf3' = 'single') {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setMoveLimit(ANA.participantId, limit));
+    await room.game.handleCommand(setMode(ANA.participantId, mode));
+    await room.game.handleCommand(start());
+    return room;
+  }
+
+  /** Six pushes each into row 1: X from the left and O from the right leave the row at X X O O, never aligned. */
+  async function playSixEach(room: Room, first: string, second: string, lastRow = 0) {
+    for (let at = 0; at < 6; at += 1) {
+      await room.game.handleCommand(push(first, 'left', 0));
+      const row = at === 5 ? lastRow : 0;
+      await room.game.handleCommand(push(second, 'right', row));
+    }
+  }
+
+  it('defaults to no limit and lets only the game host pick it in the lobby', async () => {
+    const { game, pub } = await opened();
+    expect(pub()).toMatchObject({ moveLimit: null, movesLeft: null });
+    await game.handleCommand(setMoveLimit(ANA.participantId, 10));
+    expect(pub().moveLimit).toBe(10);
+    await expect(game.handleCommand(setMoveLimit(BIA.participantId, 8))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await expect(game.handleCommand(setMoveLimit(ANA.participantId, 7))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(setMoveLimit(ANA.participantId, null));
+    expect(pub().moveLimit).toBeNull();
+  });
+
+  it('refuses to change the limit during a match and keeps it after the lobby', async () => {
+    const room = await limited(8);
+    await expect(room.game.handleCommand(setMoveLimit(ANA.participantId, 6))).rejects.toMatchObject(
+      { code: 'COMMAND_NOT_ALLOWED' },
+    );
+    await room.game.handleCommand(backToLobby());
+    expect(room.pub()).toMatchObject({ phase: 'lobby', moveLimit: 8 });
+  });
+
+  it('publishes the moves each team has left and counts each push', async () => {
+    const room = await limited(6);
+    expect(room.pub().movesLeft).toEqual({ X: 6, O: 6 });
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().movesLeft).toEqual({ X: 5, O: 6 });
+  });
+
+  it('does not count a lost turn', async () => {
+    const room = await limited(6);
+    await room.timers.fire();
+    expect(room.pub().movesLeft).toEqual({ X: 6, O: 6 });
+  });
+
+  it('ends by the limit: more marks win, with no line to show', async () => {
+    const room = await limited(6);
+    await playSixEach(room, ANA.participantId, BIA.participantId, 1);
+    expect(room.pub()).toMatchObject({
+      phase: 'finished',
+      endedBy: 'limit',
+      draw: false,
+      winner: { team: 'X', cells: [] },
+      movesLeft: { X: 0, O: 0 },
+    });
+  });
+
+  it('ends in a draw when both teams hold as many marks', async () => {
+    const room = await limited(6);
+    await playSixEach(room, ANA.participantId, BIA.participantId);
+    expect(room.pub()).toMatchObject({
+      phase: 'finished',
+      endedBy: 'limit',
+      draw: true,
+      winner: null,
+    });
+    expect(room.timers.active().at(-1)?.ms).toBe(30_000);
+  });
+
+  it('a drawn match of a series replays with the other team opening, up to five matches', async () => {
+    const room = await limited(6, 'bestOf3');
+    await playSixEach(room, ANA.participantId, BIA.participantId);
+    expect(room.pub().series).toMatchObject({ played: 1, wins: { X: 0, O: 0 }, over: false });
+    expect(room.timers.active().at(-1)?.ms).toBe(10_000);
+    await room.game.handleCommand(nextMatch());
+    expect(room.pub()).toMatchObject({ phase: 'playing', turn: 1 });
+    await playSixEach(room, BIA.participantId, ANA.participantId);
+    for (const [first, second] of [
+      [ANA, BIA],
+      [BIA, ANA],
+    ] as const) {
+      await room.game.handleCommand(nextMatch());
+      await playSixEach(room, first.participantId, second.participantId);
+    }
+    expect(room.pub().series).toMatchObject({ played: 4, over: false });
+    await room.game.handleCommand(nextMatch());
+    await playSixEach(room, ANA.participantId, BIA.participantId);
+    expect(room.pub().series).toMatchObject({ played: 5, over: true, champion: null });
+    expect(room.timers.active().at(-1)?.ms).toBe(30_000);
+  });
+});
+
+describe('fast turns', () => {
+  async function timed(seconds: 3 | 5 | 8 | null, mode: 'single' | 'bestOf3' = 'single') {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setTurnTime(ANA.participantId, seconds));
+    await room.game.handleCommand(setMode(ANA.participantId, mode));
+    await room.game.handleCommand(start());
+    return room;
+  }
+
+  it('defaults to normal turns and lets only the game host pick the time in the lobby', async () => {
+    const { game, pub } = await opened();
+    expect(pub().turnSeconds).toBeNull();
+    await game.handleCommand(setTurnTime(ANA.participantId, 5));
+    expect(pub().turnSeconds).toBe(5);
+    await expect(game.handleCommand(setTurnTime(BIA.participantId, 8))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await expect(game.handleCommand(setTurnTime(ANA.participantId, 4))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(setTurnTime(ANA.participantId, null));
+    expect(pub().turnSeconds).toBeNull();
+  });
+
+  it('refuses to change the time during a match and keeps it after the lobby', async () => {
+    const room = await timed(3);
+    await expect(room.game.handleCommand(setTurnTime(ANA.participantId, 8))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await room.game.handleCommand(backToLobby());
+    expect(room.pub()).toMatchObject({ phase: 'lobby', turnSeconds: 3 });
+  });
+
+  it('gives each move the picked seconds, on the first turn and after every push', async () => {
+    const room = await timed(5);
+    expect(room.pub().turnEndsInMs).toBe(5_000);
+    expect(room.timers.active().at(-1)?.ms).toBe(5_000);
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().turnEndsInMs).toBe(5_000);
+    expect(room.timers.active().at(-1)?.ms).toBe(5_000);
+  });
+
+  it('a lost fast turn passes the turn and three in a row still end the match', async () => {
+    const room = await timed(3);
+    await room.timers.fire();
+    expect(room.pub().turn).toBe(1);
+    await room.timers.fire();
+    await room.timers.fire();
+    expect(room.pub()).toMatchObject({ phase: 'lobby', notice: 'INACTIVITY' });
+  });
+
+  it('applies to every match of a series and combines with a move limit', async () => {
+    const room = await opened();
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setTurnTime(ANA.participantId, 8));
+    await room.game.handleCommand(setMoveLimit(ANA.participantId, 6));
+    await room.game.handleCommand(start());
+    expect(room.pub()).toMatchObject({ turnEndsInMs: 8_000, movesLeft: { X: 6, O: 6 } });
+  });
+});

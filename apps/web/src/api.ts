@@ -228,6 +228,9 @@ export function describeApiError(error: unknown, t: AdminTranslator): string {
       return t('admin.error.roomCreationLimit');
     case 'EXPERIENCE_NOT_FOUND':
       return t('admin.error.experienceNotFound');
+    case 'COMMAND_NOT_ALLOWED':
+      // A game's host action that does not apply at this moment of the game.
+      return t('admin.error.actionNotAllowed');
     case 'INTERNAL_ERROR':
     case 'INVALID_RESPONSE':
     case 'ROOM_FULL':
@@ -235,7 +238,6 @@ export function describeApiError(error: unknown, t: AdminTranslator): string {
     case 'PARTICIPANT_NOT_FOUND':
     case 'INVALID_COMMAND':
     case 'INVALID_EXPERIENCE_COMMAND':
-    case 'COMMAND_NOT_ALLOWED':
     case 'EXPERIENCE_NOT_READY':
     case 'UNSUPPORTED_PROTOCOL_VERSION':
     case 'UNSUPPORTED_SDK_VERSION':

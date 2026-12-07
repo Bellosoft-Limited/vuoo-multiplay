@@ -181,6 +181,16 @@ describe('describeApiError', () => {
     expect(describeApiError(error, en)).toBe('Your session has ended. Sign in again.');
   });
 
+  it('says a refused host action does not apply now, not that the network failed', () => {
+    const error = new ApiError(0, 'COMMAND_NOT_ALLOWED');
+    expect(describeApiError(error, en)).toBe(
+      'The game cannot do that right now. Check the room and try again later.',
+    );
+    expect(describeApiError(error, en)).not.toBe(
+      describeApiError(new ApiError(0, 'NETWORK_ERROR'), en),
+    );
+  });
+
   it('does not expose details of unknown errors', () => {
     expect(describeApiError(new Error('internal stack'), pt)).not.toContain('internal stack');
     expect(describeApiError(new Error('internal stack'), en)).toBe(

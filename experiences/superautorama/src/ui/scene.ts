@@ -38,12 +38,14 @@ export interface Shadow {
   readonly dy: number;
 }
 
-/** A polyline through `points` (`[x0, y0, x1, y1, …]`), optionally closed. */
+/** A polyline through `points` (`[x0, y0, x1, y1, …]`), optionally closed; a closed one may be filled. */
 export interface PolylineShape {
   readonly kind: 'polyline';
   readonly points: readonly number[];
   readonly closed: boolean;
-  readonly stroke: Stroke;
+  readonly fill?: string;
+  readonly stroke?: Stroke;
+  /** Cast by the fill when there is one, otherwise by the stroke. */
   readonly shadow?: Shadow;
 }
 
@@ -133,18 +135,29 @@ export const COLORS = {
   lightOff: 'rgb(70,24,24)',
   lightRed: 'rgb(235,40,40)',
   lightGreen: 'rgb(60,220,90)',
+  banana: 'rgb(245,210,60)',
+  bananaEdge: 'rgb(122,90,16)',
+  shieldRing: 'rgb(95,211,255)',
+  shieldFill: 'rgba(95,211,255,0.18)',
+  boostGlow: 'rgba(255,200,60,0.35)',
+  boostTrail: 'rgba(255,150,30,0.55)',
 } as const;
 
 const BORDER = 6;
 /** Soft shadows, light from the top left: small offsets and a wide blur, so a bend casts an even soft edge. */
 export const SHADOWS = {
   track: { color: 'rgba(0,0,0,0.4)', blur: 12, dx: 3, dy: 4 },
-  bridge: { color: 'rgba(0,0,0,0.42)', blur: 22, dx: 6, dy: 10 },
   tree: { color: 'rgba(0,0,0,0.3)', blur: 10, dx: 4, dy: 6 },
   tyre: { color: 'rgba(0,0,0,0.35)', blur: 3, dx: 1, dy: 1.5 },
   car: { color: 'rgba(0,0,0,0.4)', blur: 5, dx: 2, dy: 3 },
 } as const satisfies Record<string, Shadow>;
-const KERB_DASH = [14, 14] as const;
+/**
+ * The bridge's shadow on the ground below: the deck moved by `dx`, `dy` (same light as SHADOWS) where it is
+ * highest, in `bands` layers that each reach a little less far, so it darkens towards the deck.
+ */
+export const BRIDGE_SHADOW = { color: 'rgba(0,0,0,0.036)', dx: 10, dy: 16, bands: 16 } as const;
+/** Length of one kerb stripe, measured along the edge it sits on. */
+const KERB_STRIPE = 14;
 const LANE_DASH = [16, 16] as const;
 export const CAR_LENGTH = 32;
 export const CAR_WIDTH = 17;
@@ -311,6 +324,9 @@ function distanceToTrack(track: TrackGeometry, x: number, y: number): number {
 /** Extra length of a bridge beyond the width of the road it spans, on each side. */
 const BRIDGE_MARGIN = 18;
 
+/** Width of the guard rail along each side of a bridge, outside the white edge line. */
+const RAIL = 4;
+
 /** Half the arc length of the bridge deck at a crossing. */
 export function bridgeHalfSpan(track: TrackGeometry, angle: number): number {
   return (track.halfWidth + BORDER) / Math.max(Math.sin(angle), 0.5) + BRIDGE_MARGIN;
@@ -377,6 +393,55 @@ function kerbThreshold(track: TrackGeometry): number {
   return Math.max(peak * 0.7, 1 / 260);
 }
 
+/**
+ * Red kerb stripes over the white border on both edges of a bend, as filled quads. Stripes are measured along each
+ * edge, not the centre line, so they keep the same length on the outside and the inside of a tight bend; each edge
+ * gets an odd count, so its kerb starts and ends red. The white stripes are the border below.
+ */
+function kerbStripes(track: TrackGeometry, from: number, to: number): Shape[] {
+  const shapes: Shape[] = [];
+  const steps = Math.max(1, Math.ceil((to - from) / 2));
+  const at = (k: number) => from + ((to - from) * k) / steps;
+  for (const side of [-1, 1]) {
+    const inner = side * track.halfWidth;
+    const outer = side * (track.halfWidth + BORDER);
+    const middle = (inner + outer) / 2;
+    // Edge length walked so far at each step, along the middle of the band.
+    const walked = [0];
+    let previous = sampleAt(track, at(0));
+    for (let k = 1; k <= steps; k++) {
+      const sample = sampleAt(track, at(k));
+      const dx = sample.x + sample.nx * middle - (previous.x + previous.nx * middle);
+      const dy = sample.y + sample.ny * middle - (previous.y + previous.ny * middle);
+      walked.push((walked[k - 1] ?? 0) + Math.hypot(dx, dy));
+      previous = sample;
+    }
+    const total = walked[steps] ?? 0;
+    let count = Math.max(1, Math.round(total / KERB_STRIPE));
+    if (count % 2 === 0) count += 1;
+    const stripe = total / count;
+    // Arc length on the centre line where the edge has walked `length`.
+    let cursor = 0;
+    const sAt = (length: number) => {
+      while (cursor < steps - 1 && (walked[cursor + 1] ?? 0) < length) cursor++;
+      const a = walked[cursor] ?? 0;
+      const b = walked[cursor + 1] ?? a;
+      const t = b > a ? Math.min(Math.max((length - a) / (b - a), 0), 1) : 0;
+      return at(cursor + t);
+    };
+    for (let index = 0; index < count; index += 2) {
+      const start = sAt(index * stripe);
+      const end = sAt((index + 1) * stripe);
+      const near = offsetSpan(track, start, end, inner);
+      const far = offsetSpan(track, start, end, outer);
+      const points = [...near];
+      for (let i = far.length - 2; i >= 0; i -= 2) points.push(far[i] ?? 0, far[i + 1] ?? 0);
+      shapes.push({ kind: 'polyline', points, closed: true, fill: COLORS.kerb });
+    }
+  }
+  return shapes;
+}
+
 function roadLayer(track: TrackGeometry): Layer {
   const width = track.halfWidth * 2;
   const loop = (offset: number) => offsetLoop(track, offset);
@@ -391,16 +456,49 @@ function roadLayer(track: TrackGeometry): Layer {
     },
   ];
   for (const run of curveRuns(track, kerbThreshold(track))) {
-    shapes.push({
-      kind: 'polyline',
-      points: offsetSpan(track, run.from - 16, run.to + 16, 0),
-      closed: false,
-      stroke: { color: COLORS.kerb, width: width + BORDER * 2, dash: KERB_DASH, cap: 'butt' },
-    });
+    shapes.push(...kerbStripes(track, run.from - 16, run.to + 16));
   }
   shapes.push(...surfaceShapes(track.lanes, width, loop, true, 'round'));
   shapes.push(checkeredLine(track));
   return { name: 'track', shapes, static: true };
+}
+
+/**
+ * How high the deck is at arc length `s`, from 0 where it meets the ground at its ends to 1 over the road below
+ * (the whole deck but the BRIDGE_MARGIN ramps at each end).
+ */
+function deckLift(s: number, centre: number, half: number): number {
+  return Math.min(Math.max((half - Math.abs(s - centre)) / BRIDGE_MARGIN, 0), 1);
+}
+
+/**
+ * The deck's outline moved along the light by its height, filled in BRIDGE_SHADOW bands; drawn before the deck,
+ * which covers the part under itself. It falls on the road below and the grass beside it, and shrinks to nothing at
+ * the ends, where the deck meets the ground, so none falls on the bridge's own approaches.
+ */
+function bridgeShadow(track: TrackGeometry, centre: number, half: number): Shape[] {
+  const from = centre - half;
+  const steps = Math.max(1, Math.ceil((2 * half) / 4));
+  const edge = track.halfWidth + BORDER + RAIL;
+  const shapes: Shape[] = [];
+  for (let band = 0; band < BRIDGE_SHADOW.bands; band++) {
+    const reach = 1 - band / BRIDGE_SHADOW.bands;
+    const near: number[] = [];
+    const far: number[] = [];
+    for (let k = 0; k <= steps; k++) {
+      const s = from + (2 * half * k) / steps;
+      const sample = sampleAt(track, s);
+      const lift = deckLift(s, centre, half) * reach;
+      const x = sample.x + BRIDGE_SHADOW.dx * lift;
+      const y = sample.y + BRIDGE_SHADOW.dy * lift;
+      near.push(x + sample.nx * edge, y + sample.ny * edge);
+      far.push(x - sample.nx * edge, y - sample.ny * edge);
+    }
+    const points = [...near];
+    for (let i = far.length - 2; i >= 0; i -= 2) points.push(far[i] ?? 0, far[i + 1] ?? 0);
+    shapes.push({ kind: 'polyline', points, closed: true, fill: BRIDGE_SHADOW.color });
+  }
+  return shapes;
 }
 
 function bridgesLayer(track: TrackGeometry): Layer {
@@ -411,23 +509,23 @@ function bridgesLayer(track: TrackGeometry): Layer {
     const from = crossing.sOver - half;
     const to = crossing.sOver + half;
     const span = (offset: number) => offsetSpan(track, from, to, offset);
-    const centre = span(0);
     shapes.push(
+      ...bridgeShadow(track, crossing.sOver, half),
       {
         kind: 'polyline',
-        points: centre,
+        points: span(0),
         closed: false,
         stroke: { color: COLORS.border, width: width + BORDER * 2, cap: 'butt' },
-        shadow: SHADOWS.bridge,
       },
       ...surfaceShapes(track.lanes, width, span, false, 'butt'),
     );
+    // Guard rails just outside the white edge lines, so the edge lines run unbroken over the bridge.
     for (const side of [-1, 1]) {
       shapes.push({
         kind: 'polyline',
-        points: span(side * (track.halfWidth + BORDER - 2)),
+        points: span(side * (track.halfWidth + BORDER + RAIL / 2)),
         closed: false,
-        stroke: { color: COLORS.rail, width: 5, cap: 'square' },
+        stroke: { color: COLORS.rail, width: RAIL, cap: 'butt' },
       });
     }
   }
@@ -595,6 +693,16 @@ export interface SceneCar {
   readonly offSpeed: number;
   /** Penalty left while `off`, in ms; the car blinks just before it goes back on. */
   readonly penaltyLeftMs: number;
+  /** A shield is running (GDD §13): a ring around the car. */
+  readonly shielded?: boolean;
+  /** A boost is running (GDD §13): a glow and a trail. */
+  readonly boosted?: boolean;
+}
+
+/** A banana on its lane (GDD §13), at a total distance since "go" in virtual pixels. */
+export interface SceneBanana {
+  readonly lane: number;
+  readonly s: number;
 }
 
 /** Countdown lights (GDD §3): red lights come on one per second, all turn green at "go". */
@@ -608,6 +716,7 @@ export interface SceneInput {
   /** Animation clock in ms (wobble, blinking). */
   readonly timeMs: number;
   readonly lights: CountdownLights | null;
+  readonly bananas?: readonly SceneBanana[];
 }
 
 export interface ResolvedCar {
@@ -655,12 +764,94 @@ export function resolveCar(track: TrackGeometry, car: SceneCar, timeMs: number):
     x += -Math.sin(pose.heading) * jitter;
     y += Math.cos(pose.heading) * jitter;
   }
-  const under = track.crossings.some(
+  return {
+    x,
+    y,
+    heading,
+    under: underBridge(track, car.s),
+    alpha: car.status === 'dnf' ? 0.45 : 1,
+  };
+}
+
+/** Whether something at `s` on the track is on the under pass of a crossing, so a bridge covers it. */
+function underBridge(track: TrackGeometry, s: number): boolean {
+  return track.crossings.some(
     (crossing) =>
-      Math.abs(arcDistance(track, car.s, crossing.sUnder)) <
+      Math.abs(arcDistance(track, s, crossing.sUnder)) <
       bridgeHalfSpan(track, crossing.angle) + CAR_LENGTH / 2,
   );
-  return { x, y, heading, under, alpha: car.status === 'dnf' ? 0.45 : 1 };
+}
+
+/** A banana: a yellow crescent across its lane, with dark tips. */
+function bananaShape(track: TrackGeometry, banana: SceneBanana): Shape {
+  const pose = poseAt(track, banana.s, banana.lane);
+  const outer: number[] = [];
+  const inner: number[] = [];
+  for (let i = 0; i <= 8; i += 1) {
+    const angle = -1.1 + (2.2 * i) / 8;
+    outer.push(Math.cos(angle) * 11 - 6, Math.sin(angle) * 11);
+    inner.push(Math.cos(angle) * 6 - 3, Math.sin(angle) * 8);
+  }
+  const points = [...outer];
+  for (let i = inner.length - 2; i >= 0; i -= 2) points.push(inner[i] ?? 0, inner[i + 1] ?? 0);
+  const tip = (index: number) => ({
+    kind: 'circle' as const,
+    x: outer[index] ?? 0,
+    y: outer[index + 1] ?? 0,
+    r: 1.8,
+    fill: COLORS.bananaEdge,
+  });
+  return {
+    kind: 'group',
+    x: pose.x,
+    y: pose.y,
+    angle: pose.heading,
+    children: [
+      {
+        kind: 'polyline',
+        points,
+        closed: true,
+        fill: COLORS.banana,
+        stroke: { color: COLORS.bananaEdge, width: 1.5 },
+        shadow: SHADOWS.car,
+      },
+      tip(0),
+      tip(outer.length - 2),
+    ],
+  };
+}
+
+/** A running shield or boost around a car on the track; a boost also leaves a trail on its lane. */
+function effectShapes(track: TrackGeometry, car: SceneCar, pose: ResolvedCar): Shape[] {
+  if (car.status !== 'run') return [];
+  const shapes: Shape[] = [];
+  if (car.boosted) {
+    shapes.push(
+      {
+        kind: 'polyline',
+        points: offsetSpan(
+          track,
+          car.s - 80,
+          car.s - CAR_LENGTH / 2,
+          laneOffset(track.lanes, car.lane),
+        ),
+        closed: false,
+        stroke: { color: COLORS.boostTrail, width: CAR_WIDTH * 0.7, cap: 'round' },
+      },
+      { kind: 'circle', x: pose.x, y: pose.y, r: CAR_LENGTH * 0.7, fill: COLORS.boostGlow },
+    );
+  }
+  if (car.shielded) {
+    shapes.push({
+      kind: 'circle',
+      x: pose.x,
+      y: pose.y,
+      r: CAR_LENGTH * 0.72,
+      fill: COLORS.shieldFill,
+      stroke: { color: COLORS.shieldRing, width: 3 },
+    });
+  }
+  return shapes;
 }
 
 function carShape(lane: number, pose: ResolvedCar): Shape[] {
@@ -760,6 +951,9 @@ export function buildScene(statics: StaticScene, input: SceneInput): Scene {
   const over: Shape[] = [];
   const marksUnder: Shape[] = [];
   const marksOver: Shape[] = [];
+  for (const banana of input.bananas ?? []) {
+    (underBridge(track, banana.s) ? marksUnder : marksOver).push(bananaShape(track, banana));
+  }
   // Leader last, so it is drawn on top.
   const cars = [...input.cars].sort((a, b) => b.s - a.s);
   for (const car of cars) {
@@ -767,7 +961,10 @@ export function buildScene(statics: StaticScene, input: SceneInput): Scene {
     const marks = pose.under ? marksUnder : marksOver;
     if (car.status === 'off') marks.push(flightMarks(track, car, pose));
     else if (car.warn && car.status === 'run') marks.push(...tyreMarks(track, car));
-    (pose.under ? under : over).push(...carShape(car.lane, pose));
+    (pose.under ? under : over).push(
+      ...effectShapes(track, car, pose),
+      ...carShape(car.lane, pose),
+    );
   }
   return {
     width: TRACK_SPACE.width,

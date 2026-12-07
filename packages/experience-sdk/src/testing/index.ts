@@ -1,5 +1,7 @@
 // Experience test utilities: `@vuoo/experience-sdk/testing` (docs/stack.md §8).
 export { testCatalog } from './catalog.js';
+export { missingConfigEditors } from './config-editors.js';
+export { configLabelProblems } from './config-labels.js';
 export {
   CONFORMANCE_CROWD_SIZE,
   runExperienceConformance,

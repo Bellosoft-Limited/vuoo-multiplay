@@ -18,6 +18,7 @@ import {
 } from '@vuoo/i18n';
 import { catalogs as stacklesCatalogs } from '@vuoo/stackles/locales';
 import { catalogs as typeshotCatalogs } from '@vuoo/typeshot/locales';
+import { catalogs as alinhamaniaCatalogs } from '@vuoo/alinhamania/locales';
 import jsQR from 'jsqr';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -40,6 +41,7 @@ export function createE2eTranslator(locale: Locale): Translator {
     ...platformCatalog(target, NAMESPACES),
     ...typeshotCatalogs[target],
     ...stacklesCatalogs[target],
+    ...alinhamaniaCatalogs[target],
   });
   return createTranslator<string>(locale, {
     'en-GB': catalogFor('en-GB'),
@@ -263,12 +265,15 @@ export async function openRoomAsAdmin(
   name: string,
   t: Translator,
   experience: string = GAME,
+  /** Fills the game's own settings in the creation form, after the room fields. */
+  configure?: (page: Page) => Promise<void>,
 ) {
   await signInAsAdmin(page, t);
   await page.goto(`/rooms/new?experience=${experience}`);
   await page.getByLabel(t('admin.createRoom.name.label')).fill(name);
   await page.getByLabel(t('admin.createRoom.maxParticipants.label')).fill('20');
   await page.getByLabel(t('admin.createRoom.locale.label')).selectOption(ROOM_LOCALE);
+  await configure?.(page);
   await page.getByRole('button', { name: t('admin.createRoom.submit') }).click();
   await expect(page.getByTestId('creator-screen')).toBeVisible();
   await openSettings(page, name, t, experience);

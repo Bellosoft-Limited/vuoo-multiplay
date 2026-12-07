@@ -1,6 +1,6 @@
 # Experience SDK
 
-The integration contract between the platform and pluggable experiences (games). Current SDK version: **1.5**
+The integration contract between the platform and pluggable experiences (games). Current SDK version: **1.6**
 (`SDK_VERSION` in `packages/contracts/src/sdk.ts`). §19 is the checklist for connecting a new game; TypeShot (§20)
 and Stackles (§21) are the reference implementations.
 
@@ -47,7 +47,7 @@ Example (TypeShot, `experiences/typeshot/src/index.ts`; the real manifest is a T
   key: 'vuoo.typeshot',
   name: 'TypeShot',
   version: '0.1.0',
-  sdkVersion: SDK_VERSION, // '1.5'
+  sdkVersion: SDK_VERSION, // '1.6'
   locales: ['pt-BR'],
   catalog: {
     title: 'typeshot.catalog.title',
@@ -388,8 +388,8 @@ version less than or equal to the one applied; `onEvent` only receives events of
 `sendCommand` becomes `controller.command` (Controller) or `host.command` (host without a seat) and resolves with
 `{ ok: true }` on the `command.ack` or with code, message and `retryable` on the `protocol.error`. The Display does not
 send commands (`FORBIDDEN`), and the codes `NOT_CONNECTED` and `CONNECTION_LOST` belong only to the client. Each app
-has a registry `experienceKey → () => import(...)` (`apps/web/src/experiences.ts` for both entrypoints,
-`apps/display/src/experiences.ts` for the Display); `createUiSession({ screen: 'display' })` mounts the Display
+has a registry `experienceKey → () => import(...)` (`apps/web/src/experiences.ts` for both entrypoints and the
+configuration editors of §11.1, `apps/display/src/experiences.ts` for the Display); `createUiSession({ screen: 'display' })` mounts the Display
 entrypoint on a host connection for the creator's screen, and `mountExperienceUi` loads the entrypoint, mounts it and,
 on unmounting, releases the listeners that the interface may have left behind. The configuration is visible to all
 screens: it cannot contain a secret.
@@ -409,6 +409,84 @@ repeated or missing mandatory capability is `INVALID_MANIFEST`; a capability tha
 `UNSUPPORTED_CAPABILITY`; and coherence is `INVALID_CAPABILITIES`: `pause` and `resume` implemented if, and only if,
 `pause` is declared. Host commands need no capability. The context receives the capabilities declared in
 `capabilities`, and the Runtime refuses PAUSE and RESUME without the capability.
+
+**Form texts (ADR-0018):** the room creation form shows each field with the `title` and `description` of its
+`.meta()`, and an enum field's options with the labels of `x-vuoo-option-labels` (`CONFIG_OPTION_LABELS_META_KEY`).
+All of them are keys of the experience catalogs, in its namespace; the admin app resolves them with those catalogs
+only, in its interface language, and shows any other text as it is. A field starts with its `.default()`. A field
+the schema does not require is marked optional, except an enum field with a default: it always holds one of its
+options, so it offers no empty choice. An enum field without a default offers an empty "Choose…" first.
+
+```ts
+throttleMode: z.enum(['hold', 'analog']).default('hold').meta({
+  title: 'superautorama.config.throttleMode.title',
+  description: 'superautorama.config.throttleMode.description',
+  [CONFIG_OPTION_LABELS_META_KEY]: {
+    hold: 'superautorama.config.throttleMode.option.hold',
+    analog: 'superautorama.config.throttleMode.option.analog',
+  },
+}),
+```
+
+`configLabelProblems(definition, catalogs)` (`@vuoo/experience-sdk/testing`) lists what is missing: a field without
+a `title`, a text that is not a key of the experience, an option without a label, or a key absent from a declared
+locale. Each game's conformance test expects it to be empty.
+
+### 11.1. Configuration editors (ADR-0017)
+
+The room creation form gives numbers, text, options and booleans a generic input, and anything else (objects,
+arrays) a JSON text area. A game may supply an **editor** for such a field, mounted in the form in place of the text
+area:
+
+```ts
+configurationSchema: z.object({
+  track: trackSchema.optional().meta({ [CONFIG_EDITOR_META_KEY]: 'track' }), // 'x-vuoo-editor'
+}),
+```
+
+```ts
+interface ConfigEditorContext {
+  locale: 'en-GB' | 'pt-BR'; // the creator's UI locale, not a room locale
+  t: Translator; // module catalogs + platform `common` and `ui`, for `locale`
+  field: string; // name of the field being edited
+  value: unknown; // the field's current value, parsed JSON; `undefined` when empty or not valid JSON
+  onChange(value: unknown): void; // sets the field; `undefined` empties it
+  getValues(): Readonly<Record<string, unknown>>; // the other fields as parsed now; an invalid one is absent
+  subscribe(listener: () => void): () => void; // another field changed
+}
+
+type MountConfigEditor = (element: HTMLElement, context: ConfigEditorContext) => () => void;
+
+// `@vuoo/<game>/editors`
+interface ConfigEditorModule {
+  editors: Record<string, MountConfigEditor>; // by the name used in `x-vuoo-editor`
+  catalogs?: Catalogs;
+}
+```
+
+- `CONFIG_EDITOR_META_KEY` comes from `@vuoo/experience-sdk` (and `/client`); `describeExperienceConfig` carries
+  the keyword into the JSON Schema. The form reads it only when it is a short identifier (`configEditorName`: a letter,
+  then up to 63 letters, digits, `_` or `-`) and only on a field it would show as JSON.
+- The editor only helps fill the field. It runs in the creator's browser and is untrusted, like every interface:
+  plain DOM with `createElement` and `textContent`, scoped styles, no React and no HTML strings (ADR-0009). The
+  context has no network, room, session or credential access. The value is sent with the rest of the form and the
+  server alone validates it (`validateExperienceConfig`, `INVALID_CONFIGURATION`).
+- `value` is read when needed and reflects the latest `onChange`. The form keeps the field as JSON text:
+  `onChange(v)` stores `JSON.stringify(v)` (empty for `undefined`) and the editor reads it back parsed. An edit of the
+  raw JSON reaches the editor when it is mounted again, on switching back.
+- The unmount function removes everything the editor created. After it, `onChange` is ignored and listeners left in
+  `subscribe` are released.
+- If the module is missing, fails to load, lacks the named editor or `mount` throws, the form keeps the JSON text
+  area and says the editor could not be loaded. When the editor works, a toggle switches between it and the raw JSON
+  (to paste a value).
+
+**Implementation (ADR-0017):** the game exports `./editors` (`src/ui/editors.ts`) and `apps/web/src/experiences.ts`
+registers it in `experienceConfigEditors`. `mountConfigEditor(element, registry, experienceKey, editor, source,
+{ onError })` (`@vuoo/experience-sdk/client`) loads it with `loadConfigEditorModule` (`UNKNOWN_EXPERIENCE`, or
+`INVALID_ENTRYPOINT` when `editors` is not an object of functions or lacks the editor), builds `t` with
+`createExperienceTranslator` and mounts it; `ConfigEditorInput` (`apps/web/src/pages`) hosts it in the form.
+`missingConfigEditors(definition, module)` (`@vuoo/experience-sdk/testing`) lists the editors the schema names that
+the module does not export; a game with editors asserts it is empty.
 
 ## 12. Isolation and security
 
@@ -505,7 +583,7 @@ The SDK is sufficient when:
 
 ## 17. Out of scope
 
-- Visual editor or authoring tool.
+- Visual editor or authoring tool for experiences (a configuration editor, §11.1, only fills a field of a room).
 - Marketplace of experiences.
 - Upload and free execution of code by administrators.
 - Proprietary scripting language.
@@ -519,7 +597,8 @@ Start by copying `experiences/template`; TypeShot and Stackles are the reference
 the presentation modes: [guides/adding-a-game.md](guides/adding-a-game.md).
 
 1. **Package** `experiences/<game>` (`@vuoo/<game>`), exports `.`, `./controller`, `./display` (unless
-   `presentation.display` is `none`), `./assets/*` and `./locales`. Imports only `@vuoo/experience-sdk`, `@vuoo/i18n`
+   `presentation.display` is `none`), `./assets/*`, `./locales` and, if a configuration field names an editor
+   (§11.1), `./editors`. Imports only `@vuoo/experience-sdk`, `@vuoo/i18n`
    and pure libraries.
 2. **Manifest** (§4): `key` `vuoo.<game>`, `sdkVersion: SDK_VERSION`, `locales`, `catalog` (keys, icon, players,
    order, visibility), `presentation` (`display` and `creator`), `hostActions` for what the creator does during the
@@ -532,11 +611,15 @@ the presentation modes: [guides/adding-a-game.md](guides/adding-a-game.md).
    participant, enough for a phone to resume after reconnecting; room locale from `context.locale`.
 6. **Screens:** `display` shows the shared view and places the join QR Code (`context.join` + `createJoinQr`);
    `controller` is the phone, owning its waiting and end screens. Every string through `context.t`, with catalogs in
-   `src/locales/{en-GB,pt-BR}.json` exported as `catalogs` by each entrypoint.
+   `src/locales/{en-GB,pt-BR}.json` exported as `catalogs` by each entrypoint. The settings of the room creation
+   form are labelled with keys of the same catalogs (§11).
 7. **Registration:** server registry (`apps/server/src/experiences.ts`), web registries
    (`apps/web/src/experiences.ts`, `apps/web/src/experience-catalogs.ts`) and Display registry
-   (`apps/display/src/experiences.ts`); the registration tests fail when one is missing.
-8. **Tests:** `runExperienceConformance` (QA-S01…S10), unit tests of `rules/`, server tests through the SDK testing
+   (`apps/display/src/experiences.ts`); the registration tests fail when one is missing. A game with configuration
+   editors also registers `./editors` in `experienceConfigEditors` (`apps/web/src/experiences.ts`) and tests
+   `missingConfigEditors` (§11.1).
+8. **Tests:** `runExperienceConformance` (QA-S01…S10), `configLabelProblems` empty (every setting labelled with
+   catalog keys, §11), unit tests of `rules/`, server tests through the SDK testing
    context, and one E2E: the creator opens the room, two phones join through the QR Code, a host action runs.
 
 Nothing in `packages/*` or `apps/*` changes for a new game beyond the registrations. If the game needs something the

@@ -1,0 +1,429 @@
+import { describe, expect, it } from 'vitest';
+
+import { TICKS_PER_SECOND } from '../contracts.js';
+import {
+  connectParticipant,
+  COUNTDOWN_TICKS,
+  createMatch,
+  disconnectParticipant,
+  endMatch,
+  isRefusal,
+  removeParticipant,
+  RESULTS_TICKS,
+  RESUME_TICKS,
+  setLevel,
+  setReady,
+  startMatch,
+  stepMatch,
+  ticksToMs,
+  type Match,
+  type MatchEvent,
+  type MatchSettings,
+} from './match.js';
+import type { PanelSpec } from './panel.js';
+import { BAR_MIN, SPAWN_DELAY_TICKS } from './physics.js';
+
+/**
+ * Two targets straight above the centre, where every ball appears: lifting the bar level carries the ball into
+ * target 1 (hole 0), then target 2 (hole 1). Hole 2 is a trap off to the side.
+ */
+const stacked: PanelSpec = {
+  holeRadius: 30,
+  holes: [
+    [500, 400],
+    [500, 700],
+    [200, 550],
+  ],
+  targets: [0, 1],
+};
+
+/** A trap straight above the centre; the only target is elsewhere. */
+const trapAbove: PanelSpec = {
+  holeRadius: 30,
+  holes: [
+    [500, 400],
+    [800, 700],
+  ],
+  targets: [1],
+};
+
+const settings = (overrides: Partial<MatchSettings> = {}): MatchSettings => ({
+  panel: stacked,
+  durationSec: 90,
+  speed: 1,
+  openSides: false,
+  ...overrides,
+});
+
+const ana = { participantId: 'ana', nickname: 'Ana' };
+const bruno = { participantId: 'bruno', nickname: 'Bruno' };
+
+function seated(overrides: Partial<MatchSettings> = {}): Match {
+  const match = createMatch(settings(overrides));
+  connectParticipant(match, ana);
+  connectParticipant(match, bruno);
+  return match;
+}
+
+function run(match: Match, ticks: number): MatchEvent[] {
+  const events: MatchEvent[] = [];
+  for (let i = 0; i < ticks; i += 1) events.push(...stepMatch(match));
+  return events;
+}
+
+/** Steps until an event of `kind` (at most `max` steps); returns every event so far. */
+function runUntil(match: Match, kind: MatchEvent['kind'], max = 5000): MatchEvent[] {
+  const events: MatchEvent[] = [];
+  for (let i = 0; i < max; i += 1) {
+    events.push(...stepMatch(match));
+    if (events.some((event) => event.kind === kind)) return events;
+  }
+  throw new Error(`no ${kind} in ${String(max)} steps`);
+}
+
+let seq = 0;
+function lift(match: Match, left: number, right = left): void {
+  seq += 1;
+  expect(setLevel(match, 'ana', left, seq)).toBeNull();
+  expect(setLevel(match, 'bruno', right, seq)).toBeNull();
+}
+
+/** Seated pair, started by the host, past the countdown: playing. */
+function playing(overrides: Partial<MatchSettings> = {}): Match {
+  const match = seated(overrides);
+  startMatch(match);
+  run(match, COUNTDOWN_TICKS);
+  expect(match.phase).toBe('playing');
+  return match;
+}
+
+describe('seats', () => {
+  it('gives the first player the left end and the second the right end; nobody else gets one', () => {
+    const match = seated();
+    connectParticipant(match, { participantId: 'caio', nickname: 'Caio' });
+    expect(match.seats.left).toMatchObject({ participantId: 'ana', online: true });
+    expect(match.seats.right).toMatchObject({ participantId: 'bruno', online: true });
+    expect(setLevel(match, 'caio', 10, 1)).toEqual({ refused: 'no seat' });
+  });
+
+  it('keeps the side across a reconnection', () => {
+    const match = seated();
+    disconnectParticipant(match, 'ana');
+    connectParticipant(match, { participantId: 'bruno2', nickname: 'Other' });
+    connectParticipant(match, { participantId: 'ana', nickname: 'Ana B' });
+    expect(match.seats.left).toMatchObject({
+      participantId: 'ana',
+      nickname: 'Ana B',
+      online: true,
+    });
+  });
+
+  it('frees the side when its player leaves, for the next to join', () => {
+    const match = seated();
+    removeParticipant(match, 'ana');
+    expect(match.seats.left).toBeNull();
+    connectParticipant(match, { participantId: 'caio', nickname: 'Caio' });
+    expect(match.seats.left?.participantId).toBe('caio');
+  });
+});
+
+describe('starting a match', () => {
+  it('counts down when both connected players are ready', () => {
+    const match = seated();
+    expect(setReady(match, 'ana', true)).toEqual([]);
+    expect(match.phase).toBe('lobby');
+    expect(setReady(match, 'bruno', true)).toEqual([
+      { kind: 'matchStarted', matchId: 1, left: 'ana', right: 'bruno' },
+    ]);
+    expect(match.phase).toBe('countdown');
+    expect(match.seats.left?.ready).toBe(false);
+    expect(match.seats.right?.ready).toBe(false);
+  });
+
+  it('lets a player take Ready back in the lobby', () => {
+    const match = seated();
+    setReady(match, 'ana', true);
+    setReady(match, 'ana', false);
+    expect(setReady(match, 'bruno', true)).toEqual([]);
+    expect(match.phase).toBe('lobby');
+  });
+
+  it('keeps Ready through a drop and counts down once the dropped player is back', () => {
+    const match = seated();
+    setReady(match, 'ana', true);
+    disconnectParticipant(match, 'ana');
+    expect(match.seats.left?.ready).toBe(true);
+    expect(setReady(match, 'bruno', true)).toEqual([]);
+    expect(match.phase).toBe('lobby');
+    expect(connectParticipant(match, ana)).toMatchObject([{ kind: 'matchStarted', matchId: 1 }]);
+    expect(match.phase).toBe('countdown');
+  });
+
+  it('starts from the host action without Ready, only with both players seated and connected', () => {
+    const alone = createMatch(settings());
+    connectParticipant(alone, ana);
+    expect(startMatch(alone)).toEqual({ refused: 'both players must be seated and connected' });
+    const offline = seated();
+    disconnectParticipant(offline, 'bruno');
+    expect(isRefusal(startMatch(offline))).toBe(true);
+    const match = seated();
+    expect(startMatch(match)).toMatchObject([{ kind: 'matchStarted', matchId: 1 }]);
+    expect(isRefusal(startMatch(match))).toBe(true);
+  });
+
+  it('refuses Ready outside the lobby or without a seat', () => {
+    const match = seated();
+    expect(setReady(match, 'caio', true)).toEqual({ refused: 'no seat' });
+    startMatch(match);
+    expect(setReady(match, 'ana', true)).toEqual({ refused: 'not in the lobby' });
+  });
+});
+
+describe('countdown and go', () => {
+  it('keeps the ends at the bottom during the countdown and applies the stored levels from go', () => {
+    const match = seated();
+    startMatch(match);
+    lift(match, 1000);
+    run(match, COUNTDOWN_TICKS - 1);
+    expect(match.phase).toBe('countdown');
+    expect(match.bar).toEqual({ left: BAR_MIN, right: BAR_MIN });
+    expect(match.ball).toBeNull();
+    run(match, 1);
+    expect(match.phase).toBe('playing');
+    expect(match.ball).toMatchObject({ x: 500, v: 0, protectedHole: null });
+    run(match, 1);
+    expect(match.bar.left).toBeGreaterThan(BAR_MIN);
+  });
+
+  it('starts every match from zero levels', () => {
+    const match = playing();
+    lift(match, 700);
+    endMatch(match);
+    startMatch(match);
+    run(match, COUNTDOWN_TICKS + 10);
+    expect(match.bar).toEqual({ left: BAR_MIN, right: BAR_MIN });
+  });
+});
+
+describe('scoring', () => {
+  it('scores the lit target, lights the next, and finishes when the last one is scored', () => {
+    const match = playing();
+    lift(match, 1000);
+    const first = runUntil(match, 'targetScored');
+    expect(first).toEqual([
+      expect.objectContaining({ kind: 'targetScored', matchId: 1, target: 0, hole: 0 }),
+    ]);
+    expect(match.score).toBe(1);
+    expect(match.target).toBe(1);
+    // The new ball appears over the scored hole, protected from it, and the bar carries it on.
+    expect(match.ball).toMatchObject({ x: 500, protectedHole: 0 });
+
+    const rest = runUntil(match, 'matchFinished');
+    const elapsed = match.elapsedTicks;
+    expect(rest).toEqual([
+      expect.objectContaining({ kind: 'targetScored', target: 1, hole: 1 }),
+      {
+        kind: 'matchFinished',
+        matchId: 1,
+        score: 2,
+        targetsTotal: 2,
+        completed: true,
+        remainingMs: ticksToMs(90 * TICKS_PER_SECOND - elapsed),
+        lastScoreMs: ticksToMs(elapsed),
+      },
+    ]);
+    expect(match.phase).toBe('results');
+    expect(match.result).toMatchObject({ completed: true, score: 2 });
+    expect(match.leaderboard.entries).toMatchObject([
+      {
+        matchId: 1,
+        pair: 1,
+        left: { nickname: 'Ana' },
+        right: { nickname: 'Bruno' },
+        completed: true,
+      },
+    ]);
+  });
+
+  it('ends when the clock runs out, with no remaining time recorded', () => {
+    const match = playing({ durationSec: 30 });
+    const events = run(match, 30 * TICKS_PER_SECOND);
+    expect(events).toEqual([
+      {
+        kind: 'matchFinished',
+        matchId: 1,
+        score: 0,
+        targetsTotal: 2,
+        completed: false,
+        remainingMs: null,
+        lastScoreMs: null,
+      },
+    ]);
+  });
+
+  it('returns to the lobby after the results, with the bar at the bottom and the pair still seated', () => {
+    const match = playing({ durationSec: 30 });
+    run(match, 30 * TICKS_PER_SECOND);
+    run(match, RESULTS_TICKS - 1);
+    expect(match.phase).toBe('results');
+    run(match, 1);
+    expect(match.phase).toBe('lobby');
+    expect(match.result).toBeNull();
+    expect(match.bar).toEqual({ left: BAR_MIN, right: BAR_MIN });
+    expect(match.seats.left?.participantId).toBe('ana');
+  });
+});
+
+describe('lost balls', () => {
+  it('loses the ball in a trap and brings a new one only once both ends are down for a moment', () => {
+    const match = playing({ panel: trapAbove });
+    lift(match, 1000);
+    expect(runUntil(match, 'ballLost')).toEqual([
+      expect.objectContaining({ kind: 'ballLost', cause: 'hole', hole: 0 }),
+    ]);
+    expect(match.ball).toBeNull();
+    expect(match.target).toBe(0);
+    run(match, 30);
+    expect(match.ball).toBeNull();
+
+    lift(match, 0);
+    let steps = 0;
+    while (match.ball === null && steps < 500) {
+      stepMatch(match);
+      steps += 1;
+    }
+    expect(match.ball).toMatchObject({ x: 500, protectedHole: null });
+    expect(match.bar.left).toBe(BAR_MIN);
+    expect(match.target).toBe(0);
+  });
+
+  it('restarts the wait when an end goes up before the new ball appears', () => {
+    const match = playing({ panel: trapAbove });
+    lift(match, 1000);
+    runUntil(match, 'ballLost');
+    lift(match, 0);
+    while ((match.lostDownTicks ?? 0) === 0) stepMatch(match);
+    // The left end leaves the bottom zone (120) after about 9 steps, well inside the delay.
+    lift(match, 1000, 0);
+    run(match, 15);
+    expect(match.ball).toBeNull();
+    expect(match.lostDownTicks).toBe(0);
+    lift(match, 0);
+    run(match, 20 + SPAWN_DELAY_TICKS);
+    expect(match.ball).not.toBeNull();
+  });
+
+  it('loses the ball off an end with open sides', () => {
+    const match = playing({ openSides: true });
+    lift(match, 0, 270);
+    expect(runUntil(match, 'ballLost')).toEqual([
+      expect.objectContaining({ kind: 'ballLost', cause: 'side', hole: null }),
+    ]);
+  });
+});
+
+describe('pauses', () => {
+  it('freezes the clock and the bar while a player is offline and resumes after a countdown', () => {
+    const match = playing();
+    lift(match, 1000);
+    run(match, 10);
+    const bar = { ...match.bar };
+    const elapsed = match.elapsedTicks;
+    expect(disconnectParticipant(match, 'bruno')).toEqual([]);
+    expect(match.phase).toBe('paused');
+    run(match, 300);
+    expect(match.bar).toEqual(bar);
+    expect(match.elapsedTicks).toBe(elapsed);
+
+    connectParticipant(match, bruno);
+    run(match, RESUME_TICKS - 1);
+    expect(match.phase).toBe('paused');
+    run(match, 1);
+    expect(match.phase).toBe('playing');
+    run(match, 1);
+    expect(match.elapsedTicks).toBe(elapsed + 1);
+    expect(match.bar.left).toBeGreaterThan(bar.left);
+  });
+
+  it('waits for both players, and a drop during the resume countdown waits again', () => {
+    const match = playing();
+    disconnectParticipant(match, 'ana');
+    disconnectParticipant(match, 'bruno');
+    connectParticipant(match, ana);
+    expect(match.phaseEndTick).toBeNull();
+    connectParticipant(match, bruno);
+    run(match, RESUME_TICKS - 10);
+    disconnectParticipant(match, 'ana');
+    run(match, 100);
+    expect(match.phase).toBe('paused');
+    expect(match.phaseEndTick).toBeNull();
+  });
+
+  it('cancels a countdown when a player drops', () => {
+    const match = seated();
+    startMatch(match);
+    expect(disconnectParticipant(match, 'ana')).toEqual([
+      { kind: 'matchDiscarded', matchId: 1, reason: 'disconnected' },
+    ]);
+    expect(match.phase).toBe('lobby');
+  });
+});
+
+describe('discarded matches', () => {
+  it('discards the match when a player leaves, without results or a leaderboard entry', () => {
+    const match = playing();
+    expect(removeParticipant(match, 'ana')).toEqual([
+      { kind: 'matchDiscarded', matchId: 1, reason: 'left' },
+    ]);
+    expect(match.phase).toBe('lobby');
+    expect(match.seats.left).toBeNull();
+    expect(match.leaderboard.entries).toEqual([]);
+  });
+
+  it('discards from the host action during countdown, play or pause, and refuses it otherwise', () => {
+    const match = seated();
+    expect(isRefusal(endMatch(match))).toBe(true);
+    startMatch(match);
+    expect(endMatch(match)).toEqual([{ kind: 'matchDiscarded', matchId: 1, reason: 'host' }]);
+    const paused = playing();
+    disconnectParticipant(paused, 'ana');
+    expect(endMatch(paused)).toMatchObject([{ reason: 'host' }]);
+    const results = playing({ durationSec: 30 });
+    run(results, 30 * TICKS_PER_SECOND);
+    expect(isRefusal(endMatch(results))).toBe(true);
+  });
+
+  it('anonymizes the leaderboard when a player leaves after a match', () => {
+    const match = playing({ durationSec: 30 });
+    run(match, 30 * TICKS_PER_SECOND);
+    removeParticipant(match, 'bruno');
+    expect(match.leaderboard.entries).toMatchObject([
+      { pair: 1, left: { participantId: null, nickname: '' }, right: { participantId: null } },
+    ]);
+  });
+});
+
+describe('setLevel', () => {
+  it('is refused outside a match and ignores sends that are not newer', () => {
+    const match = seated();
+    expect(setLevel(match, 'ana', 500, 1)).toEqual({ refused: 'no match in progress' });
+    startMatch(match);
+    expect(setLevel(match, 'ana', 500, 5)).toBeNull();
+    expect(setLevel(match, 'ana', 900, 4)).toBeNull();
+    expect(setLevel(match, 'ana', 900, 5)).toBeNull();
+    expect(match.seats.left?.level).toBe(500);
+    expect(setLevel(match, 'ana', 2000, 6)).toBeNull();
+    expect(match.seats.left?.level).toBe(1000);
+  });
+
+  it('counts again from a reconnected phone', () => {
+    const match = seated();
+    startMatch(match);
+    setLevel(match, 'ana', 500, 50);
+    disconnectParticipant(match, 'ana');
+    connectParticipant(match, ana);
+    startMatch(match);
+    expect(setLevel(match, 'ana', 300, 1)).toBeNull();
+    expect(match.seats.left?.level).toBe(300);
+  });
+});

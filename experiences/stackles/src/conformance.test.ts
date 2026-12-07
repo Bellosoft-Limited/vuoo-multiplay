@@ -1,8 +1,8 @@
 import { validateExperienceConfig } from '@vuoo/experience-sdk';
-import { runExperienceConformance } from '@vuoo/experience-sdk/testing';
+import { configLabelProblems, runExperienceConformance } from '@vuoo/experience-sdk/testing';
 import { describe, expect, it } from 'vitest';
 
-import { stacklesExperience } from './index.js';
+import { catalogs, stacklesExperience } from './index.js';
 
 runExperienceConformance(stacklesExperience, {
   validConfigurations: [{}, { playersOnStage: 4 }],
@@ -35,6 +35,10 @@ runExperienceConformance(stacklesExperience, {
 });
 
 describe('Stackles configuration', () => {
+  it('labels every setting of the room-creation form with its own keys, in every locale', () => {
+    expect(configLabelProblems(stacklesExperience, catalogs)).toEqual([]);
+  });
+
   it('defaults to 8 players on stage', () => {
     expect(validateExperienceConfig(stacklesExperience, {})).toEqual({
       ok: true,

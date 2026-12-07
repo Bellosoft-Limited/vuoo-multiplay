@@ -26,6 +26,17 @@ function mergedCatalogs(experience: ExperienceCatalogs | undefined): Catalogs {
 }
 
 /**
+ * Translator over an experience module's catalogs merged with the platform `common` and `ui` namespaces, for `locale`:
+ * what an interface receives in `context.t`, also given to configuration editors (docs/experience-sdk.md §11.1).
+ */
+export function createExperienceTranslator(
+  locale: Locale,
+  catalogs: ExperienceCatalogs | undefined,
+): Translator {
+  return createTranslator<string>(locale, mergedCatalogs(catalogs));
+}
+
+/**
  * Translator whose catalogs can be replaced once, after the experience module is downloaded. The function handed to
  * the interface is stable, so it can be captured before `mount` runs.
  */
@@ -36,7 +47,7 @@ export interface SessionTranslator {
 }
 
 export function createSessionTranslator(locale: Locale): SessionTranslator {
-  let current = createTranslator<string>(locale, mergedCatalogs(undefined));
+  let current = createExperienceTranslator(locale, undefined);
   const t = Object.assign(
     (key: string, params?: Parameters<Translator>[1]) => current(key, params),
     {
@@ -47,7 +58,7 @@ export function createSessionTranslator(locale: Locale): SessionTranslator {
   return {
     t,
     useCatalogs(catalogs) {
-      current = createTranslator<string>(locale, mergedCatalogs(catalogs));
+      current = createExperienceTranslator(locale, catalogs);
     },
   };
 }

@@ -10,6 +10,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@vuoo/bandeja": "workspace:*",
     "@vuoo/contracts": "workspace:*",
     "@vuoo/experience-sdk": "workspace:*",
     "@vuoo/firewater": "workspace:*",
