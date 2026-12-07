@@ -85,5 +85,9 @@
   "alinhamania.lobby.time.fast.description": "Each move has {seconds} seconds. A turn that runs out is lost, and three lost in a row end the match.",
   "alinhamania.lobby.time.seconds.label": "Seconds per move",
   "alinhamania.lobby.time.seconds.option": "{seconds} s",
-  "alinhamania.lobby.time.summary": "{seconds} s per move"
+  "alinhamania.lobby.time.summary": "{seconds} s per move",
+  "alinhamania.lobby.bot.add": "Add bot",
+  "alinhamania.lobby.bot.remove": "Remove bot",
+  "alinhamania.lobby.bot.label": "(bot)",
+  "alinhamania.lobby.NO_HUMAN_PLAYER": "At least one person has to play."
 }

@@ -39,6 +39,12 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     chooseSide: (side) => {
       void context.sendCommand(GAME_COMMANDS.chooseSide, { side });
     },
+    addBot: (side) => {
+      void context.sendCommand(GAME_COMMANDS.addBot, { side });
+    },
+    removeBot: (side) => {
+      void context.sendCommand(GAME_COMMANDS.removeBot, { side });
+    },
     push: (edge: Edge, index: number) => {
       void context.sendCommand(GAME_COMMANDS.push, { edge, index });
     },

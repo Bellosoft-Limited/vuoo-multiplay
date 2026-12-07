@@ -20,6 +20,8 @@ import { createStepper } from '../components/stepper.js';
 import type { Actions, Translate } from '../types.js';
 
 const TEAMS: readonly Team[] = ['X', 'O'];
+/** Most players of a side: one against one or two against two. */
+const MAX_PER_SIDE = 2;
 
 export const LOBBY_CSS = `
 .vm-lobby { display: flex; flex-direction: column; align-items: center; gap: 1.5rem; width: min(100%, 60rem);
@@ -54,13 +56,16 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
   const { state, myIndex, t } = options;
   const card = el(doc, 'section', `vm-side vm-side-${team}`);
   card.append(el(doc, 'h3', '', t(`alinhamania.lobby.side${team}`)));
+  // The game host is the first person seated: a bot never is.
+  const hostIndex = state.players.findIndex((player) => !player.bot);
   const list = el(doc, 'ul', 'vm-players');
   state.players.forEach((player, index) => {
     if (player.side !== team) return;
     const label = [
       player.nickname,
       index === myIndex ? t('alinhamania.lobby.you') : '',
-      index === 0 ? t('alinhamania.lobby.host') : '',
+      index === hostIndex ? t('alinhamania.lobby.host') : '',
+      player.bot ? t('alinhamania.lobby.bot.label') : '',
       player.online ? '' : t('alinhamania.lobby.offline'),
     ]
       .filter(Boolean)
@@ -75,6 +80,25 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
         disabled: state.players[myIndex]?.side === team,
         onClick: () => {
           options.actions.chooseSide(team);
+        },
+      }),
+    );
+  }
+  if (options.isHost) {
+    const onSide = state.players.filter((player) => player.side === team);
+    card.append(
+      button(doc, {
+        label: t('alinhamania.lobby.bot.add'),
+        disabled: onSide.length >= MAX_PER_SIDE,
+        onClick: () => {
+          options.actions.addBot(team);
+        },
+      }),
+      button(doc, {
+        label: t('alinhamania.lobby.bot.remove'),
+        disabled: !onSide.some((player) => player.bot),
+        onClick: () => {
+          options.actions.removeBot(team);
         },
       }),
     );

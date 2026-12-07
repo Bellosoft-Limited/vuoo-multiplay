@@ -53,7 +53,10 @@ function headline(options: MatchOptions): string {
     return t('alinhamania.game.yourTurn');
   }
   const mover = state.turn === null ? undefined : state.players[state.turn];
-  return t('alinhamania.game.turnOf', { nickname: mover?.nickname ?? '' });
+  const name = mover
+    ? `${mover.nickname}${mover.bot ? ` ${t('alinhamania.lobby.bot.label')}` : ''}`
+    : '';
+  return t('alinhamania.game.turnOf', { nickname: name });
 }
 
 export function renderMatch(doc: Document, options: MatchOptions): Match {

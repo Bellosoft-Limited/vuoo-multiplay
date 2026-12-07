@@ -518,3 +518,39 @@ test('fast turns: the host picks 5 seconds, everyone sees it and the countdown f
     await expect(screen.getByRole('timer')).toHaveText(new RegExp(`\\b[1-5]\\b`));
   }
 });
+
+test('bot: one person adds a bot to the other side, starts alone and the bot answers a move', async ({
+  page,
+  t,
+  rt,
+}) => {
+  const name = `Alinha Mania E2E bot ${t.locale}`;
+  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY);
+  const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
+  const ana = await page.context().newPage();
+  await joinAs(ana, `${WEB_URL}/?code=${code}`, 'Ana', copy);
+  await ana
+    .getByRole('button', { name: rt('alinhamania.lobby.join') })
+    .first()
+    .click();
+  await expect(ana.getByText(rt('alinhamania.lobby.NOT_ENOUGH_PLAYERS'))).toBeVisible();
+
+  await ana
+    .getByRole('button', { name: rt('alinhamania.lobby.bot.add') })
+    .nth(1)
+    .click();
+  await expect(ana.getByText(rt('alinhamania.lobby.bot.label'))).toBeVisible();
+  await expect(ana.getByText(rt('alinhamania.lobby.ready'))).toBeVisible();
+  await hostStart(page, name, t);
+
+  // The bot thinks for 1 to 2 seconds, so Ana's turn comes back on its own after she pushes.
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  const edge = rt('alinhamania.game.edge.left', { number: 1 });
+  await expect(ana.getByText(yourTurn)).toBeVisible({ timeout: 10_000 });
+  await ana.getByRole('button', { name: edge }).click();
+  await expect(ana.getByText(yourTurn)).toBeHidden();
+  await expect(ana.getByText(yourTurn)).toBeVisible({ timeout: 10_000 });
+  await expect
+    .poll(async () => await ana.locator('[data-cell]:not(:empty)').count())
+    .toBeGreaterThanOrEqual(2);
+});

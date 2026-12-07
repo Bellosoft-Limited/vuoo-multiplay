@@ -16,8 +16,8 @@ const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   phase: 'lobby',
   size: 4,
   players: [
-    { nickname: 'Ana', side: 'X', online: true },
-    { nickname: 'Bia', side: null, online: true },
+    { nickname: 'Ana', side: 'X', online: true, bot: false },
+    { nickname: 'Bia', side: null, online: true, bot: false },
   ],
   board: EMPTY_BOARD,
   turn: null,
@@ -41,8 +41,8 @@ const playing = (overrides: Partial<GamePublicState> = {}): GamePublicState =>
   lobby({
     phase: 'playing',
     players: [
-      { nickname: 'Ana', side: 'X', online: true },
-      { nickname: 'Bia', side: 'O', online: true },
+      { nickname: 'Ana', side: 'X', online: true, bot: false },
+      { nickname: 'Bia', side: 'O', online: true, bot: false },
     ],
     turn: 0,
     startRefusal: null,
@@ -194,9 +194,9 @@ describe('match', () => {
   it('a participant without a side waits for the next match and cannot move', () => {
     const state = playing({
       players: [
-        { nickname: 'Ana', side: 'X', online: true },
-        { nickname: 'Bia', side: 'O', online: true },
-        { nickname: 'Caio', side: null, online: true },
+        { nickname: 'Ana', side: 'X', online: true, bot: false },
+        { nickname: 'Bia', side: 'O', online: true, bot: false },
+        { nickname: 'Caio', side: null, online: true, bot: false },
       ],
     });
     const { context } = harness({ participantId: 'p-caio', isHost: false }, state, {
@@ -1324,5 +1324,95 @@ describe('fast turns', () => {
     const { context } = harness(player, playing({ turnEndsInMs: 6_000 }), hostPrivate);
     mountGameController(document.body, context);
     expect(timerNode()?.classList.contains('vm-timer-urgent')).toBe(true);
+  });
+});
+
+describe('bots', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const guestPrivate: GamePrivateState = { index: 1, side: 'O', host: false };
+  const guest = { participantId: 'p-bia', isHost: false };
+  const withBot = (overrides: Partial<GamePublicState> = {}) =>
+    lobby({
+      players: [
+        { nickname: 'Ana', side: 'X', online: true, bot: false },
+        { nickname: 'Mario', side: 'O', online: true, bot: true },
+      ],
+      startRefusal: null,
+      ...overrides,
+    });
+  const buttons = (text: string) =>
+    [...document.querySelectorAll('button')].filter((node) => node.textContent === text);
+
+  it('lets the game host add and remove a bot on each side', () => {
+    const { context, sendCommand } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    const add = buttons('Add bot');
+    expect(add).toHaveLength(2);
+    add[1]?.click();
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.bot.add', { side: 'O' });
+    expect(buttons('Remove bot').every((node) => node.disabled)).toBe(true);
+
+    document.body.replaceChildren();
+    const other = harness(player, withBot(), hostPrivate);
+    mountGameController(document.body, other.context);
+    const remove = buttons('Remove bot');
+    expect(remove[0]?.disabled).toBe(true);
+    remove[1]?.click();
+    expect(other.sendCommand).toHaveBeenCalledWith('alinhamania.bot.remove', { side: 'O' });
+  });
+
+  it('stops offering a bot on a full side', () => {
+    const full = withBot({
+      players: [
+        { nickname: 'Ana', side: 'X', online: true, bot: false },
+        { nickname: 'Bia', side: 'X', online: true, bot: false },
+        { nickname: 'Mario', side: 'O', online: true, bot: true },
+        { nickname: 'Luigi', side: 'O', online: true, bot: true },
+      ],
+    });
+    const { context } = harness(player, full, hostPrivate);
+    mountGameController(document.body, context);
+    expect(buttons('Add bot').every((node) => node.disabled)).toBe(true);
+  });
+
+  it('labels a bot in the teams and gives no controls to the others', () => {
+    const { context } = harness(guest, withBot(), guestPrivate);
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toMatch(/Mario.*\(bot\)/);
+    expect(buttons('Add bot')).toHaveLength(0);
+    expect(document.body.textContent).not.toContain('Ana (bot)');
+  });
+
+  it('marks the game host as the first person, not a bot', () => {
+    const first = withBot({
+      players: [
+        { nickname: 'Mario', side: 'X', online: true, bot: true },
+        { nickname: 'Ana', side: 'O', online: true, bot: false },
+      ],
+    });
+    const { context } = harness(guest, first, guestPrivate);
+    mountGameController(document.body, context);
+    const items = [...document.querySelectorAll('.vm-players li')].map((node) => node.textContent);
+    expect(items.find((text) => text.startsWith('Ana'))).toContain('host');
+    expect(items.find((text) => text.startsWith('Mario'))).not.toContain('host');
+  });
+
+  it('says whose turn it is when a bot plays, with the label', () => {
+    const state = playing({
+      players: [
+        { nickname: 'Ana', side: 'X', online: true, bot: false },
+        { nickname: 'Mario', side: 'O', online: true, bot: true },
+      ],
+      turn: 1,
+    });
+    const { context } = harness(player, state, hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toContain('Mario (bot)');
+  });
+
+  it('explains why a lobby of only bots cannot start', () => {
+    const { context } = harness(player, withBot({ startRefusal: 'NO_HUMAN_PLAYER' }), hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.body.textContent).toContain('At least one person has to play.');
   });
 });

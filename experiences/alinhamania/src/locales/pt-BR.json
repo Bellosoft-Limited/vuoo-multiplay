@@ -85,5 +85,9 @@
   "alinhamania.lobby.time.fast.description": "Cada jogada tem {seconds} segundos. A vez que acaba é perdida, e três perdidas seguidas encerram a partida.",
   "alinhamania.lobby.time.seconds.label": "Segundos por jogada",
   "alinhamania.lobby.time.seconds.option": "{seconds} s",
-  "alinhamania.lobby.time.summary": "{seconds} s por jogada"
+  "alinhamania.lobby.time.summary": "{seconds} s por jogada",
+  "alinhamania.lobby.bot.add": "Adicionar robô",
+  "alinhamania.lobby.bot.remove": "Remover robô",
+  "alinhamania.lobby.bot.label": "(robô)",
+  "alinhamania.lobby.NO_HUMAN_PLAYER": "Pelo menos uma pessoa precisa jogar."
 }

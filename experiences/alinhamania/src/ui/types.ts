@@ -8,6 +8,8 @@ export type Translate = ExperienceUiContext['t'];
 /** What a screen can ask for. The view maps each one to a command (or to a confirmation first). */
 export interface Actions {
   chooseSide: (side: Team) => void;
+  addBot: (side: Team) => void;
+  removeBot: (side: Team) => void;
   push: (edge: Edge, index: number) => void;
   startMatch: () => void;
   chooseMode: (mode: SeriesMode) => void;
