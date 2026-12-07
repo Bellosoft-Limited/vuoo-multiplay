@@ -15,6 +15,7 @@ export const experienceUis: ExperienceUiRegistry = {
   'vuoo.alinhamania': () => import('@vuoo/alinhamania/controller'),
   'vuoo.superautorama': () => import('@vuoo/superautorama/controller'),
   'vuoo.bandeja': () => import('@vuoo/bandeja/controller'),
+  'vuoo.firewater': () => import('@vuoo/firewater/controller'),
 };
 
 export const experienceDisplayUis: ExperienceUiRegistry = {
@@ -22,6 +23,7 @@ export const experienceDisplayUis: ExperienceUiRegistry = {
   'vuoo.stackles': () => import('@vuoo/stackles/display'),
   'vuoo.superautorama': () => import('@vuoo/superautorama/display'),
   'vuoo.bandeja': () => import('@vuoo/bandeja/display'),
+  'vuoo.firewater': () => import('@vuoo/firewater/display'),
 };
 
 export const experienceConfigEditors: ConfigEditorRegistry = {

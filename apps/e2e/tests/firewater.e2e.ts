@@ -1,0 +1,152 @@
+import { devices, expect, type Locator, type Page } from '@playwright/test';
+import { catalogs as firewaterCatalogs } from '@vuoo/firewater/locales';
+import { createTranslator } from '@vuoo/i18n';
+
+import { openRoomAsAdmin, openSettings, readQrCode, ROOM_LOCALE, test } from './support.js';
+
+// Fire x Water end to end (GDD §15): the creator's screen is the big screen of the running game, waiting in the game's
+// lobby on the first level with the join QR Code and two empty role slots; two phones join through it, the first as
+// Fire and the second as Water; "Start level" in the room settings (a host action) runs the 3-2-1 into play; a press
+// on Water's phone walks it into the lava, and the server takes a heart; "Restart level" (a host action with its
+// confirmation) starts the level again from its countdown with full hearts.
+
+const FIREWATER = 'vuoo.firewater';
+
+/** Texts of the room screens (big screen, phones), always in the room locale. */
+const rt = createTranslator(ROOM_LOCALE, firewaterCatalogs);
+
+async function joinPhone(
+  phone: Page,
+  joinUrl: string,
+  nickname: string,
+  copy: { label: string; submit: string },
+) {
+  await phone.goto(joinUrl);
+  await phone.getByLabel(copy.label).fill(nickname);
+  await phone.getByRole('button', { name: copy.submit }).click();
+  const controller = phone.getByTestId('firewater-controller');
+  await expect(controller).toBeVisible();
+  return controller;
+}
+
+/** From the experience page, "Open" on the user's room shows the creator's screen. */
+async function openCreatorScreen(page: Page, name: string, label: string) {
+  await page.goto(`/experiences/${FIREWATER}`);
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: name })
+    .getByRole('link', { name: label })
+    .click();
+  const screen = page.getByTestId('firewater-display');
+  await expect(screen).toBeVisible();
+  return screen;
+}
+
+/** A role slot of the big screen's status (the visually hidden copy of the seats). */
+function slot(screen: Locator, element: 'fire' | 'water') {
+  return screen.getByTestId('firewater-status').locator(`li[data-element="${element}"]`);
+}
+
+/** A finger on one of the phone's four touch zones, as the controls receive it. */
+async function touch(phone: Page, button: string, type: 'pointerdown' | 'pointerup', id: number) {
+  await phone
+    .locator(`[data-button="${button}"]`)
+    .dispatchEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 1 });
+}
+
+test('the creator watches the lobby, two phones take Fire and Water, Start level plays and Restart level starts over', async ({
+  page,
+  newContext,
+  t,
+  roomLocale,
+}) => {
+  const name = `Fire x Water E2E ${t.locale}`;
+  await openRoomAsAdmin(page, name, t, FIREWATER);
+
+  // "Open" shows the big screen in the game's lobby: the first level, the large join QR Code and two empty slots.
+  const screen = await openCreatorScreen(page, name, t('admin.experience.rooms.openOwn'));
+  await expect(screen.getByTestId('firewater-phase')).toHaveAttribute('data-phase', 'lobby');
+  await expect(screen.getByTestId('firewater-level')).toHaveText(
+    rt('firewater.level.title', { number: 1, name: rt('firewater.level.name.firstSteps') }),
+  );
+  for (const element of ['fire', 'water'] as const) {
+    await expect(slot(screen, element)).toContainText(rt('firewater.lobby.waitingForPlayer'));
+  }
+  const joinUrl = (await readQrCode(screen.getByTestId('firewater-join').locator('svg'))) ?? '';
+  expect(joinUrl).toMatch(/\/\?code=[A-Z0-9]{6}$/);
+
+  // Two phones join through the QR Code: the first is Fire, the second Water; the big screen seats them.
+  const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
+  const players = [
+    { nickname: 'Ana', element: 'fire' },
+    { nickname: 'Bia', element: 'water' },
+  ] as const;
+  const phones: Page[] = [];
+  for (const { nickname, element } of players) {
+    const phone = await (await newContext({ ...devices['Pixel 7 landscape'] })).newPage();
+    const controller = await joinPhone(phone, joinUrl, nickname, copy);
+    await expect(controller).toHaveAttribute('data-element', element);
+    await expect(phone.getByText(rt(`firewater.lobby.youAre.${element}`))).toBeVisible();
+    await expect(slot(screen, element)).toContainText(nickname);
+    await expect(slot(screen, element)).toHaveAttribute('data-online', 'true');
+    phones.push(phone);
+  }
+  const [, water] = phones as [Page, Page];
+
+  // "Start level" in the room settings: a host action; the room settings confirm it with the action's own label.
+  const admin = createTranslator(roomLocale, firewaterCatalogs);
+  await openSettings(page, name, t, FIREWATER);
+  const settings = page.getByTestId('room-settings');
+  const start = admin('firewater.admin.startLevel');
+  await settings.getByRole('button', { name: start, exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: start, exact: true }).last().click();
+  await expect(settings.getByRole('status')).toContainText(start);
+
+  // The 3-2-1 leads to play: the phones show the controls, and the big screen has left the lobby.
+  for (const phone of phones) {
+    await expect(phone.getByTestId('firewater-controller')).toHaveAttribute(
+      'data-screen',
+      'playing',
+      { timeout: 10_000 },
+    );
+  }
+  const again = await openCreatorScreen(page, name, t('admin.experience.rooms.openOwn'));
+  await expect(again.getByTestId('firewater-phase')).toHaveAttribute('data-phase', 'playing');
+  await expect(again.getByTestId('firewater-join-mini')).toBeVisible();
+  await expect(again.getByTestId('firewater-join')).toBeHidden();
+
+  // Water holds right and taps Jump: it hops the low wall and walks into the lava, so the server takes a heart.
+  const hearts = water.getByTestId('firewater-hearts');
+  await expect(hearts).toHaveAttribute('aria-label', rt('firewater.hud.hearts', { count: 3 }));
+  await touch(water, 'right', 'pointerdown', 1);
+  await touch(water, 'jump', 'pointerdown', 2);
+  await touch(water, 'jump', 'pointerup', 2);
+  await expect(hearts).toHaveAttribute('aria-label', rt('firewater.hud.hearts', { count: 2 }));
+  await expect(water.getByText(rt('firewater.controller.respawning'))).toBeVisible();
+  await touch(water, 'right', 'pointerup', 1);
+
+  // "Restart level" in the room settings: a host action with its own confirmation copy; the level starts over with
+  // full hearts.
+  await openSettings(page, name, t, FIREWATER);
+  const restart = admin('firewater.admin.restartLevel');
+  await settings.getByRole('button', { name: restart, exact: true }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: admin('firewater.admin.restartConfirm'), exact: true })
+    .last()
+    .click();
+  await expect(settings.getByRole('status')).toContainText(restart);
+  await expect(water.getByTestId('firewater-controller')).toHaveAttribute(
+    'data-screen',
+    /^(countdown|playing)$/,
+  );
+  await expect(hearts).toHaveAttribute('aria-label', rt('firewater.hud.hearts', { count: 3 }));
+  const restarted = await openCreatorScreen(page, name, t('admin.experience.rooms.openOwn'));
+  await expect(restarted.getByTestId('firewater-phase')).toHaveAttribute(
+    'data-phase',
+    /^(countdown|playing)$/,
+  );
+  await expect(restarted.getByTestId('firewater-level')).toHaveText(
+    rt('firewater.level.title', { number: 1, name: rt('firewater.level.name.firstSteps') }),
+  );
+});

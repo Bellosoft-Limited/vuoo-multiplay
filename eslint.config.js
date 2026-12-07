@@ -57,6 +57,7 @@ function boundaries(allowedInternal, { core = false, extra = [] } = {}) {
     'typeshot',
     'stackles',
     'superautorama',
+    'firewater',
   ]
     .filter((p) => !allowedInternal.includes(p))
     .map((p) => `@vuoo/${p}`);
@@ -182,6 +183,8 @@ export default defineConfig(
             '@vuoo/stackles/*',
             '@vuoo/superautorama',
             '@vuoo/superautorama/*',
+            '@vuoo/firewater',
+            '@vuoo/firewater/*',
           ],
           message: 'Experience UIs only through import() in the app registry (ADR-0009).',
         },
