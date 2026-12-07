@@ -57,14 +57,19 @@ export interface Seat {
 }
 
 /** Why a lobby cannot start. */
-export type StartRefusal = 'NOT_ENOUGH_PLAYERS' | 'UNBALANCED_SIDES';
+export type StartRefusal = 'NOT_ENOUGH_PLAYERS' | 'UNBALANCED_SIDES' | 'NO_HUMAN_PLAYER';
 
 /** Whether the sides picked in the lobby can start a match: one against one or two against two (GDD 2.1). */
-export function startRefusal(sides: readonly Team[]): StartRefusal | null {
+export function startRefusal(
+  sides: readonly Team[],
+  /** How many of the seated players are people; bots alone cannot play (GDD decision 33). */
+  humans: number = sides.length,
+): StartRefusal | null {
   const x = sides.filter((side) => side === 'X').length;
   const o = sides.length - x;
   if (x === 0 || o === 0) return 'NOT_ENOUGH_PLAYERS';
   if (x !== o || x > 2) return 'UNBALANCED_SIDES';
+  if (humans === 0) return 'NO_HUMAN_PLAYER';
   return null;
 }
 

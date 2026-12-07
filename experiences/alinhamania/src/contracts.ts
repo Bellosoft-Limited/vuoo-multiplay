@@ -40,6 +40,10 @@ export const GAME_COMMANDS = {
   setMoveLimit: 'alinhamania.limit.set',
   /** Pick normal turns (20 s) or fast turns of 3, 5 or 8 s in the lobby: the game host. */
   setTurnTime: 'alinhamania.time.set',
+  /** Add a bot to a side in the lobby: the game host. */
+  addBot: 'alinhamania.bot.add',
+  /** Remove the last bot added to a side in the lobby: the game host. */
+  removeBot: 'alinhamania.bot.remove',
 } as const;
 
 export const GAME_EVENTS = {
@@ -78,6 +82,9 @@ export const setMoveLimitPayloadSchema = z.strictObject({
 export const setTurnTimePayloadSchema = z.strictObject({
   seconds: z.union([z.literal(3), z.literal(5), z.literal(8)]).nullable(),
 });
+
+/** `alinhamania.bot.add` and `alinhamania.bot.remove`: the side the bot sits on. */
+export const botPayloadSchema = z.strictObject({ side: sideSchema });
 
 /** `alinhamania.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
@@ -120,6 +127,8 @@ export interface PublicPlayer {
   /** The side picked in the lobby; `null` for someone who has not picked one or joined during a match. */
   side: Team | null;
   online: boolean;
+  /** A bot played by the server; shown with a discreet label. */
+  bot: boolean;
 }
 
 export type Phase = 'lobby' | 'playing' | 'finished';

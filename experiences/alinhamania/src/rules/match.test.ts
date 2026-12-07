@@ -34,6 +34,12 @@ describe('startRefusal', () => {
     expect(startRefusal(['O', 'O'])).toBe('NOT_ENOUGH_PLAYERS');
   });
 
+  it('refuses a match with only bots', () => {
+    expect(startRefusal(['X', 'O'], 0)).toBe('NO_HUMAN_PLAYER');
+    expect(startRefusal(['X', 'O'], 1)).toBeNull();
+    expect(startRefusal(['X'], 0)).toBe('NOT_ENOUGH_PLAYERS');
+  });
+
   it('refuses unbalanced sides', () => {
     expect(startRefusal(['X', 'X', 'O'])).toBe('UNBALANCED_SIDES');
     expect(startRefusal(['X', 'O', 'O', 'O'])).toBe('UNBALANCED_SIDES');

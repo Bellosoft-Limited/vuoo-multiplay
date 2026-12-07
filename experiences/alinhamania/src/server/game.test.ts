@@ -3,6 +3,7 @@ import { createTestContext } from '@vuoo/experience-sdk/testing';
 import { describe, expect, it } from 'vitest';
 
 import type { GamePrivateState, GamePublicState } from '../contracts.js';
+import { BOT_NAMES } from '../rules/bot.js';
 import { createGame } from './game.js';
 
 const ANA = { participantId: 'p-ana', nickname: 'Ana' };
@@ -54,6 +55,12 @@ const setTurnTime = (participantId: string, seconds: 3 | 5 | 8 | 4 | null): Expe
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { seconds },
+});
+const botCommand = (participantId: string, type: 'add' | 'remove', side: 'X' | 'O') => ({
+  type: `alinhamania.bot.${type}`,
+  commandId: id(),
+  actor: { role: 'participant' as const, participantId },
+  payload: { side },
 });
 const setSize = (participantId: string, size: 3 | 4 | 5): ExperienceCommand => ({
   type: 'alinhamania.size.set',
@@ -1100,5 +1107,117 @@ describe('fast turns', () => {
     await room.game.handleCommand(setMoveLimit(ANA.participantId, 6));
     await room.game.handleCommand(start());
     expect(room.pub()).toMatchObject({ turnEndsInMs: 8_000, movesLeft: { X: 6, O: 6 } });
+  });
+});
+
+describe('bots', () => {
+  /** Ana alone on X; the game host adds a bot to O. */
+  async function withBot(draw = 0) {
+    const room = await opened(draw, [ANA]);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    return room;
+  }
+
+  it('lets only the game host add a bot, drawn from the names and labelled as a bot', async () => {
+    const room = await opened(0, [ANA, BIA]);
+    await expect(
+      room.game.handleCommand(botCommand(BIA.participantId, 'add', 'O')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    const bot = room.pub().players.at(-1);
+    expect(bot).toMatchObject({ side: 'O', online: true, bot: true });
+    expect(BOT_NAMES['en-GB']).toContain(bot?.nickname);
+    expect(
+      room
+        .pub()
+        .players.slice(0, 2)
+        .every((player) => !player.bot),
+    ).toBe(true);
+  });
+
+  it('gives every bot a different name and fills at most two seats per side', async () => {
+    const room = await opened(0, [ANA]);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'X'));
+    await expect(
+      room.game.handleCommand(botCommand(ANA.participantId, 'add', 'X')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    const names = room.pub().players.map((player) => player.nickname);
+    expect(new Set(names).size).toBe(names.length);
+    expect(room.pub().startRefusal).toBeNull();
+  });
+
+  it('removes the last bot of a side and refuses when there is none', async () => {
+    const room = await withBot();
+    await room.game.handleCommand(botCommand(ANA.participantId, 'remove', 'O'));
+    expect(room.pub().players).toHaveLength(1);
+    await expect(
+      room.game.handleCommand(botCommand(ANA.participantId, 'remove', 'O')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+  });
+
+  it('changes bots only in the lobby', async () => {
+    const room = await withBot();
+    await room.game.handleCommand(start());
+    await expect(
+      room.game.handleCommand(botCommand(ANA.participantId, 'add', 'X')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await expect(
+      room.game.handleCommand(botCommand(ANA.participantId, 'remove', 'O')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+  });
+
+  it('needs at least one person on a side, and a bot is never the game host', async () => {
+    const room = await opened(0, [ANA]);
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'X'));
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    expect(room.pub().startRefusal).toBe('NO_HUMAN_PLAYER');
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    expect(room.pub().startRefusal).toBe('UNBALANCED_SIDES');
+    expect(room.priv(ANA.participantId)?.host).toBe(true);
+    expect(room.recorded.participantStates.get('bot-1')).toBeUndefined();
+  });
+
+  it('plays after a pause of 1 to 2 seconds and passes the turn back', async () => {
+    const room = await withBot();
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().turn).toBe(1);
+    expect(room.timers.active().at(-1)?.ms).toBe(1_000);
+    await room.timers.fire();
+    expect(room.pub().board.filter((cell) => cell === 'O')).toHaveLength(1);
+    expect(room.pub().turn).toBe(0);
+    expect(room.pub().turnEndsInMs).toBe(20_000);
+  });
+
+  it('can open the match', async () => {
+    const room = await withBot(0.99);
+    await room.game.handleCommand(start());
+    expect(room.pub().turn).toBe(1);
+    expect(room.timers.active().at(-1)?.ms).toBeGreaterThanOrEqual(1_000);
+    expect(room.timers.active().at(-1)?.ms).toBeLessThan(2_000);
+    await room.timers.fire();
+    expect(room.pub().board.filter((cell) => cell === 'O')).toHaveLength(1);
+    expect(room.pub().turn).toBe(0);
+  });
+
+  it('thinks for at most 40% of a fast move', async () => {
+    const room = await opened(0.99, [ANA]);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    await room.game.handleCommand(setTurnTime(ANA.participantId, 3));
+    await room.game.handleCommand(start());
+    expect(room.timers.active().at(-1)?.ms).toBeCloseTo(1_200, 5);
+  });
+
+  it('never loses its turn: the pause timer is cancelled when the match ends', async () => {
+    const room = await withBot();
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(backToLobby());
+    expect(room.timers.active()).toHaveLength(0);
   });
 });
