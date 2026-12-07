@@ -554,3 +554,76 @@ test('bot: one person adds a bot to the other side, starts alone and the bot ans
     .poll(async () => await ana.locator('[data-cell]:not(:empty)').count())
     .toBeGreaterThanOrEqual(2);
 });
+
+test('three lost turns in a row end the match and send everyone back to the lobby with a notice', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  test.setTimeout(90_000);
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'abandon');
+  // Fast turns of 3 seconds make the three losses take about ten seconds instead of a minute.
+  await ana.getByRole('button', { name: rt('alinhamania.lobby.time.fast'), exact: true }).click();
+  await ana
+    .getByRole('button', { name: rt('alinhamania.lobby.time.seconds.option', { seconds: 3 }) })
+    .click();
+  await hostStart(page, name, t);
+  await expect(ana.getByRole('timer')).toBeVisible();
+
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByText(rt('alinhamania.lobby.notice.INACTIVITY'))).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(screen.locator('[data-cell]')).toHaveCount(0);
+  }
+  await expect(ana.getByRole('button', { name: rt('alinhamania.lobby.start') })).toBeVisible();
+});
+
+test('the result screen goes back to the lobby by itself after 30 seconds', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  test.setTimeout(120_000);
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'return');
+  await ana.getByRole('button', { name: '3 × 3' }).click();
+  await hostStart(page, name, t);
+
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  await expect
+    .poll(
+      async () =>
+        (await ana.getByText(yourTurn).isVisible()) || (await bia.getByText(yourTurn).isVisible()),
+    )
+    .toBe(true);
+  const opener = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
+  const other = opener === ana ? bia : ana;
+  const edge = (side: string, number: number) => rt(`alinhamania.game.edge.${side}`, { number });
+  // Three in a row on 3 x 3: the opener fills row 1, the other player pushes into row 3 and never lines up.
+  const plays: [Page, string, number][] = [
+    [opener, 'left', 1],
+    [other, 'left', 3],
+    [opener, 'left', 1],
+    [other, 'right', 3],
+    [opener, 'left', 1],
+  ];
+  for (const [screen, side, number] of plays) {
+    await expect(screen.getByText(yourTurn)).toBeVisible();
+    await screen.getByRole('button', { name: edge(side, number) }).click();
+  }
+  const team = opener === ana ? 'X' : 'O';
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByText(rt('alinhamania.game.win', { team }))).toBeVisible();
+  }
+
+  // Nobody touches anything: the server leaves the result by itself after 30 seconds and the sides are kept.
+  // The start button is matched exactly: "Restart match" on the result screen contains the same words.
+  const start = rt('alinhamania.lobby.start');
+  await expect(ana.getByRole('button', { name: start, exact: true })).toBeVisible({
+    timeout: 45_000,
+  });
+  await expect(bia.getByText(rt('alinhamania.lobby.ready'))).toBeVisible();
+  await expect(ana.locator('[data-cell]')).toHaveCount(0);
+});
