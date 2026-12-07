@@ -101,7 +101,9 @@ describe('cup editor', () => {
     expect(q('superautorama-cup-summary')?.textContent).toContain('Add at least 2 rounds.');
     choose(0, 'preset:rectangle');
     q('superautorama-cup-add')?.click();
-    expect(h.changes.at(-1)).toEqual({ rounds: [{ preset: 'rectangle' }, { preset: 'rectangle' }] });
+    expect(h.changes.at(-1)).toEqual({
+      rounds: [{ preset: 'rectangle' }, { preset: 'rectangle' }],
+    });
     expect(q('superautorama-cup-summary')?.textContent).toBe('The cup is ready: 2 rounds.');
     for (let i = 0; i < 10; i += 1) q('superautorama-cup-add')?.click();
     expect(rows()).toHaveLength(8);

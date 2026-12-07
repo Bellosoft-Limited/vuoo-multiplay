@@ -248,7 +248,7 @@ describe('display', () => {
         rounds: [
           { preset: 'rectangle' },
           {
-            name: 'Rectangle',
+            name: 'Ellipse',
             points: Array.from({ length: 16 }, (_, i) => {
               const angle = (i / 16) * 2 * Math.PI;
               return [

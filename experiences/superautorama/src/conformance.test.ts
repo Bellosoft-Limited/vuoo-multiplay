@@ -51,7 +51,10 @@ runExperienceConformance(superautoramaExperience, {
     // A cup needs 2–8 rounds, and only `cup` takes them.
     { trackPreset: 'cup' },
     { trackPreset: 'cup', cup: { rounds: [{ preset: 'rectangle' }] } },
-    { trackPreset: 'cup', cup: { rounds: Array.from({ length: 9 }, () => ({ preset: 'rectangle' })) } },
+    {
+      trackPreset: 'cup',
+      cup: { rounds: Array.from({ length: 9 }, () => ({ preset: 'rectangle' })) },
+    },
     { trackPreset: 'rectangle', cup: { rounds: [{ preset: 'rectangle' }, { preset: 'classic' }] } },
     { trackPreset: 'cup', cup: { rounds: [{ preset: 'rectangle' }, { preset: 'moon' }] } },
     // A drawn round needs a name and a valid track.

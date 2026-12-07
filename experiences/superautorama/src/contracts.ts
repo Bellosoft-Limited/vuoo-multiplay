@@ -13,7 +13,13 @@ import { z } from 'zod';
 export const TRACK_SPACE = { width: 1600, height: 900 } as const;
 
 /** Built-in tracks; their layouts are in `rules/tracks/`. */
-export const TRACK_PRESET_NAMES = ['classic', 'rectangle', 'figure8', 'hairpins', 'grandprix'] as const;
+export const TRACK_PRESET_NAMES = [
+  'classic',
+  'rectangle',
+  'figure8',
+  'hairpins',
+  'grandprix',
+] as const;
 export type TrackPresetName = (typeof TRACK_PRESET_NAMES)[number];
 
 /** What the Track field selects: a preset, the custom `track`, or the rounds of a `cup` (GDD §14). */
