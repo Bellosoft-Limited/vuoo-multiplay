@@ -541,6 +541,15 @@ test('bot: one person adds a bot to the other side, starts alone and the bot ans
     .click();
   await expect(ana.getByText(rt('alinhamania.lobby.bot.label'))).toBeVisible();
   await expect(ana.getByText(rt('alinhamania.lobby.ready'))).toBeVisible();
+  // The bot starts at the normal level; the host can pick another.
+  const level = (key: string) =>
+    ana
+      .locator('.vm-bot-level')
+      .getByRole('button', { name: rt(`alinhamania.lobby.bot.level.${key}`), exact: true });
+  await expect(level('normal')).toHaveAttribute('aria-pressed', 'true');
+  await level('hard').click();
+  await expect(level('hard')).toHaveAttribute('aria-pressed', 'true');
+  await expect(level('normal')).toHaveAttribute('aria-pressed', 'false');
   await hostStart(page, name, t);
 
   // The bot thinks for 1 to 2 seconds, so Ana's turn comes back on its own after she pushes.

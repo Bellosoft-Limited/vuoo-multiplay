@@ -47,6 +47,9 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     removeBot: (side) => {
       void context.sendCommand(GAME_COMMANDS.removeBot, { side });
     },
+    chooseBotLevel: (seat, level) => {
+      void context.sendCommand(GAME_COMMANDS.setBotLevel, { seat, level });
+    },
     push: (edge: Edge, index: number) => {
       void context.sendCommand(GAME_COMMANDS.push, { edge, index });
     },

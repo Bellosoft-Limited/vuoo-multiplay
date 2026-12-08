@@ -5,7 +5,7 @@ import { button } from '../components/button.js';
 import { createChoiceGroup } from '../components/choice-group.js';
 import { createPanel } from '../components/panel.js';
 import { el } from '../dom.js';
-import type { GameKind, PushStyle, SeriesMode } from '../../contracts.js';
+import type { BotLevel, GameKind, PushStyle, SeriesMode } from '../../contracts.js';
 import { winLengthFor } from '../../rules/board.js';
 import {
   BOARD_SIZES,
@@ -15,6 +15,7 @@ import {
   MOVE_LIMIT_STEP,
   moveLimitRange,
 } from '../../rules/match.js';
+import { BOT_LEVELS } from '../../rules/bot.js';
 import { GAME_KINDS } from '../../rules/ghost.js';
 import { createStepper } from '../components/stepper.js';
 import type { Actions, Translate } from '../types.js';
@@ -70,7 +71,25 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
     ]
       .filter(Boolean)
       .join(' ');
-    list.append(el(doc, 'li', player.online ? '' : 'vm-offline', label));
+    const item = el(doc, 'li', player.online ? '' : 'vm-offline', label);
+    if (player.bot && player.level) {
+      const level = player.level;
+      const levelGroup = createChoiceGroup<BotLevel>(doc, {
+        label: t('alinhamania.lobby.bot.level.label'),
+        options: BOT_LEVELS.map((value) => ({
+          value,
+          label: t(`alinhamania.lobby.bot.level.${value}`),
+        })),
+        selected: level,
+        editable: options.isHost,
+        onPick: (value) => {
+          options.actions.chooseBotLevel(index, value);
+        },
+      });
+      levelGroup.classList.add('vm-bot-level');
+      item.append(levelGroup);
+    }
+    list.append(item);
   });
   card.append(list);
   if (options.isPlayer) {

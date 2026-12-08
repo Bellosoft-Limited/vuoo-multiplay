@@ -231,4 +231,14 @@ export interface GamePrivateState {
   host: boolean;
 }
 
-export type { BoardSize, Cell, Edge, GameKind, PushStyle, SeriesMode, Team, StartRefusal };
+export type {
+  BoardSize,
+  BotLevel,
+  Cell,
+  Edge,
+  GameKind,
+  PushStyle,
+  SeriesMode,
+  Team,
+  StartRefusal,
+};

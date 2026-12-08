@@ -1382,6 +1382,33 @@ describe('bots', () => {
     expect(other.sendCommand).toHaveBeenCalledWith('alinhamania.bot.remove', { side: 'O' });
   });
 
+  it('lets the game host pick the level of each bot, normal by default', () => {
+    const { context, sendCommand } = harness(player, withBot(), hostPrivate);
+    mountGameController(document.body, context);
+    const pressed = (text: string) => buttons(text)[0]?.getAttribute('aria-pressed');
+    expect(pressed('Normal')).toBe('true');
+    expect(pressed('Easy')).toBe('false');
+    buttons('Hard')[0]?.click();
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.bot.level', { seat: 1, level: 'hard' });
+  });
+
+  it('shows the bot level to a guest without letting them change it', () => {
+    const { context } = harness(
+      guest,
+      withBot({
+        players: [
+          { nickname: 'Ana', side: 'X', online: true, bot: false, level: null },
+          { nickname: 'Bia', side: 'O', online: true, bot: false, level: null },
+          { nickname: 'Mario', side: 'O', online: true, bot: true, level: 'hard' },
+        ],
+      }),
+      guestPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-bot-level')?.textContent).toContain('Hard');
+    expect(buttons('Hard')).toHaveLength(0);
+  });
+
   it('stops offering a bot on a full side', () => {
     const full = withBot({
       players: [
