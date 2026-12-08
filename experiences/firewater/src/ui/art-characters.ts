@@ -2,6 +2,7 @@
 // differ by shape as well as colour, both have a face turned towards where they move, and both glow. Motion
 // (lean, squash, run bob, flicker, blink) comes only from the interpolated speed and the local time.
 import { BODY_H, BODY_W, type Element } from '../contracts.js';
+import { MAX_SPEED } from '../rules/physics.js';
 import {
   circle,
   clamp,
@@ -174,6 +175,24 @@ export function figure(element: Element, motion: FigureMotion): Shape[] {
   return shapes;
 }
 
+/**
+ * Running, as drawn: faster than half the running speed along the ground. Slower sideways motion is a rider on a moving
+ * platform standing still (the ferry: 2.5 tiles/s), or the start and end of a run, which take under 0.1 s.
+ */
+const RUN_VX = MAX_SPEED / 2;
+/** The run bob, rad/s: the body rises and touches down again at each step. */
+const RUN_BOB = 14;
+
+/** Whether the figure runs (and bobs) at this speed. The sound steps exactly when it does. */
+export function isRunning(motion: { readonly vx: number; readonly vy: number }): boolean {
+  return Math.abs(motion.vx) > RUN_VX && Math.abs(motion.vy) < 0.5;
+}
+
+/** Which stride of the run bob is on screen at `timeMs`: a new one starts as the body touches down (a footfall). */
+export function strideAt(timeMs: number): number {
+  return Math.floor(((timeMs / 1000) * RUN_BOB) / Math.PI);
+}
+
 export interface CharacterPose {
   /** Top-left corner of the body box, in tiles. */
   readonly x: number;
@@ -194,8 +213,7 @@ export function characterShape(
   ghost: boolean,
 ): Shape {
   const s = timeMs / 1000;
-  const running = Math.abs(pose.vx) > 0.5 && Math.abs(pose.vy) < 0.5;
-  const bob = running ? Math.abs(Math.sin(s * 14)) * 0.05 : 0;
+  const bob = isRunning(pose) ? Math.abs(Math.sin(s * RUN_BOB)) * 0.05 : 0;
   const stretch = clamp(-pose.vy * 0.012, -0.12, 0.14);
   const breathe = 0.02 * Math.sin(s * 3.2 + (element === 'fire' ? 0 : 1.5));
   const sy = (1 + stretch + breathe) * FIGURE_SCALE;

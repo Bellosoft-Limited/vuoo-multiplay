@@ -3,6 +3,8 @@
 // nothing. The join QR Code from `context.join` is an SVG placed over the slot the scene keeps for it: large in the
 // lobby, small in a corner during play. Events only add effects. A visually hidden copy of the key texts (level,
 // phase, seats, summary) serves assistive technology and end-to-end tests. Every string goes through `context.t()`.
+// It is the only screen with sound: effects from the events and the drawn frames, with a button in the bottom-left
+// corner, on the stone border, to turn it on (browsers wait for a click) and off.
 import {
   createJoinQr,
   type ExperienceEvent,
@@ -41,7 +43,9 @@ import {
   type StaticLayers,
   type TextKit,
 } from './scene.js';
-import { clockText, levelTitle } from './text.js';
+import { createWebAudioSoundBoard, type SoundBoard } from './sound-board.js';
+import { createSoundDirector } from './sound-cues.js';
+import { clockText, finishedTitle, levelTitle } from './text.js';
 
 type Context = ExperienceUiContext<FirewaterPublicState>;
 
@@ -54,13 +58,25 @@ const CSS = `
 .fw-join svg { display: block; width: 100%; height: 100%; }
 .fw-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; }
+.fw-sound { position: absolute; left: calc(var(--fw-tile) * 0.15); bottom: calc(var(--fw-tile) * 0.12);
+  height: calc(var(--fw-tile) * 0.76); display: flex; align-items: center; gap: 0.4em; padding: 0 0.7em;
+  border: 2px solid rgba(255,255,255,0.28); border-radius: 999px; background: rgba(12,16,40,0.86); color: #f4f6ff;
+  font: 700 calc(var(--fw-tile) * 0.36) / 1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  white-space: nowrap; cursor: pointer; pointer-events: auto; opacity: 0.7; }
+.fw-sound:hover, .fw-sound:focus-visible { opacity: 1; }
+.fw-sound[data-status='blocked'] { opacity: 1; border-color: #ffd166; color: #ffd166; }
 `;
+
+/** The sound button's symbols: speaker on, speaker off. Its label goes through the catalogs. */
+const SOUND_ICONS = { on: '🔊', off: '🔇' } as const;
 
 export interface DisplayOptions {
   /** The renderer; tests pass a fake. Default: the 2D canvas. */
   readonly createRenderer?: (doc: Document) => Renderer;
   /** Monotonic local clock in ms. Default: `performance.now`. */
   readonly now?: () => number;
+  /** The sound; tests pass a fake. Default: Web Audio, silent where the browser has none. */
+  readonly createSound?: (win: (Window & typeof globalThis) | null) => SoundBoard;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -128,7 +144,7 @@ function statusTexts(kit: TextKit, state: FirewaterPublicState): { phase: string
       };
     case 'finished':
       return {
-        phase: t('firewater.summary.finishedTitle'),
+        phase: finishedTitle(t, state.clears),
         detail: t('firewater.summary.totalTime', {
           time: clockText(kit.t, kit.locale, totalClearTimeMs(state.clears), 'down'),
         }),
@@ -176,7 +192,11 @@ export function mountFirewaterDisplay(
   }
   bigJoin.hidden = join === null;
   miniJoin.hidden = true;
-  stage.append(bigJoin, miniJoin);
+  // On the stone border at the bottom-left, which every level keeps solid: it never covers the play.
+  const soundButton = el(doc, 'button', 'fw-sound');
+  soundButton.type = 'button';
+  soundButton.dataset.testid = 'firewater-sound';
+  stage.append(bigJoin, miniJoin, soundButton);
 
   const status = el(doc, 'div', 'fw-sr');
   status.dataset.testid = 'firewater-status';
@@ -189,6 +209,43 @@ export function mountFirewaterDisplay(
   const statusSlots = el(doc, 'ul');
   status.append(statusLevel, statusPhase, statusDetail, statusSlots);
   root.append(stage, status);
+
+  const sound = (options.createSound ?? createWebAudioSoundBoard)(win);
+  const director = createSoundDirector();
+  function renderSound(): void {
+    const soundStatus = sound.status();
+    soundButton.hidden = soundStatus === 'unavailable';
+    soundButton.dataset.status = soundStatus;
+    const label =
+      soundStatus === 'on'
+        ? t('firewater.display.soundMute')
+        : soundStatus === 'muted'
+          ? t('firewater.display.soundUnmute')
+          : t('firewater.display.soundBlocked');
+    soundButton.title = label;
+    soundButton.setAttribute('aria-label', label);
+    soundButton.setAttribute('aria-pressed', String(soundStatus === 'on'));
+    // Only the speaker once the sound works; while blocked, say what to do.
+    soundButton.textContent =
+      soundStatus === 'blocked'
+        ? `${SOUND_ICONS.off} ${label}`
+        : soundStatus === 'on'
+          ? SOUND_ICONS.on
+          : SOUND_ICONS.off;
+  }
+  soundButton.addEventListener('click', () => {
+    if (sound.status() === 'on') sound.mute();
+    else sound.enable();
+  });
+  // Any gesture on the page lifts the browser's block, but never undoes a mute.
+  const onGesture = (event: Event) => {
+    if (event.target instanceof Node && soundButton.contains(event.target)) return;
+    if (sound.status() === 'blocked') sound.enable();
+  };
+  doc.addEventListener('pointerdown', onGesture);
+  doc.addEventListener('keydown', onGesture);
+  const offSound = sound.onChange(renderSound);
+  renderSound();
 
   const buffer = createStateBuffer();
   let effects: SceneEffect[] = [];
@@ -262,7 +319,8 @@ export function mountFirewaterDisplay(
   }
 
   function onEvent(event: ExperienceEvent): void {
-    // Effects start when the delayed drawing reaches the moment they happened.
+    // Effects and their sounds start when the delayed drawing reaches the moment they happened.
+    for (const cue of director.event(event)) sound.play(cue, RENDER_DELAY_MS);
     const startMs = now() + RENDER_DELAY_MS;
     const seed = hashString(event.eventId);
     switch (event.type) {
@@ -309,6 +367,7 @@ export function mountFirewaterDisplay(
     stage.style.top = `${fit.offsetY}px`;
     stage.style.width = `${GRID_W * fit.scale}px`;
     stage.style.height = `${GRID_H * fit.scale}px`;
+    stage.style.setProperty('--fw-tile', `${fit.scale}px`);
   }
 
   function draw(): void {
@@ -317,6 +376,7 @@ export function mountFirewaterDisplay(
     const time = now();
     effects = effects.filter((effect) => time - effect.startMs < EFFECT_MS[effect.kind]);
     const view = buffer.sample(time);
+    for (const cue of director.frame(view, time)) sound.play(cue);
     const levelIndex = view?.levelIndex ?? null;
     if (levelIndex !== staticsIndex) {
       staticsIndex = levelIndex;
@@ -366,6 +426,10 @@ export function mountFirewaterDisplay(
     win.removeEventListener('resize', onResize);
     unsubscribe();
     unlisten();
+    offSound();
+    doc.removeEventListener('pointerdown', onGesture);
+    doc.removeEventListener('keydown', onGesture);
+    sound.destroy();
     renderer.destroy();
     style.remove();
     root.remove();

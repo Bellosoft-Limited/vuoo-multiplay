@@ -308,26 +308,27 @@ describe('Fire x Water phone', () => {
       expect(message).toContain('Waiting for the host to restart the level');
     });
 
-    it('finished: each level’s time and the total', () => {
+    it('finished: each cleared level’s time and the total, the last level reached before the others', () => {
       const game = harness(
         state({
           phase: 'finished',
-          levelIndex: 2,
+          levelIndex: 4,
           attempt: 1,
           outcome: { result: 'cleared', reason: null, timeMs: 100_000 },
           clears: [
             { levelIndex: 0, timeMs: 61_000 },
             { levelIndex: 1, timeMs: 75_000 },
-            { levelIndex: 2, timeMs: 100_000 },
+            { levelIndex: 4, timeMs: 100_000 },
           ],
         }),
       );
       mount(document.body, game.context);
       const message = text(q('firewater-message'));
-      expect(message).toContain('You cleared every level!');
+      expect(message).toContain('You cleared the last level!');
+      expect(message).not.toContain('every level');
       expect(message).toContain('Level 1: First Steps');
       expect(message).toContain('1:01');
-      expect(message).toContain('Level 3: The Crossing');
+      expect(message).toContain('Level 5: Together');
       expect(message).toContain('1:40');
       expect(message).toContain('Total time: 3:56');
     });

@@ -17,6 +17,7 @@ import {
   gemCollectedPayloadSchema,
   levelClearedPayloadSchema,
   levelFailedPayloadSchema,
+  levelPlayCommand,
   levelStartedPayloadSchema,
   playerDiedPayloadSchema,
   type FirewaterConfiguration,
@@ -248,6 +249,29 @@ describe('Fire x Water server: commands', () => {
       { type: FIREWATER_EVENTS.levelStarted, payload: { levelIndex: 0, attempt: 1 } },
     ]);
     await expect(start()).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+  });
+
+  it('plays any level with its host action; a level the room does not have is refused', async () => {
+    const { game, state, events } = await running({
+      participants: [ana, bia],
+      levels: [instant(), instant(), instant()],
+    });
+    await game.handleCommand(host(levelPlayCommand('3')));
+    expect(state()).toMatchObject({ phase: 'countdown', levelIndex: 2, attempt: 1 });
+    expect(events(FIREWATER_EVENTS.levelStarted).at(-1)?.payload).toEqual({
+      levelIndex: 2,
+      attempt: 1,
+    });
+    await expect(game.handleCommand(host(levelPlayCommand('5')))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('shows the chosen level at once when its lobby opens from another lobby, with nobody seated', async () => {
+    const { game, state } = await running({ levels: [instant(), instant(), instant()] });
+    expect(state()).toMatchObject({ phase: 'lobby', levelIndex: 0 });
+    await game.handleCommand(host(levelPlayCommand('3')));
+    expect(state()).toMatchObject({ phase: 'lobby', levelIndex: 2, attempt: 0 });
   });
 
   it('restarts the level from its countdown as a new attempt', async () => {

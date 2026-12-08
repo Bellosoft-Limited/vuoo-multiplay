@@ -291,6 +291,19 @@ export function nextLevel(game: Game): ActionResult {
   return { ok: true, events: setUpLevel(game, game.levelIndex + 1, 1) };
 }
 
+/**
+ * Play level (any level of the list, from any phase; no level waits for another to be cleared): with both roles
+ * seated and online it starts from its countdown, like Start level; otherwise its lobby opens and waits for them.
+ */
+export function playLevel(game: Game, levelIndex: number): ActionResult {
+  if (!Number.isInteger(levelIndex) || levelIndex < 0 || levelIndex >= game.setup.levels.length) {
+    return refuse('no such level');
+  }
+  if (!bothSeatedOnline(game)) return { ok: true, events: toLobby(game, levelIndex) };
+  const again = levelIndex === game.levelIndex && game.phase !== 'lobby';
+  return { ok: true, events: setUpLevel(game, levelIndex, again ? game.attempt + 1 : 1) };
+}
+
 /** Restart level: from any phase but the lobby, with both roles seated; from `finished` it replays the last level. */
 export function restartLevel(game: Game): ActionResult {
   if (game.phase === 'lobby') return refuse('no level to restart in the lobby');

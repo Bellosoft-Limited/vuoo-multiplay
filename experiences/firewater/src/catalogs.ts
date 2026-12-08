@@ -39,6 +39,8 @@ export const LEVEL_NAME_KEYS: Readonly<Record<BuiltInLevelId, FirewaterKey>> = {
   'first-steps': 'firewater.level.name.firstSteps',
   'hold-on': 'firewater.level.name.holdOn',
   crossing: 'firewater.level.name.crossing',
+  'up-and-over': 'firewater.level.name.upAndOver',
+  together: 'firewater.level.name.together',
 };
 
 export const FAIL_REASON_KEYS: Readonly<Record<FailReason, FirewaterKey>> = {

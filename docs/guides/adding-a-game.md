@@ -49,8 +49,9 @@ also appear on the phone through `context.viewer.isHost`.
 - The creator's screen is declared by the game (`presentation.creator`): `display` (big screen, in the creator's
   window) or `controller` (the phone in host mode). Everyone else gets the `controller` (the phone).
 - Game controls for the creator are `hostActions` (commands with the `host` role and an empty payload), rendered
-  by the platform in the room settings. Room controls (visibility, QR Code, Display pairing, restart, close) are
-  the platform's, never the game's.
+  by the platform in the room settings and, when the creator's screen is the big screen, in its Game controls under
+  "back" (ADR-0019). Keep the big screen's top-left corner free of anything the host must see while starting a
+  round. Room controls (visibility, QR Code, Display pairing, restart, close) are the platform's, never the game's.
 - One phone entrypoint (ADR-0008): there is no `admin` entrypoint or capability.
 
 ## Boundary: what a game never does

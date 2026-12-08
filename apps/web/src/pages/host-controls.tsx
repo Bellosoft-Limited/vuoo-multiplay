@@ -1,0 +1,146 @@
+import type { HostAction } from '@vuoo/contracts';
+import type { ExperienceClient } from '@vuoo/experience-sdk/client';
+import { Alert, AlertDescription, Button, ConfirmDialog } from '@vuoo/ui';
+import { useEffect, useId, useState } from 'react';
+
+import { describeApiError } from '../api.js';
+import { runHostAction, useGameLabel } from '../host-actions.js';
+import { useT } from '../i18n.js';
+
+// The game's host actions on the creator's big screen (ADR-0019): a corner button under "back" opens them, so the
+// creator starts a level without leaving the screen. The button shows its name while the creator is using the screen
+// (`awake`) and fades to an icon during play. An action runs on one click unless the game declares a
+// confirmation for it. The big screen itself stays a Display that only watches: the platform renders these buttons and
+// sends the commands on the creator's host connection. A paired Display has no host rights and shows none of this.
+
+interface HostControlsProps {
+  /** The creator's host client, the one the big screen travels on. */
+  client: ExperienceClient;
+  experienceKey: string;
+  actions: readonly HostAction[];
+  /** The creator is using the screen (`useAwake`): the button shows in full, with its name. */
+  awake?: boolean;
+}
+
+export function HostControls({ client, experienceKey, actions, awake = false }: HostControlsProps) {
+  const t = useT();
+  const label = useGameLabel(experienceKey, actions.length > 0);
+  const panelId = useId();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<HostAction | null>(null);
+
+  // Esc closes the panel; while a confirmation is open, Esc belongs to it.
+  useEffect(() => {
+    if (!open || confirming) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open, confirming]);
+
+  if (actions.length === 0) return null;
+
+  async function run(action: HostAction) {
+    setBusy(true);
+    setError(null);
+    try {
+      await runHostAction(client, action.command);
+      // Done: the panel gets out of the way of the game.
+      setOpen(false);
+    } catch (caught) {
+      setError(describeApiError(caught, t));
+    } finally {
+      setBusy(false);
+      setConfirming(null);
+    }
+  }
+
+  const controls = t('admin.screen.controls');
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        aria-label={controls}
+        aria-expanded={open}
+        aria-controls={panelId}
+        data-testid="host-controls-toggle"
+        onClick={() => {
+          setOpen(!open);
+          setError(null);
+        }}
+        data-awake={awake}
+        className={`group flex h-7 items-center gap-1.5 rounded-full bg-black/50 px-2.5 text-sm text-white transition-opacity duration-500 hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 ${awake ? 'opacity-100' : 'opacity-40'}`}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          className="size-4"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          aria-hidden="true"
+        >
+          <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" />
+          <circle cx="16" cy="6" r="2" />
+          <circle cx="10" cy="12" r="2" />
+          <circle cx="18" cy="18" r="2" />
+        </svg>
+        {/* Only the icon while the game plays, so it covers nothing; the name shows when the creator reaches for it. */}
+        <span
+          className={`group-hover:inline group-focus-visible:inline group-aria-expanded:inline ${awake ? 'inline' : 'hidden'}`}
+        >
+          {controls}
+        </span>
+      </button>
+      {open && (
+        <div
+          id={panelId}
+          role="group"
+          aria-label={controls}
+          data-testid="host-controls"
+          className="absolute top-full left-0 mt-2 grid w-max max-w-[calc(100vw-1rem)] gap-2 rounded-lg border border-border bg-card p-2 text-card-foreground shadow-lg"
+        >
+          {actions.map((action) => (
+            <Button
+              key={action.command}
+              variant="secondary"
+              size="sm"
+              className="justify-start"
+              disabled={busy}
+              onClick={() => {
+                if (action.confirm) setConfirming(action);
+                else void run(action);
+              }}
+            >
+              {label(action.label)}
+            </Button>
+          ))}
+          {error && (
+            <Alert variant="destructive" role="alert" className="max-w-72">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+        </div>
+      )}
+      <ConfirmDialog
+        open={confirming !== null}
+        title={confirming?.confirm ? label(confirming.confirm.title) : ''}
+        description={confirming?.confirm ? label(confirming.confirm.description) : undefined}
+        confirmLabel={confirming?.confirm ? label(confirming.confirm.action) : ''}
+        cancelLabel={t('ui.dialog.cancel')}
+        busy={busy}
+        onConfirm={() => {
+          if (confirming) void run(confirming);
+        }}
+        onCancel={() => {
+          setConfirming(null);
+        }}
+      />
+    </div>
+  );
+}

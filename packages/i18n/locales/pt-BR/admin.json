@@ -192,6 +192,7 @@
   "admin.settings.done": "Pronto",
   "admin.settings.restarted": "A sala reiniciou: todos entram de novo com o mesmo QR Code.",
   "admin.screen.back": "Voltar para as salas",
+  "admin.screen.controls": "Controles do jogo",
   "admin.screen.notOpen": "Esta sala não está aberta.",
   "admin.screen.fullscreen.enter": "Tela cheia",
   "admin.screen.fullscreen.exit": "Sair da tela cheia"

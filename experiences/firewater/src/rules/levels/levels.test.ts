@@ -19,15 +19,26 @@ import {
   type Level,
 } from '../level.js';
 import { builtInLevel } from '../test-support.js';
-import { BUILT_IN_LEVEL_IDS, BUILT_IN_LEVELS } from './index.js';
+import { BUILT_IN_LEVEL_IDS, BUILT_IN_LEVELS, type BuiltInLevelId } from './index.js';
 import crossing from './crossing.json' with { type: 'json' };
 import firstSteps from './first-steps.json' with { type: 'json' };
 import holdOn from './hold-on.json' with { type: 'json' };
+import together from './together.json' with { type: 'json' };
+import upAndOver from './up-and-over.json' with { type: 'json' };
 
-const RAW = { 'first-steps': firstSteps, 'hold-on': holdOn, crossing } as const;
+const RAW = {
+  'first-steps': firstSteps,
+  'hold-on': holdOn,
+  crossing,
+  'up-and-over': upAndOver,
+  together,
+} as const;
 
 /** Gems per element in a built-in level: a few along the route, never none. */
 const GEMS_PER_ELEMENT = { min: 3, max: 6 };
+
+/** Built-in levels with their own time limit; every other one keeps the default. The finale is the longest. */
+const OWN_TIME_LIMIT_SECONDS: Partial<Record<BuiltInLevelId, number>> = { together: 240 };
 
 /** The pool tile that kills each element besides acid. */
 const DEADLY_POOL: Record<Element, string> = { fire: TILES.water, water: TILES.lava };
@@ -103,13 +114,15 @@ describe.each(BUILT_IN_LEVELS.map((level) => [level.id, level] as const))(
       if (parsed.success) expect(validateLevel(parsed.data)).toEqual([]);
     });
 
-    it('has a few gems of each element and the default time limit', () => {
+    it('has a few gems of each element and the default time limit, or its own', () => {
       const totals = gemTotals(level);
       for (const element of ELEMENTS) {
         expect(totals[element], element).toBeGreaterThanOrEqual(GEMS_PER_ELEMENT.min);
         expect(totals[element], element).toBeLessThanOrEqual(GEMS_PER_ELEMENT.max);
       }
-      expect(level.timeLimitSeconds).toBe(DEFAULT_TIME_LIMIT_SECONDS);
+      expect(level.timeLimitSeconds).toBe(
+        OWN_TIME_LIMIT_SECONDS[id as BuiltInLevelId] ?? DEFAULT_TIME_LIMIT_SECONDS,
+      );
     });
 
     it("walls off none of an element's gems or its door from its spawn", () => {
@@ -205,6 +218,35 @@ describe('built-in levels', () => {
       ),
     ).toBe(true);
     expect(new Set(level.tiles.join(''))).toEqual(new Set(Object.values(TILES)));
+  });
+
+  it('up-and-over: each lever opens the gate to the partner’s half, and a hold button the top gate', () => {
+    const level = builtInLevel(3);
+    const deviceOf = (id: string) => level.devices.find((device) => device.id === id);
+    const gates = level.movers.filter((mover) => mover.kind === 'gate');
+    expect(gates).toHaveLength(3);
+    const drivers = gates.map((gate) => gate.triggeredBy.map((id) => deviceOf(id)?.kind));
+    expect(drivers).toEqual(expect.arrayContaining([['lever'], ['lever'], ['button']]));
+  });
+
+  it('together: every tile, a ferry and a lift each driven from both ends, and a lever on the gate to both doors', () => {
+    const level = builtInLevel(4);
+    const kindOf = (id: string) => level.devices.find((device) => device.id === id)?.kind;
+    const platforms = level.movers.filter((mover) => mover.kind === 'platform');
+    const drivers = platforms.map((mover) => mover.triggeredBy.map(kindOf).sort());
+    expect(drivers).toEqual(
+      expect.arrayContaining([
+        ['button', 'lever'],
+        ['lever', 'lever'],
+      ]),
+    );
+    expect(
+      level.movers.some(
+        (mover) => mover.kind === 'gate' && mover.triggeredBy.every((id) => kindOf(id) === 'lever'),
+      ),
+    ).toBe(true);
+    expect(new Set(level.tiles.join(''))).toEqual(new Set(Object.values(TILES)));
+    expect(level.doors.fire[1]).toBe(level.doors.water[1]);
   });
 
   it('are shared read-only by every room', () => {

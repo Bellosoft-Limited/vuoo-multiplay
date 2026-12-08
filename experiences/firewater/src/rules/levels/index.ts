@@ -5,9 +5,17 @@ import { levelSchema, type Level } from '../level.js';
 import crossing from './crossing.json' with { type: 'json' };
 import firstSteps from './first-steps.json' with { type: 'json' };
 import holdOn from './hold-on.json' with { type: 'json' };
+import together from './together.json' with { type: 'json' };
+import upAndOver from './up-and-over.json' with { type: 'json' };
 
 /** Level ids in play order; `levelIndex` on the wire is an index into this list. */
-export const BUILT_IN_LEVEL_IDS = ['first-steps', 'hold-on', 'crossing'] as const;
+export const BUILT_IN_LEVEL_IDS = [
+  'first-steps',
+  'hold-on',
+  'crossing',
+  'up-and-over',
+  'together',
+] as const;
 export type BuiltInLevelId = (typeof BUILT_IN_LEVEL_IDS)[number];
 
 /** Deeply frozen: every room of the process shares these objects, so a stray write must fail, not leak. */
@@ -20,5 +28,5 @@ function deepFreeze<T>(value: T): T {
 }
 
 export const BUILT_IN_LEVELS: readonly Level[] = deepFreeze(
-  [firstSteps, holdOn, crossing].map((raw) => levelSchema.parse(raw)),
+  [firstSteps, holdOn, crossing, upAndOver, together].map((raw) => levelSchema.parse(raw)),
 );

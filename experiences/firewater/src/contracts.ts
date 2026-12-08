@@ -85,7 +85,7 @@ const MAX_TIME_MS = MAX_TIME_LIMIT_SECONDS * 1000;
 // `startLevel`, are keys of the game's catalogs, which the form translates (ADR-0018). Empty fields take the defaults.
 
 /** `startLevel` values: the form renders only string enums. One per built-in level, in play order. */
-export const START_LEVELS = ['1', '2', '3'] as const;
+export const START_LEVELS = ['1', '2', '3', '4', '5'] as const;
 export type StartLevel = (typeof START_LEVELS)[number];
 
 /** The catalog keys of a field's label and help in the room-creation form. */
@@ -133,9 +133,22 @@ export const FIREWATER_COMMANDS = {
   levelRestart: 'firewater.level.restart',
 } as const;
 
+/**
+ * Host actions: play level 1, 2… (`START_LEVELS`, in play order) from any phase. One command per level, because a host
+ * action sends an empty payload; with Start, Next and Restart level they fill the manifest's 8 host actions.
+ */
+export const levelPlayCommand = (level: StartLevel) => `firewater.level.play${level}` as const;
+export const LEVEL_PLAY_COMMANDS = START_LEVELS.map(levelPlayCommand);
+
+/** The level a play command opens (0-based), or `null` for any other command. */
+export function levelOfPlayCommand(type: string): number | null {
+  const index = (LEVEL_PLAY_COMMANDS as readonly string[]).indexOf(type);
+  return index < 0 ? null : index;
+}
+
 export const FIREWATER_EVENTS = {
   /**
-   * A level was set up from its start by Start level, Next level or Restart level: its countdown began (or it waits in
+   * A level was set up from its start by Start, Next, Restart or Play level: its countdown began (or it waits in
    * `paused` while a player is offline). Not emitted for the countdown that resumes a pause.
    */
   levelStarted: 'firewater.level.started',

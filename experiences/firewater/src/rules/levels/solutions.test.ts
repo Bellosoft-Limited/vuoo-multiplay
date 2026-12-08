@@ -262,6 +262,112 @@ const PLANS: Record<(typeof BUILT_IN_LEVEL_IDS)[number], Plan> = {
       goTo(4.5), // gem [6, 5], Water's door
     ],
   },
+
+  // Each climbs its own shaft. Fire's lever at the bottom opens the gate to Water's half of the middle floor; Water's
+  // lever there opens the gate to Fire's half. On the top floor they cross over: Fire holds the button while Water
+  // comes through the gate, then Water holds it for Fire.
+  'up-and-over': {
+    fire: [
+      goTo(4.5), // through the lava (gem [8, 15]) to Fire's lever
+      pull(), // the gate to Water's half opens
+      goTo(3.5),
+      jumpTo(3.5), // straight up the left shaft, step by step
+      jumpTo(3.5),
+      jumpTo(3.5),
+      goTo(7.5), // off the step onto the middle floor, before Fire's gate
+      waitUntil(moverAt(1, 'to')), // Water pulls its lever: the gate opens
+      goTo(12.5), // through the lava (gem [12, 10])
+      goTo(14.5),
+      jumpTo(14.5), // gem [14, 8]
+      goTo(3.5), // back off the middle floor, down onto a step
+      jumpTo(3.5), // on up the shaft
+      jumpTo(3.5),
+      jumpTo(6.5), // top floor
+      goTo(9.5), // onto the button: the top gate opens
+      waitUntil(standsIn('water', 9, 10, 6)), // Water is through and on the button
+      goTo(18.5), // through the lava and the gate (gem [18, 5])
+      leap(19.4, 22.5), // over the water
+      goTo(24.5), // Fire's door
+    ],
+    water: [
+      goTo(28.5), // through the water (gem [23, 15])
+      jumpTo(28.5), // straight up the right shaft, step by step
+      jumpTo(28.5),
+      jumpTo(28.5),
+      waitUntil(moverAt(0, 'to')), // Fire pulled its lever: the gate is open
+      goTo(19.5), // off the step and through the water (gem [19, 10])
+      goTo(17.5),
+      pull(), // the gate to Fire's half opens
+      jumpTo(17.5), // gem [17, 8]
+      goTo(28.5), // back off the middle floor, down onto a step
+      jumpTo(28.5), // on up the shaft
+      jumpTo(28.5),
+      jumpTo(25.5), // top floor
+      waitUntil(moverAt(2, 'to')), // Fire is on the button
+      goTo(13.5), // through the water and the gate (gem [13, 5])
+      leap(13.4, 9.5), // over the lava, onto the button
+      waitUntil((game) => centreX(game, 'fire') > 17.5), // Fire is through the gate
+      goTo(7.5), // Water's door
+    ],
+  },
+  // The finale. Fire holds the button while Water rides the ferry over the acid; Water's lever on the far bank brings
+  // the ferry back across with Fire. Water's lever sends the lift up with Fire and calls it back down; Fire's lever at
+  // the top brings it up again with Water. Only Water can wade to the lever that opens the gate to both doors.
+  together: {
+    fire: [
+      goTo(8.4), // through the lava (gem [6, 15]), beside the button
+      waitUntil(standsIn('water', 10, 13, 15)), // Water is on the ferry
+      goTo(9.5), // onto the button: the ferry carries Water over
+      waitUntil(standsIn('water', 22, 31, 16)), // Water is across
+      goTo(8.4), // off the button: the ferry comes back
+      waitUntil(moverAt(0, 'from')),
+      jumpTo(11), // onto the ferry
+      waitUntil(moverAt(0, 'to')), // Water pulls its lever (gem [15, 14] on the way)
+      leap(23.4, 26.8), // over the water
+      goTo(28.5),
+      jumpTo(28.5), // straight up the right shaft
+      jumpTo(28.5),
+      jumpTo(25.5), // the middle floor
+      leap(20.4, 17), // through the lava (gem [21, 10]) and over the water
+      jumpTo(14.5), // over the lift
+      goTo(4.5), // into the lava bay (gem [4, 10])
+      goTo(11.5),
+      jumpTo(14.5), // onto the lift
+      waitUntil(moverAt(1, 'to')), // Water pulls its lever: the lift rises
+      goTo(16.5), // off the lift, at the top lever
+      waitUntil(standsIn('water', 13, 16, 10)), // the lift is back down with Water on it
+      pull(), // the lift rises again
+      goTo(22.4), // through the lava (gem [18, 5]) to the gate
+      waitUntil(moverAt(2, 'to')), // Water pulls the vault lever
+      goTo(27.5), // Fire's door
+    ],
+    water: [
+      leap(5.4, 8.5), // over the lava
+      jumpTo(11), // onto the ferry
+      waitUntil(moverAt(0, 'to')), // Fire holds the button (gem [17, 14] on the way)
+      goTo(23.5), // off the ferry, at the lever
+      waitUntil(standsIn('fire', 10, 13, 15)), // Fire is on the ferry
+      pull(), // the ferry carries Fire over and stays
+      goTo(28.5), // through the water (gem [24, 15])
+      jumpTo(28.5), // straight up the right shaft
+      jumpTo(28.5),
+      jumpTo(25.5), // the middle floor
+      leap(23.4, 19), // over the lava into the water (gem [18, 10])
+      goTo(16.5), // the bottom lever
+      waitUntil((game) => centreX(game, 'fire') < 8), // Fire went for the gem in the lava bay
+      waitUntil(standsIn('fire', 13, 16, 10)), // Fire is on the lift
+      pull(), // the lift rises
+      waitUntil(standsIn('fire', 16.4, 31, 6)), // Fire is off it at the top
+      pull(), // the lift comes back down
+      waitUntil(moverAt(1, 'from')),
+      jumpTo(14.5), // onto the lift
+      waitUntil(moverAt(1, 'to')), // Fire pulls the top lever
+      goTo(3.5), // through the water (gem [6, 5]) to the vault lever
+      pull(), // the gate to the doors opens
+      leap(17.4, 21.2), // back over the lift, then over the lava
+      goTo(29.5), // Water's door
+    ],
+  },
 };
 
 describe.each(BUILT_IN_LEVEL_IDS.map((id, index) => [id, index] as const))(
