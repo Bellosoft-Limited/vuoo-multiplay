@@ -45,7 +45,8 @@ realtime core and the Experience SDK — and the games that run on it. New games
 - A room is created for one game, public or private, with a unique public code, a join link and a QR Code.
 - An open room always runs its game; gathering players is the game's own phase.
 - The creator sees the screen the game declares (big screen or phone) and controls the room from its settings: join
-  link and QR Code, Display pairing, visibility, the game's host actions, restart and close.
+  link and QR Code, Display pairing, visibility, the game's host actions, restart and close. On the big screen, Game
+  controls also offer the game's host actions, so the host starts a round without leaving it.
 - Closing a room ends it: its code no longer leads anywhere and it frees its place in the creator's limit.
 - Participants, events and state are isolated between rooms.
 

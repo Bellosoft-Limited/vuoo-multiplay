@@ -1,6 +1,9 @@
 // Experience configuration form (ADR-0009), built from the JSON Schema that the server generates from
 // the `configurationSchema`. The checks here only avoid a round trip to the server: the server validates and
-// normalises (`validateExperienceConfig`), answering INVALID_CONFIGURATION.
+// normalises (`validateExperienceConfig`), answering INVALID_CONFIGURATION. Labels, help and option labels are keys
+// of the experience catalogs (ADR-0018), resolved by `localizeConfigFields`.
+
+import { configEditorName, configOptionLabels } from '@vuoo/experience-sdk/client';
 
 import type { AdminTranslator } from './i18n.js';
 
@@ -13,6 +16,8 @@ export interface ConfigField {
   label: string;
   description?: string;
   options?: readonly string[];
+  /** Label of each option, by value (`x-vuoo-option-labels`, ADR-0018); an option without one shows its value. */
+  optionLabels?: Readonly<Record<string, string>>;
   minimum?: number;
   maximum?: number;
   exclusiveMinimum?: number;
@@ -20,6 +25,11 @@ export interface ConfigField {
   minLength?: number;
   maxLength?: number;
   defaultValue?: unknown;
+  /**
+   * Editor the experience supplies for the field (`x-vuoo-editor`, ADR-0017), mounted in place of the JSON input. Only
+   * on `json` fields: the editor exchanges JSON values with the form.
+   */
+  editor?: string;
 }
 
 export type ConfigValues = Record<string, string | boolean>;
@@ -47,7 +57,19 @@ export function configFieldsFrom(schema: JsonObject): ConfigField[] {
       label: typeof property.title === 'string' ? property.title : name,
     };
     if (typeof property.description === 'string') field.description = property.description;
-    if (Array.isArray(property.enum)) field.options = property.enum.map(String);
+    if (Array.isArray(property.enum)) {
+      const options = property.enum.map(String);
+      field.options = options;
+      const labels = configOptionLabels(property);
+      if (labels) {
+        field.optionLabels = Object.fromEntries(
+          options.flatMap((option) => {
+            const label = Object.hasOwn(labels, option) ? labels[option] : undefined;
+            return label === undefined ? [] : [[option, label] as const];
+          }),
+        );
+      }
+    }
     for (const key of [
       'minimum',
       'maximum',
@@ -60,7 +82,29 @@ export function configFieldsFrom(schema: JsonObject): ConfigField[] {
       if (value !== undefined) field[key] = value;
     }
     if ('default' in property) field.defaultValue = property.default;
+    const editor = configEditorName(property);
+    if (editor !== undefined && field.kind === 'json') field.editor = editor;
     return field;
+  });
+}
+
+/**
+ * The fields with their texts resolved: `resolve` turns a catalog key of the experience into text in the interface
+ * language and returns any other text as it is (a key the catalogs lack, or a plain label).
+ */
+export function localizeConfigFields(
+  fields: readonly ConfigField[],
+  resolve: (text: string) => string,
+): ConfigField[] {
+  return fields.map((field) => {
+    const localized: ConfigField = { ...field, label: resolve(field.label) };
+    if (field.description !== undefined) localized.description = resolve(field.description);
+    if (field.optionLabels) {
+      localized.optionLabels = Object.fromEntries(
+        Object.entries(field.optionLabels).map(([option, label]) => [option, resolve(label)]),
+      );
+    }
+    return localized;
   });
 }
 
@@ -104,6 +148,34 @@ export function buildConfig(
   values: ConfigValues,
   t: AdminTranslator,
 ): ConfigBuild {
+  const { config, errors } = parseConfig(fields, values, t);
+  return Object.keys(errors).length === 0 ? { ok: true, config } : { ok: false, errors };
+}
+
+/** The fields that parse now, as `buildConfig` would send them; empty and invalid fields are absent. */
+export function parsedConfigValues(
+  fields: readonly ConfigField[],
+  values: ConfigValues,
+  t: AdminTranslator,
+): JsonObject {
+  return parseConfig(fields, values, t).config;
+}
+
+/** The JSON a text field holds: `undefined` when it is empty or does not parse. */
+export function parseJsonText(text: string): unknown {
+  if (text.trim() === '') return undefined;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseConfig(
+  fields: readonly ConfigField[],
+  values: ConfigValues,
+  t: AdminTranslator,
+): { config: JsonObject; errors: Record<string, string> } {
   const config: JsonObject = {};
   const errors: Record<string, string> = {};
   for (const field of fields) {
@@ -121,7 +193,7 @@ export function buildConfig(
     if (result.ok) config[field.name] = result.value;
     else errors[field.name] = result.error;
   }
-  return Object.keys(errors).length === 0 ? { ok: true, config } : { ok: false, errors };
+  return { config, errors };
 }
 
 function parseField(

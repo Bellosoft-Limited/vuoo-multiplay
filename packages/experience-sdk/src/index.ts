@@ -48,3 +48,5 @@ export {
   ExperienceDefinitionError,
   type ExperienceRegistry,
 } from './registry.js';
+export { CONFIG_EDITOR_META_KEY } from './config-editor-name.js';
+export { CONFIG_OPTION_LABELS_META_KEY } from './config-labels.js';

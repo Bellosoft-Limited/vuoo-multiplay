@@ -35,6 +35,9 @@ Catalogs:
 - Platform apps: `packages/i18n/locales/<locale>/<namespace>.json` (`common`, `admin`, `display`, `controller`,
   `ui`).
 - Games: `experiences/<game>/src/locales/<locale>.json`, flat dotted keys starting with the namespace.
+  The same catalogs serve the game's screens (room locale), the labels of its settings in the room creation form
+  (`<game>.config.<field>.title`, `.description`, `.option.<value>`; [experience-sdk.md](../experience-sdk.md) §11)
+  and its configuration editors, if any (both in the creator's UI locale, §11.1).
 
 ## Add a locale to a game (content pack)
 

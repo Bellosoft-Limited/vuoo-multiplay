@@ -15,7 +15,7 @@ car. Too much throttle in a curve throws the car off the track and costs time; t
 | ------------ | ------------------------------------------------------------- |
 | Genre        | Racing, timing, risk                                          |
 | Players      | 1–5, one car per lane                                         |
-| Match length | About 2–3 minutes (depends on the configuration)              |
+| Match length | About 2–3 minutes a race; a cup (§14) is 2–8 races back to back |
 | Screens      | Big screen (track) + one phone per player (trigger)           |
 | Language     | `pt-BR` and `en-GB` UI catalogs; no game content to translate |
 
@@ -38,7 +38,7 @@ Pillars:
 | Presentation          | `{ display: 'required', creator: 'display' }`                                        |
 | Capabilities          | `multiplayer`, `controller` (no `pause`)                                             |
 | Catalog               | `players: { min: 1, max: 5 }`, `visibility: 'listed'`, `locales: ['pt-BR', 'en-GB']` |
-| Host actions          | Start race; Abort race (with confirmation)                                           |
+| Host actions          | Start race; Abort race and End cup (§14), each with confirmation                     |
 | Phone shows the track | No (`SHARED_ON_PHONE = false`)                                                       |
 
 **Seats, lanes and colours.** The configuration sets `lanes` (1–5). On joining, a player takes the lowest free lane
@@ -61,6 +61,9 @@ LOBBY ──Start race (host)──▶ COUNTDOWN ──3 s──▶ RACING ─�
   └────────────Abort race (host)─┴──────────────────┘   (no results)
 ```
 
+In a cup (§14) the lobby between races also shows the cup standings and the next track, and the last race's results
+lead to the cup podium instead of the lobby.
+
 - **Lobby.** The room opens here (the platform starts the experience when the room opens). The big screen shows
   the track, the join QR Code (large), the lanes with their players and the best-lap leaderboard. Start race needs
   at least one player in a lane; otherwise it is `COMMAND_NOT_ALLOWED`.
@@ -78,7 +81,8 @@ LOBBY ──Start race (host)──▶ COUNTDOWN ──3 s──▶ RACING ─�
   the race; on reconnecting the player carries on. Finished and DNF cars brake to a stop.
 
 - **Results.** Finishing order, then unfinished cars by distance, marked DNF. Shows race time and best lap per car
-  for 10 s, then back to the lobby.
+  for 10 s, then back to the lobby. Cars that cross the line on the same step, the same distance past it, share a
+  position (1, 1, 3); the same goes for the live positions. The lane never breaks a tie.
 - **Abort race.** Host action with confirmation, from countdown or racing; back to the lobby, no results, best laps
   already set this race are discarded.
 
@@ -87,10 +91,18 @@ LOBBY ──Start race (host)──▶ COUNTDOWN ──3 s──▶ RACING ─�
 The phone is portrait, held in one hand like a trigger. `throttleMode` picks the control:
 
 - **`hold`** (default): one big button (about 70% of the screen). Held = full throttle, released = none.
-- **`analog`**: a vertical slider in 8 steps; the higher the thumb, the more throttle.
+- **`analog`**: a vertical slider in 32 steps (a notch every 4); the higher the thumb, the more throttle.
 
-Both send the same command, `superautorama.throttle.set { level: 0..8, seq }`; `hold` sends only 0 or 8, and in a `hold`
-room the server applies any level above 0 as 8, so a modified phone cannot gain finer control than everyone else.
+Both send the same command, `superautorama.throttle.set { level: 0..32, seq }`; `hold` sends only 0 or 32, and in a
+`hold` room the server applies any level above 0 as 32, so a modified phone cannot gain finer control than everyone
+else.
+
+With power-ups on (§13), a smaller **power-up button** sits above the trigger or slider. It shows the power-up the car
+holds and sends `superautorama.powerup.use {}` when tapped; it is empty and disabled while the car holds none.
+
+Off the track (§5) the control stays live, so the player can set the throttle to come back with. The trigger shrinks
+under the penalty message; the slider keeps its size, because its level comes from where the finger is on it, and
+the power-up button is hidden while off to leave the message room.
 
 - Sent only when the level changes; the client coalesces to at most 8 commands per second (125 ms minimum gap,
   latest value wins), below the platform limit of 10 per second per participant.
@@ -109,9 +121,9 @@ sideways offset used only for drawing. Every lane therefore has the same length,
 same start/finish line, and the race is fair without a staggered grid. (On screen the inner car moves a few pixels
 per second slower; crossovers swap inner and outer anyway.)
 
-**Speed.** Each step, with `level` from 0 to 8:
+**Speed.** Each step, with `level` from 0 to 32:
 
-- target speed `vT = vMax × level / 8`;
+- target speed `vT = vMax × level / 32`;
 - if `v < vT`: `v = min(vT, v + ACCEL × dt)`;
 - if `v > vT`: `v = max(vT, v − (level = 0 ? BRAKE : COAST) × dt)`;
 - `s += v × dt`.
@@ -127,7 +139,8 @@ limit(s) = min(vMax, sqrt(GRIP / κ(s)) / difficulty)
 
 `difficulty` above 1 lowers every limit (harder); below 1 raises them.
 
-**Deslot.** As soon as `v > limit(s)`, the car deslots:
+**Deslot.** As soon as `v > limit(s)`, the car deslots, unless it is deslot-immune (a boost, §13). A banana (§13)
+deslots it the same way:
 
 - it leaves along the tangent (a short "flying off" animation on the big screen) and the phone vibrates
   (`navigator.vibrate`, where supported);
@@ -135,7 +148,7 @@ limit(s) = min(vMax, sqrt(GRIP / κ(s)) / difficulty)
 - throttle during the penalty is stored but has no effect.
 
 **Warning tell.** Above 85% of the limit the big screen shows a wobble and tyre marks on the car, so players can
-learn each curve.
+learn each curve. A deslot-immune car shows no tell.
 
 Starting values (all constants in `rules/physics.ts`, tuned in playtests; units are virtual pixels, §6):
 
@@ -145,7 +158,7 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests; units 
 | `ACCEL`           | 500 px/s²                                                                                                                                                                                                          |
 | `BRAKE`           | 1200 px/s²                                                                                                                                                                                                         |
 | `COAST`           | 300 px/s²                                                                                                                                                                                                          |
-| `GRIP`            | ≈ 2531: a curve of radius 80 px allows 75% of `vMax` (the tightest preset bends are 76–81 px); fast by default, only hairpins need a lift (`oval` is flat out); stricter through `difficulty` (1.5 ≈ 50%, 2 ≈ 38%) |
+| `GRIP`            | ≈ 2531: a curve of radius 80 px allows 75% of `vMax` (the tightest preset bends are 76–81 px); fast by default, only hairpins need a lift (the `rectangle`'s corners, about 110 px, allow about 88%); stricter through `difficulty` (1.5 ≈ 50%, 2 ≈ 38%) |
 | Warning threshold | 0.85                                                                                                                                                                                                               |
 
 ## 6. Track model
@@ -170,7 +183,10 @@ Lane `i` is offset from the centre line by `(i − (lanes − 1) / 2) × LANE_SP
   before anything is built), so a crafted track cannot make validation expensive.
 
 The platform answers an invalid configuration with the field path only, so the form marks `track` as invalid
-without saying which rule failed; the messages of `validateTrack` are diagnostics for developers.
+without saying which rule failed. The track editor says why while the track is drawn: each issue of
+`validateTrack` has a stable `code`, the numbers it quotes (`params`) and the places it concerns (`places`), and the
+editor phrases it in the creator's language and marks those places on the preview. The English `message` of an
+issue is a diagnostic for developers.
 
 **Crossovers.** A track may cross itself (a bridge). Crossings are detected from the geometry; the segment that
 comes later in point order goes over. The bridge is drawn on top with a shadow. There is no collision and no flat
@@ -185,12 +201,13 @@ screen draws the same scenery. None of it is configured.
 | Preset              | Character                                                  | Bridge |
 | ------------------- | ---------------------------------------------------------- | ------ |
 | `classic` (default) | The sketch's circuit: medium, a mix of bends and an S      | No     |
-| `oval`              | For beginners: two long straights, two wide bends          | No     |
+| `rectangle` (named Rectangle) | For beginners: a rounded rectangle; a short lift before each of its four corners | No     |
 | `figure8`           | A figure eight crossing itself once                        | 1      |
 | `hairpins`          | Technical: tight hairpins and short straights; the hardest | No     |
 | `grandprix`         | Long and varied: fast sweepers, a chicane, one crossover   | 1      |
 
-**Custom tracks.** With `trackPreset: 'custom'`, the `track` field is required:
+**Custom tracks.** With `trackPreset: 'custom'`, the `track` field is required. Researchers draw it in the track
+editor of the room-creation form; its value, which the form also shows as JSON, is:
 
 ```json
 {
@@ -223,18 +240,106 @@ screen draws the same scenery. None of it is configured.
 These are the `classic` preset's points (`src/rules/tracks/classic.ts`): the sketch's circuit scaled into
 1600 × 900, with the tight bends widened for five lanes; lap length about 3,600 px.
 
+**Track editor** (`ui/track-editor.ts`, the `track` editor of the `editors` entrypoint; SDK configuration field
+editors, ADR-0017). The form mounts it in place of the JSON input of `track`; a toggle of the form still shows the raw
+JSON, to paste a value. It only helps to fill the field: the server validates the configuration as above.
+
+- **Preview.** The real look (grass, asphalt, kerbs, bridges, scenery) drawn by `buildStaticScene` and the canvas
+  renderer, 16:9, as wide as the form, for the form's `lanes`. Point 1 is the start/finish line (a dark handle) and
+  arrows show the race direction. A track too tight or too tangled to measure crossings is drawn without bridges;
+  with fewer than four points, or points too far apart, only the control polygon is drawn.
+- **What it shows.** The editor always previews the track the form's Track field selects. With a preset, it draws
+  that preset with its direction arrows and no handles, and says that choosing Custom lets the creator draw one
+  (starting from the preset is one click). With Custom, it is the drawing board described below. With Cup, it only
+  says that the rounds are set in the Cup field (§14). A drawing left in the field while Track is not Custom stays,
+  with the notice that the room is refused with it and a Clear button.
+- **Points.** Click or tap empty ground to add the next point: it always goes after the last one, so the race runs
+  from point 1 in the order the points were added and the loop closes from the last point back to point 1. Drag a
+  numbered handle to move it. A selected handle moves with the arrow keys (Shift: 10 px) and Delete or Backspace removes it. Points stay
+  inside the 1600 × 900 space as whole numbers; at most 64.
+- **Toolbar.** Start from a preset or a saved track (a copy of its points to modify), Clear, Delete point, Reverse
+  direction (same start point, opposite way). Choosing an entry of Start from draws it at once.
+- **Saved tracks** (`ui/saved-tracks.ts`). Below the toolbar, a name and **Save track** keep the drawing in the
+  browser's local storage under that name (saving an existing name replaces it, after a confirmation in the editor);
+  **Delete saved track** removes the saved track of that name. Saved tracks appear in Start from and in the cup
+  editor's track lists, by name, sorted. They are the creator's own, in that browser only: the server never sees
+  them, and a room uses a copy of the points made when the track was picked, so changing or deleting a saved track
+  later changes no room. Up to 50 tracks; a name has 1–40 characters. An unreadable store reads as empty.
+- **Checks.** `validateTrack` runs on every change; the editor lists the issues or says the track is valid, and
+  notes that the drawing is used only while Track is set to Custom (it cannot change that field).
+- **Suggestions** (`ui/track-editor-suggest.ts`). While the track is invalid (from four points on), the editor looks
+  for a few changes that make it valid together: points moved, added or removed, at most 10. The search is greedy.
+  Each round tries single changes near the marked places (or at any point when no issue has a place), nearest
+  first: the whole drawing moved, and scaled down only if it does not fit, so the track keeps its distance from the
+  edges; a tight corner rounded off towards its neighbours or cut into two points; a point moved by 12 to 240 px in
+  eight directions; a point added beside a side next to them; a point removed. It keeps the change that lowers
+  `trackViolation` the most, which adds up how far every rule is missed over the whole track (0 exactly when
+  `validateTrack` passes), so mending one of several bad spots counts as progress. Fewer changes, then shorter moves,
+  win among changes that make the track valid. A round ends at the first distance that lowers the violation by a
+  quarter. Between two points that stay, a point removed and one added count as one move. At most 2,500
+  candidates are checked, in slices between frames, starting 250 ms after the last edit and dropped by any edit or
+  drag. When the limits are reached first, the suggestion is the closest the search got, and applying it leads to
+  the next one. The board draws the suggested track's centre line dashed in green, a green ring where each point
+  goes (with a dashed line from where it was, or from its neighbours when it is new) and a green cross on each
+  point to remove. The status describes the suggestion in whole sentences, and **Apply suggestion** applies all of
+  it. When nothing helps, the editor says so.
+- **Value.** Every edit sets the field to `{ "points": [[x, y], …] }` (a drag sets it when it ends); with no points
+  the field is empty.
+
+**Cup editor** (`ui/cup-editor.ts`, the `cup` editor of the `editors` entrypoint). The rounds of a cup (§14) in race
+order, one row each: its number, a track list (the five presets, the saved tracks and **Draw a new track**), and
+buttons to move it up or down and remove it; **Add round** adds a copy of the last round. A cup has 2–8 rounds. The
+selected row's track is previewed below with the same drawing board as the track editor: read-only for a preset,
+editable for a drawn track, whose row then also has a name field (1–40 characters, shown on the big screen). A saved
+track chosen in a row is copied into the round with its name, and from then on it is that round's own drawing. The
+editor checks every drawn round with `validateTrack` for the form's `lanes` and lists the issues by round. The value
+is `{ "rounds": [{ "preset": "rectangle" }, { "name": "…", "points": [[x, y], …] }, …] }`; the editor fills it whatever
+Track says, and notes that it is used only while Track is Cup.
+
 ## 7. Screens
 
 ### Big screen (`ui/display.ts`)
 
 - Full-screen canvas: grass, track, bridges, scenery, cars. Interpolates the published states about 60 ms in the
   past for smooth motion (as Stackles does).
-- HUD: a standings tower (position, colour swatch, nickname, lap or status), the lap counter, the countdown lights, and the results
-  overlay.
+- HUD: a standings tower (position, colour swatch, nickname, lap or status, and the power-up held when power-ups
+  are on), the lap counter, the countdown lights, and the results overlay.
+- Power-ups (§13): bananas lie on their lane; a shielded car has a ring around it; a boosted car has a glow and a
+  trail, and no warning tell.
 - Lobby: the join QR Code large (from `context.join` with `createJoinQr`), the lanes with their players, and the
   best-lap leaderboard. During a race the QR Code is small in a corner.
+- Cup (§14): the phase card names the round and its track ("Round 2 of 4 · Rectangle"); the lobby adds the cup standings;
+  the results add the points each car scored; the podium shows the final standings with the points of every round.
+  The canvas draws the track of the current round.
 - The track geometry is not sent in the state: the big screen resolves it from the configuration
-  (`context.configuration`) with the same `rules/` code as the server.
+  (`context.configuration`) and, in a cup, the round in the state, with the same `rules/` code as the server.
+
+### Sound
+
+Only the big screen makes sound; the phones stay silent and vibrate. Every sound is synthesised with the Web Audio
+API (`ui/sound-board.ts`), so the game ships no audio files. What to play is decided apart from playing it
+(`ui/sound-cues.ts`, pure):
+
+| Moment                                   | Sound                                               |
+| ---------------------------------------- | --------------------------------------------------- |
+| Each red countdown light; green          | A beep; a higher, longer one ("go")                 |
+| `lap.completed`                          | A chime; a bell twice when the leader starts the last lap; an arpeggio on the line |
+| `car.deslotted`                          | Tyre screech and a tumble into the grass            |
+| `banana.resolved`: `hit` / `blocked`     | A slip; a clang on the shield (`eased` is silent)   |
+| `powerup.awarded` / `powerup.used`       | A pickup arpeggio; a shimmer (shield), a whoosh (boost) or a toss (banana) |
+| `race.finished` / `race.aborted`         | A short fanfare; a falling tone                     |
+| `cup.finished`                           | A longer fanfare                                    |
+
+- **Motors:** each car still running (or coasting past the line) during the countdown and the race is an electric
+  whine whose pitch follows its speed and the throttle, and whose volume follows the throttle. A car off the slot or
+  out is silent.
+- **Music:** an easy loop in the lobby and a faster one, quieter, under the motors during the race; none during the
+  countdown, the results and the podium.
+- The lights are heard from the drawn frame, so the beeps match the lights on screen; a Display that starts
+  mid-countdown does not beep for lights already on.
+- Browsers start audio only after a gesture. A button in the top-right corner says "Click to turn the sound on" until
+  then; any click or key on the page also turns it on. Once on, the button only mutes and unmutes. Without Web Audio
+  the button is hidden.
 
 ### Phone (`ui/controller.ts`)
 
@@ -245,9 +350,12 @@ The background is the player's car colour. It shows:
 | Lobby, with a lane | "You are <colour>", waiting for the race          |
 | Lobby, track full  | Waiting for a free lane                           |
 | Countdown          | The lights, mirrored; the trigger is already live |
-| Racing             | The trigger (or slider), lap x/N, position        |
-| Deslotted          | The penalty counting down; vibration on entry     |
-| Finished / DNF     | Position and race time, until the lobby returns   |
+| Racing             | The trigger (or slider), lap x/N, position, and the power-up button (§13) |
+| Deslotted          | The penalty counting down; vibration on entry; "Banana!" when one did it  |
+| Finished / DNF     | Position and race time, until the lobby returns; in a cup, the points scored |
+| Podium (cup)       | The player's cup position and points               |
+
+In a cup, the lobby and race screens also show the round ("Round 2 of 4") and the player's cup points and position.
 
 Every string goes through `context.t()`.
 
@@ -257,19 +365,23 @@ Every string goes through `context.t()`.
 - **Room leaderboard**: the best lap time per player for the room session, shown on the big screen in the lobby
   (colour swatch, nickname, time). When a player leaves the room, their entry keeps the colour and the time but
   loses the nickname and id (ADR-0012: a departed player is removed from the public state); the screens show the
-  colour name instead. It resets when the room restarts. The configuration is fixed for the room, so every entry is on the same track.
+  colour name instead. It resets when the room restarts. A room without a cup races one track, so every entry is on
+  that track; a cup keeps one leaderboard per round, and the lobby shows the one of the next round's track.
+- **Cup standings** (§14): points per round and in total, by cup position.
 
 ## 9. Configuration
 
 One flat `configurationSchema` (strict Zod object) in `src/contracts.ts`, so the room-creation form can render it.
-Empty fields take the defaults. Each field has a label and help text through Zod `.meta({ title, description })`;
-without them the form shows the raw field name. These labels are not localized by the platform, so they are
-written in English.
+Empty fields take the defaults. Each field's label and help (`.meta({ title, description })`) and each option's label
+(`x-vuoo-option-labels`) are keys of the game catalogs, `superautorama.config.<field>.title`, `.description` and
+`.option.<value>` (ADR-0018); the form shows them in the creator's language, and the conformance test checks that
+every one exists in both locales.
 
 | Field             | Form input | Default    | Range / values                                                                   |
 | ----------------- | ---------- | ---------- | -------------------------------------------------------------------------------- |
-| `trackPreset`     | enum       | `classic`  | `classic`, `oval`, `figure8`, `hairpins`, `grandprix`, `custom`                  |
-| `track`           | JSON       | —          | `{ "points": [[x, y], …] }`; required if, and only if, `trackPreset` is `custom` |
+| `trackPreset`     | enum       | `classic`  | `classic`, `rectangle`, `figure8`, `hairpins`, `grandprix`, `custom`, `cup`           |
+| `track`           | track editor (§6), JSON as fallback | — | `{ "points": [[x, y], …] }`; required if, and only if, `trackPreset` is `custom` |
+| `cup`             | cup editor (§6), JSON as fallback | — | `{ "rounds": [round, …] }`, 2–8 rounds, each `{ "preset": <preset> }` or `{ "name": 1–40 characters, "points": [[x, y], …] }`; required if, and only if, `trackPreset` is `cup` |
 | `lanes`           | integer    | 5          | 1–5                                                                              |
 | `laps`            | integer    | 7 (see O1) | 1–20                                                                             |
 | `difficulty`      | number     | 1.0        | 0.5–2.0                                                                          |
@@ -277,24 +389,36 @@ written in English.
 | `throttleMode`    | enum       | `hold`     | `hold`, `analog`                                                                 |
 | `finish`          | enum       | `grace`    | `first`, `grace`, `all`                                                          |
 | `graceMs`         | integer    | 15000      | 1000–120000; used only with `grace`                                              |
+| `powerUps`        | boolean    | `false`    | Power-ups (§13) on or off                                                        |
 
-`track` with any preset other than `custom` is refused, so a pasted track is never silently ignored.
+`track` with any preset other than `custom` is refused, and so is `cup` with any but `cup`, so a drawn or pasted
+track is never silently ignored. Each drawn round of a cup passes `validateTrack` like `track`, refused with the path
+of its points (`cup.rounds.<i>.points`). The fields name the game's editors with
+`.meta({ [CONFIG_EDITOR_META_KEY]: 'track' })` and `'cup'`.
 
 ## 10. Commands, events and state
 
 | Name                          | Kind                  | Actor       | Payload                                                                                       |
 | ----------------------------- | --------------------- | ----------- | --------------------------------------------------------------------------------------------- |
-| `superautorama.throttle.set`  | command               | participant | `{ level: int 0..8, seq: int ≥ 0 }`                                                           |
+| `superautorama.throttle.set`  | command               | participant | `{ level: int 0..32, seq: int ≥ 0 }`                                                          |
+| `superautorama.powerup.use`   | command               | participant | `{}`                                                                                          |
 | `superautorama.race.start`    | command (host action) | host        | `{}`                                                                                          |
 | `superautorama.race.abort`    | command (host action) | host        | `{}`                                                                                          |
-| `superautorama.race.started`  | event                 | —           | `{ raceId, lanes: [{ participantId, lane }] }`                                                |
-| `superautorama.car.deslotted` | event                 | —           | `{ raceId, participantId, lap, s }`                                                           |
+| `superautorama.cup.end`       | command (host action) | host        | `{}`                                                                                          |
+| `superautorama.race.started`  | event                 | —           | `{ raceId, round \| null, lanes: [{ participantId, lane }] }`                                 |
+| `superautorama.car.deslotted` | event                 | —           | `{ raceId, participantId, lane, lap, s, cause: 'curve' \| 'banana' }`                         |
+| `superautorama.powerup.awarded` | event               | —           | `{ raceId, participantId, lane, powerUp }`                                                    |
+| `superautorama.powerup.used`  | event                 | —           | `{ raceId, participantId, lane, powerUp, targetLane \| null }`                                |
+| `superautorama.banana.resolved` | event               | —           | `{ raceId, lane, outcome: 'hit' \| 'blocked' \| 'eased' }`                                     |
 | `superautorama.lap.completed` | event                 | —           | `{ raceId, participantId, lap, lapMs }`                                                       |
-| `superautorama.race.finished` | event                 | —           | `{ raceId, results: [{ participantId, lane, position, raceMs \| null, bestLapMs \| null }] }` |
+| `superautorama.race.finished` | event                 | —           | `{ raceId, results: [{ participantId, lane, position, raceMs \| null, bestLapMs \| null, points \| null }] }` |
 | `superautorama.race.aborted`  | event                 | —           | `{ raceId }`                                                                                  |
+| `superautorama.cup.finished`  | event                 | —           | `{ cupId, rounds, complete, standings: [{ participantId, lane, position, points }] }`         |
 
 Rejections: `throttle.set` from a player without a car in the race, or outside countdown/racing, is
-`COMMAND_NOT_ALLOWED`; a host action that does not apply now is `COMMAND_NOT_ALLOWED`.
+`COMMAND_NOT_ALLOWED`; so is `powerup.use` in a room without power-ups, outside racing, from a car that is not
+running (`run`), that holds none, or with a banana and no car ahead to throw it at (the car keeps it). A host action
+that does not apply now is `COMMAND_NOT_ALLOWED`; End cup in a room without a cup or on the podium is one.
 
 Events are for the screens (effects, sounds, toasts); the public state alone must be enough to draw the race.
 `race.started` is emitted when the countdown begins (it carries the lane map); "go" is the phase change to
@@ -307,8 +431,11 @@ without changing them.
 
 **State.** Public state (readable keys: five cars make it small; distances as integers), defined in `src/contracts.ts`: phase, race id, tick, countdown/end ticks, the
 lane map (participant id, lane, nickname), and per car `s`, `v`, lap, status (`run`, `off`, `fin`, `dnf`), the
-warning flag and the penalty's remaining ticks; the results and leaderboard when relevant. Private state per player:
-lane, phase, lap, position, status, penalty remaining and result: enough for a reloaded phone to resume.
+warning flag, the penalty's remaining ticks, the power-up held and the shield and boost ticks left; the bananas on the
+track (lane and distance); the results and leaderboard when relevant; and in a cup, the cup (id, round, rounds, the
+standings and when the podium ends). Private state per player: lane, phase, lap, position, status, penalty remaining
+and its cause, the power-up held, shield and boost ticks left, result (with points in a cup) and, in a cup, the round
+and the player's cup position and points: enough for a reloaded phone to resume.
 
 ## 11. Architecture mapping
 
@@ -319,13 +446,15 @@ Copied from `experiences/template` and renamed (`template` → `superautorama`, 
 experiences/superautorama/src/
 ├── index.ts                 # manifest (§2), commands, events, create()
 ├── contracts.ts             # configuration schema (§9), command/event schemas (§10), wire state
-├── catalogs.ts, locales/    # pt-BR, en-GB
+├── catalogs.ts, locales/    # pt-BR, en-GB (UI and track editor)
 ├── assets/icon.svg
 ├── rules/                   # pure: no timers, DOM or I/O
 │   ├── track.ts             # spline, arc-length table, curvature, crossings, validation
 │   ├── tracks/              # the five presets
 │   ├── physics.ts           # one 60 Hz step: speed, limit, deslot, laps
-│   └── race.ts              # lobby → countdown → racing → results; lanes; end rules; ranking
+│   ├── powerups.ts          # power-up draw, effects and bananas (§13)
+│   ├── cup.ts               # cup points, standings and their order (§14)
+│   └── race.ts              # lobby → countdown → racing → results (→ podium); lanes; end rules; ranking
 ├── server/superautorama.ts  # Experience adapter: injected scheduler and clock, commands, publishing
 ├── ui/
 │   ├── display.ts           # mount(); HUD, QR Code, interpolation buffer
@@ -333,13 +462,22 @@ experiences/superautorama/src/
 │   ├── renderer.ts          # Renderer interface
 │   ├── canvas2d-renderer.ts # the only Renderer for now
 │   ├── controller.ts        # mount(); phone screens (§7)
-│   └── input-sender.ts      # coalesced throttle sending (§4)
+│   ├── input-sender.ts      # coalesced throttle sending (§4)
+│   ├── sound-cues.ts        # pure: events, lights and cars → cues, motor voices and music (§7, Sound)
+│   ├── sound-board.ts       # Web Audio synthesis of every sound, the motors and the music loops
+│   ├── icons.ts             # power-up pictograms shared by both screens (§13), the sound button's speakers
+│   ├── editors.ts           # `editors` entrypoint: the `track` and `cup` editors of the room-creation form (§6)
+│   ├── track-board.ts       # the drawing board both editors use: preview, handles, pointer and keyboard input
+│   ├── track-editor.ts      # the `track` editor: the board for the track Track selects, saved tracks
+│   ├── cup-editor.ts        # the `cup` editor: the rounds, and the board for the selected one
+│   ├── saved-tracks.ts      # the creator's named tracks in local storage
+│   └── track-editor-model.ts # pure: point edits, value parsing, issue messages
 └── conformance.test.ts
 ```
 
 - The server loop follows Stackles: `setInterval` behind an injected `Scheduler`, a fixed-step accumulator with
   bounded catch-up, and timers cleared in `stop()` and `dispose()`. Tests drive it with a fake clock.
-- Registration: `apps/server/src/experiences.ts`, `apps/web/src/experiences.ts` (controller and display),
+- Registration: `apps/server/src/experiences.ts`, `apps/web/src/experiences.ts` (controller, display and editors),
   `apps/web/src/experience-catalogs.ts`, `apps/display/src/experiences.ts`; and `@vuoo/superautorama` as a
   `workspace:*` dependency of `apps/server`, `apps/web`, `apps/e2e` and `apps/display`.
 
@@ -357,33 +495,109 @@ The renderer is replaceable (p5.js, Pixi, WebGL) without touching the game:
 Replacing the engine means writing one new `Renderer`; adding p5.js or another library also needs an ADR
 (`docs/adr/README.md`).
 
-## 13. Phase 2 (not in the MVP)
+## 13. Power-ups
 
-- **Power-ups**:
-  - **Shield**: protects against bananas.
-  - **Banana**: deslots an opponent.
-  - **Boost**: the car cannot deslot in curves while it lasts.
+Optional: the room turns them on with `powerUps` (off by default, so a room without them races as in §3–§5). The
+rules are in `rules/powerups.ts`; every constant below is a starting value for playtests.
 
-  How they are picked up and triggered is open. The rules should leave room for a per-car "deslot immune" flag
-  and per-lane hazards.
+**Earning.** Each lap a running car completes, except the last, gives it a random power-up if it holds none. A car
+holds at most one. The draw favours cars further back: the weights depend on the car's place among the cars still
+racing (`run` or `off`), taken once every car has moved in that step. A car with nobody still racing strictly ahead
+of it is the leader (a car alone, one with only finished cars ahead, or one tied for the lead); one with nobody
+strictly behind is last; any other is in the middle:
 
-- **Track editor**: a small standalone page to draw a track by clicking, using `rules/track.ts` for validation and
-  `scene.ts` for the preview; it outputs the `track` JSON to paste.
-- **Analog tuning**: a finer slider, or pressure input where the phone supports it.
+| Position | Shield | Banana | Boost |
+| -------- | ------ | ------ | ----- |
+| Leader   | 3      | 0      | 1     |
+| Middle   | 1      | 2      | 2     |
+| Last     | 1      | 2      | 3     |
 
-## 14. Open questions
+The leader never draws a banana: there is nobody ahead to throw it at. The draw uses a random generator kept in the
+race and seeded by the server when the room opens, so the rules stay deterministic for a given seed.
+
+**Using.** The player taps the power-up button on the phone (§4) while racing and on the track (`run`). The
+power-up is spent and its effect starts at once:
+
+- **Shield** (6 s): the next banana the car reaches is removed without effect, and the shield ends.
+- **Banana**: thrown at the nearest car strictly ahead that is still racing (`run` or `off`); among cars level
+  there, the race's generator picks one, so no lane is the usual target. It lands on
+  that car's lane, 600 px ahead of it (one second at `vMax`), and stays there until that car reaches it. Lanes hold
+  one car each, so a banana is a per-lane hazard: only its target can reach it. If the car passes over it above 40%
+  of `vMax` (240 px/s) without a shield, the car deslots (§5) with `cause: 'banana'`; slower, it eases over it.
+  Either way the banana is gone. Bananas are drawn on the big screen, so the target can see it coming and lift.
+  Bananas left when the race ends are cleared. With no car strictly ahead still racing, the command is refused and
+  the car keeps the banana.
+- **Boost** (3 s): the car is deslot-immune: no curve deslot and no warning tell. Bananas still hit it.
+
+Shield and boost run independently; starting one that is already running restarts its time. A finished or DNF car
+loses what it holds and any shield or boost; bananas on its lane stay, without effect, until the race ends.
+
+| Constant            | Start value                  |
+| ------------------- | ---------------------------- |
+| `SHIELD_TICKS`      | 6 s                          |
+| `BOOST_TICKS`       | 3 s                          |
+| `BANANA_LEAD`       | 600 px                       |
+| `BANANA_SAFE_SPEED` | 240 px/s (40% of `vMax`)     |
+| `DRAW_WEIGHTS`      | the table above              |
+
+## 14. Cup
+
+A cup is a series of races on different tracks, back to back, with points per race. The room turns it on with
+`trackPreset: 'cup'` and the `cup` field (§9): 2–8 rounds, each a preset or a drawn track, raced in order. Every
+other setting (lanes, laps, difficulty, end rule, power-ups) is the same for every round. The rules are in
+`rules/cup.ts` and `rules/race.ts`.
+
+```text
+LOBBY (round n) ──Start race──▶ COUNTDOWN ─▶ RACING ─▶ RESULTS (+points) ──10 s──▶ LOBBY (round n + 1)
+                                                           │
+                                                           └─ last round ──▶ PODIUM ──15 s──▶ LOBBY (new cup, round 1)
+```
+
+- **Rounds.** The host starts each round with Start race, as a single race. Between rounds the lobby shows the cup
+  standings and the next track, which the big screen draws.
+- **Abort race** aborts the current round only: no points, and the same round can be started again.
+- **End cup** (host action, with confirmation) ends the cup early, from the lobby, a countdown, a race or the results,
+  of any round, the first included: a round in progress is aborted without points, and the podium shows the
+  standings so far (everyone on 0 before the first round has finished; `rounds` 0 in `cup.finished`). On the podium
+  or in a room without a cup it is `COMMAND_NOT_ALLOWED`.
+- **Podium.** After the last round's results, or End cup, the final standings stay up for 15 s; then the lobby
+  returns with a new cup: round 1, every seated player on 0 points.
+
+**Points.** Each round gives points by race position: 10, 8, 6, 4 and 2 for positions 1 to 5. Cars that share a
+position share its points (1, 1, 3 → 10, 10, 6). Every car in the round's results scores by its position, finished
+or not, so the `first` and `grace` end rules still rank the whole field; a car whose player left the room during the
+round scores 0.
+
+**Standings.** By total points, then most wins, then most second places, and so on (countback); cars still level
+share the position. Every seated player has an entry from the moment they take a lane, on 0 points, so a player who
+joins between rounds starts on 0 and races from the next round. A player who leaves keeps their points under their
+colour, without nickname and id (ADR-0012), as the leaderboard does; one who leaves without points is dropped. A
+player who takes a lane freed by another gets their own entry.
+
+| Constant       | Value              |
+| -------------- | ------------------ |
+| `CUP_POINTS`   | 10, 8, 6, 4, 2     |
+| `PODIUM_TICKS` | 15 s               |
+| Rounds         | 2–8                |
+
+## 15. Open questions
 
 - **O1 — laps against match length.** The default is 7 laps. Laps take a few seconds each at the default
   difficulty, so a race lasts about a minute plus the countdown and results; rooms that want the ticket's 2–3
   minutes raise `laps` (up to 20) or `difficulty`. Check in playtests.
 - **O2 — physics constants.** All values in §5 are starting points.
-- **O3 — power-up details** (§13).
-- **O4 — form labels.** The configuration labels and help (`.meta()`) are English for every locale, because the
-  platform does not localize them yet; CIATEC was asked whether a PR may propose a way to translate them.
-- **O5 — why a track is invalid.** The form does not show `validateTrack`'s reason (see §6); the track editor
-  (§13) is the planned answer.
+- **O3 — power-up details.** Closed: earned per lap, used from the phone, the banana thrown ahead and avoidable
+  (§13). Durations, distances and weights are starting values (see O2).
+- **O4 — form labels.** Closed: the configuration labels, help and option labels are catalog keys (§9, ADR-0018),
+  shown in the creator's language; the track editor names the Track field and its Custom option as the form shows
+  them.
+- **O5 — why a track is invalid.** Closed: the track editor (§6) lists `validateTrack`'s issues in the creator's
+  language and marks where they are. A configuration sent without the editor (raw JSON) is still refused with the
+  field path only.
 
-## 15. MVP acceptance checklist
+## 16. Acceptance checklist
+
+### MVP
 
 - [ ] The creator opens a room; the big screen shows the `classic` track, the QR Code and empty lanes.
 - [ ] 1–5 phones join; each gets a lane and colour, kept across reconnection; a 6th, or more than `lanes`, waits.
@@ -396,6 +610,43 @@ Replacing the engine means writing one new `Renderer`; adding p5.js or another l
 - [ ] Results and the room leaderboard show colour, nickname and times.
 - [ ] All five presets render, including bridges on `figure8` and `grandprix`; an invalid `custom` track is refused
       at room creation.
+- [ ] The track editor draws a custom track in the room-creation form (add, drag, delete, start from a preset,
+      reverse) with points in the order they were added, shows why a track is invalid in both locales, suggests a
+      change towards a valid track that **Apply suggestion** carries out, and the room races on the drawn track.
 - [ ] `throttleMode: 'analog'` shows the slider and drives the car proportionally.
 - [ ] Conformance suite (`runExperienceConformance`), `rules/` unit tests, server tests with a fake clock, and an
       E2E in both locales pass.
+
+### Power-ups and analog tuning
+
+- [ ] With `powerUps` off, nothing about power-ups appears on either screen and the race is as in the MVP.
+- [ ] With `powerUps` on, each completed lap but the last gives a car without one a power-up, shown on its phone
+      and in the standings tower; the leader never gets a banana.
+- [ ] A shield shows a ring for 6 s and absorbs one banana.
+- [ ] A banana lands ahead of the next car still racing, on its lane, and deslots it when passed too fast; lifting
+      below 40% of `vMax` passes it safely. The phone of a car hit by a banana says so.
+- [ ] A boost shows a glow and lets the car take any curve flat out for 3 s.
+- [ ] `throttleMode: 'analog'` slides through 32 steps, and the slider keeps its size off the track, so the level
+      set during the penalty is the one the car comes back with.
+- [ ] Lanes are fair: the same throttle in every lane gives the same race, deslots included; cars level at the line
+      share a position, and a power-up draw or banana target never depends on the lane.
+
+### Cup and saved tracks
+
+- [ ] Choosing a preset in Track previews it in the track editor; Custom shows the drawing board; Cup points to the
+      Cup field.
+- [ ] A drawing saved by name appears in Start from and in the cup editor after a reload, in the same browser;
+      saving an existing name asks first; deleting removes it from both lists; a broken store reads as empty.
+- [ ] The cup editor builds 2–8 rounds from presets, saved tracks and new drawings, previews the selected round,
+      reorders and removes rounds, and lists invalid drawn rounds in both locales; the server refuses an invalid round
+      with its path.
+- [ ] A cup races its rounds in order on their tracks; the big screen names the round and track; results show the
+      points (10-8-6-4-2, shared on ties, 0 for a player who left); the lobby shows the standings and the next track.
+- [ ] Abort race reruns the same round without points; End cup goes to the podium with the standings so far, from any
+      round (the first included), and is refused outside a cup.
+- [ ] After the last round the podium shows the final standings for 15 s, then a new cup starts at round 1 on 0
+      points.
+- [ ] A player who joins between rounds starts on 0 points; one who leaves keeps their points under their colour.
+- [ ] The phone shows the round, the player's cup points and position, the points scored in a round and the final
+      cup position.
+- [ ] A room without a cup races exactly as before.

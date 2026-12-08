@@ -196,12 +196,18 @@ importers:
 
   apps/display:
     dependencies:
+      '@vuoo/bandeja':
+        specifier: workspace:*
+        version: link:../../experiences/bandeja
       '@vuoo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@vuoo/experience-sdk':
         specifier: workspace:*
         version: link:../../packages/experience-sdk
+      '@vuoo/firewater':
+        specifier: workspace:*
+        version: link:../../experiences/firewater
       '@vuoo/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -251,6 +257,15 @@ importers:
 
   apps/e2e:
     dependencies:
+      '@vuoo/tictaccrazy':
+        specifier: workspace:*
+        version: link:../../experiences/tictaccrazy
+      '@vuoo/bandeja':
+        specifier: workspace:*
+        version: link:../../experiences/bandeja
+      '@vuoo/firewater':
+        specifier: workspace:*
+        version: link:../../experiences/firewater
       '@vuoo/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -263,9 +278,6 @@ importers:
       '@vuoo/typeshot':
         specifier: workspace:*
         version: link:../../experiences/typeshot
-      '@vuoo/tictaccrazy':
-        specifier: workspace:*
-        version: link:../../experiences/tictaccrazy
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -276,6 +288,12 @@ importers:
 
   apps/server:
     dependencies:
+      '@vuoo/tictaccrazy':
+        specifier: workspace:*
+        version: link:../../experiences/tictaccrazy
+      '@vuoo/bandeja':
+        specifier: workspace:*
+        version: link:../../experiences/bandeja
       '@vuoo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
@@ -285,6 +303,9 @@ importers:
       '@vuoo/experience-sdk':
         specifier: workspace:*
         version: link:../../packages/experience-sdk
+      '@vuoo/firewater':
+        specifier: workspace:*
+        version: link:../../experiences/firewater
       '@vuoo/multiplayer-core':
         specifier: workspace:*
         version: link:../../packages/multiplayer-core
@@ -297,9 +318,6 @@ importers:
       '@vuoo/typeshot':
         specifier: workspace:*
         version: link:../../experiences/typeshot
-      '@vuoo/tictaccrazy':
-        specifier: workspace:*
-        version: link:../../experiences/tictaccrazy
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -337,12 +355,21 @@ importers:
 
   apps/web:
     dependencies:
+      '@vuoo/tictaccrazy':
+        specifier: workspace:*
+        version: link:../../experiences/tictaccrazy
+      '@vuoo/bandeja':
+        specifier: workspace:*
+        version: link:../../experiences/bandeja
       '@vuoo/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
       '@vuoo/experience-sdk':
         specifier: workspace:*
         version: link:../../packages/experience-sdk
+      '@vuoo/firewater':
+        specifier: workspace:*
+        version: link:../../experiences/firewater
       '@vuoo/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -361,9 +388,6 @@ importers:
       '@vuoo/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      '@vuoo/tictaccrazy':
-        specifier: workspace:*
-        version: link:../../experiences/tictaccrazy
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -395,6 +419,54 @@ importers:
       vite:
         specifier: 8.3.5
         version: 8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
+
+  experiences/tictaccrazy:
+    dependencies:
+      '@vuoo/experience-sdk':
+        specifier: workspace:*
+        version: link:../../packages/experience-sdk
+      '@vuoo/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
+
+  experiences/bandeja:
+    dependencies:
+      '@vuoo/experience-sdk':
+        specifier: workspace:*
+        version: link:../../packages/experience-sdk
+      '@vuoo/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
+
+  experiences/firewater:
+    dependencies:
+      '@vuoo/experience-sdk':
+        specifier: workspace:*
+        version: link:../../packages/experience-sdk
+      '@vuoo/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      happy-dom:
+        specifier: 21.0.4
+        version: 21.0.4
 
   experiences/stackles:
     dependencies:
@@ -445,22 +517,6 @@ importers:
         version: 21.0.4
 
   experiences/typeshot:
-    dependencies:
-      '@vuoo/experience-sdk':
-        specifier: workspace:*
-        version: link:../../packages/experience-sdk
-      '@vuoo/i18n':
-        specifier: workspace:*
-        version: link:../../packages/i18n
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-    devDependencies:
-      happy-dom:
-        specifier: 21.0.4
-        version: 21.0.4
-
-  experiences/tictaccrazy:
     dependencies:
       '@vuoo/experience-sdk':
         specifier: workspace:*

@@ -9,4 +9,6 @@ export const experienceUis: ExperienceUiRegistry = {
   'vuoo.typeshot': () => import('@vuoo/typeshot/display'),
   'vuoo.stackles': () => import('@vuoo/stackles/display'),
   'vuoo.superautorama': () => import('@vuoo/superautorama/display'),
+  'vuoo.bandeja': () => import('@vuoo/bandeja/display'),
+  'vuoo.firewater': () => import('@vuoo/firewater/display'),
 };

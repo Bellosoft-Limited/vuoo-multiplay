@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildConfig, configFieldsFrom, initialConfigValues } from './config-form.js';
+import {
+  buildConfig,
+  configFieldsFrom,
+  initialConfigValues,
+  localizeConfigFields,
+  parsedConfigValues,
+  parseJsonText,
+} from './config-form.js';
 import { createAdminTranslator } from './i18n.js';
 
 // Configuration form built from the experience's JSON Schema (ADR-0009).
@@ -45,6 +52,26 @@ describe('configFieldsFrom', () => {
       ['sound', 'boolean', false, 'sound'],
       ['when', 'json', false, 'when'],
     ]);
+  });
+
+  it('reads the editor a JSON field names in x-vuoo-editor; ignores an unsafe one (ADR-0017)', () => {
+    const fields = configFieldsFrom({
+      properties: {
+        track: { type: 'object', 'x-vuoo-editor': 'track' },
+        laps: { type: 'integer', 'x-vuoo-editor': 'laps-picker' },
+        bad: { type: 'object', 'x-vuoo-editor': '<img src=x>' },
+        odd: { type: 'object', 'x-vuoo-editor': { name: 'track' } },
+        plain: { type: 'object' },
+      },
+    });
+    expect(fields.map((f) => [f.name, f.kind, f.editor])).toEqual([
+      ['track', 'json', 'track'],
+      ['laps', 'integer', undefined],
+      ['bad', 'json', undefined],
+      ['odd', 'json', undefined],
+      ['plain', 'json', undefined],
+    ]);
+    expect(fields[2]).not.toHaveProperty('editor');
   });
 
   it('a schema without properties generates no fields', () => {
@@ -122,5 +149,85 @@ describe('buildConfig', () => {
       ok: true,
       config: { title: 'ok', mode: 'slow', sound: true, extra: [1] },
     });
+  });
+});
+
+describe('parsedConfigValues and parseJsonText (ADR-0017)', () => {
+  const t = createAdminTranslator('en-GB');
+
+  it('returns only the fields that parse now', () => {
+    const fields = configFieldsFrom({
+      properties: {
+        laps: { type: 'integer', minimum: 1 },
+        mode: { type: 'string', enum: ['fast', 'slow'] },
+        sound: { type: 'boolean' },
+        track: {},
+        note: { type: 'string' },
+      },
+      required: ['mode'],
+    });
+    expect(
+      parsedConfigValues(
+        fields,
+        { laps: '0', mode: 'fast', sound: true, track: '{"a":1}', note: '' },
+        t,
+      ),
+    ).toEqual({ mode: 'fast', sound: true, track: { a: 1 } });
+  });
+
+  it('parses JSON text, undefined when empty or invalid', () => {
+    expect(parseJsonText('{"points":[1,2]}')).toEqual({ points: [1, 2] });
+    expect(parseJsonText('null')).toBeNull();
+    expect(parseJsonText('  ')).toBeUndefined();
+    expect(parseJsonText('{')).toBeUndefined();
+  });
+});
+
+describe('configuration form texts (ADR-0018)', () => {
+  const schema = {
+    type: 'object',
+    properties: {
+      mode: {
+        type: 'string',
+        enum: ['slow', 'fast', 'warp'],
+        title: 'fixture.config.mode.title',
+        description: 'fixture.config.mode.description',
+        'x-vuoo-option-labels': {
+          slow: 'fixture.config.mode.option.slow',
+          fast: 'fixture.config.mode.option.fast',
+          gone: 'fixture.config.mode.option.gone',
+          constructor: 4,
+        },
+      },
+      rounds: { type: 'integer', title: 'Rounds' },
+    },
+  };
+  const catalog: Record<string, string> = {
+    'fixture.config.mode.title': 'Mode',
+    'fixture.config.mode.description': 'How fast.',
+    'fixture.config.mode.option.slow': 'Slow',
+  };
+  const resolve = (text: string) => catalog[text] ?? text;
+
+  it('reads the option labels of the options the field has, and nothing else', () => {
+    const [mode] = configFieldsFrom(schema);
+    expect(mode?.optionLabels).toEqual({
+      slow: 'fixture.config.mode.option.slow',
+      fast: 'fixture.config.mode.option.fast',
+    });
+  });
+
+  it('resolves labels, help and option labels, keeping any other text as it is', () => {
+    const [mode, rounds] = localizeConfigFields(configFieldsFrom(schema), resolve);
+    expect(mode).toMatchObject({
+      label: 'Mode',
+      description: 'How fast.',
+      // A key the catalogs lack stays as it is; an option without a label has none (the form shows its value).
+      optionLabels: { slow: 'Slow', fast: 'fixture.config.mode.option.fast' },
+    });
+    expect(mode?.optionLabels).not.toHaveProperty('warp');
+    // A plain label (an experience that has no keys) is unchanged.
+    expect(rounds).toMatchObject({ label: 'Rounds' });
+    expect(rounds).not.toHaveProperty('description');
   });
 });

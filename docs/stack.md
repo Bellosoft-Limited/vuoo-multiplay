@@ -36,8 +36,8 @@ apps/web, display ← contracts, ui, realtime-client, experience-sdk (client) an
 experiences/*     ← experience-sdk, i18n; UIs use the `mount` contract in plain DOM, with no React or ui (ADR-0009)
 ```
 
-- `apps/server` imports only the `server` entrypoint of each experience; the web apps import only `display` or
-  `controller`, always through dynamic `import()` from the app's registry (ADR-0009).
+- `apps/server` imports only the `server` entrypoint of each experience; the web apps import only `display`,
+  `controller` or `editors` (ADR-0017), always through dynamic `import()` from the app's registry (ADR-0009).
 - `domain`, `multiplayer-core` and `experience-sdk` do not import Fastify, `ws`, a database driver, React or
   transport-specific Node.js APIs.
 - The rule is verified by lint (`no-restricted-imports`), not by convention. Full ring table:
@@ -218,7 +218,8 @@ The core is implemented by the application, in two parts:
   `host` (ADR-0008). The creator credential is single-use (ADR-0004), so each connection requests another through
   `POST .../realtime-credential`.
 - **Room creation form:** the experience's `configurationSchema` arrives as JSON Schema and the form is built from
-  it; the server keeps validating. QR Codes are SVG generated in the browser with `qrcode-generator`, only from the
+  it; a field that names an editor (`x-vuoo-editor`) mounts the game's editor from `experienceConfigEditors`, with
+  the JSON text area as fallback (ADR-0017). The server keeps validating. QR Codes are SVG generated in the browser with `qrcode-generator`, only from the
   join URL.
 - Local state is always replaceable by the server snapshot; no component computes results or scores with authority.
 

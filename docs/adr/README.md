@@ -14,7 +14,7 @@ The other docs describe how the system **is**; ADRs explain **why** it is that w
 | [0005](0005-identity-and-sign-in.md) | Identity and sign-in | Accepted |
 | [0006](0006-rooms-lifecycle-visibility-and-limits.md) | Rooms: lifecycle, visibility and limits | Accepted |
 | [0007](0007-experience-runtime-in-process.md) | Experience Runtime in process | Accepted |
-| [0008](0008-experience-presentation-and-open-room-runs-its-game.md) | Experience presentation; an open room runs its game | Accepted; `optional` superseded by 0016 |
+| [0008](0008-experience-presentation-and-open-room-runs-its-game.md) | Experience presentation; an open room runs its game | Accepted; `optional` superseded by 0016; host action placement by 0019 |
 | [0009](0009-web-apps-and-experience-ui-loading.md) | Web apps and experience UI loading | Accepted |
 | [0010](0010-persistence-postgresql-and-drizzle.md) | Persistence with PostgreSQL and Drizzle | Accepted |
 | [0011](0011-localization-model.md) | Localization model | Accepted |
@@ -23,6 +23,9 @@ The other docs describe how the system **is**; ADRs explain **why** it is that w
 | [0014](0014-continuous-integration.md) | Continuous integration | Accepted |
 | [0015](0015-capacity-testing.md) | Capacity testing with our own script | Accepted |
 | [0016](0016-two-presentation-modes.md) | Two presentation modes: with or without a big screen | Accepted |
+| [0017](0017-experience-configuration-editors.md) | Experiences may supply editors for their configuration fields | Accepted |
+| [0018](0018-localized-configuration-labels.md) | Configuration form labels are keys of the experience catalogs | Accepted |
+| [0019](0019-host-actions-on-the-creators-big-screen.md) | Host actions also on the creator's big screen | Proposed |
 
 ## When to write an ADR
 

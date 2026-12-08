@@ -56,6 +56,8 @@ function boundaries(allowedInternal, { core = false, extra = [] } = {}) {
     'controller',
     'typeshot',
     'stackles',
+    'superautorama',
+    'firewater',
   ]
     .filter((p) => !allowedInternal.includes(p))
     .map((p) => `@vuoo/${p}`);
@@ -174,7 +176,16 @@ export default defineConfig(
           message: 'Web apps use only @vuoo/experience-sdk/client (docs/stack.md §2).',
         },
         {
-          group: ['@vuoo/typeshot', '@vuoo/typeshot/*', '@vuoo/stackles', '@vuoo/stackles/*'],
+          group: [
+            '@vuoo/typeshot',
+            '@vuoo/typeshot/*',
+            '@vuoo/stackles',
+            '@vuoo/stackles/*',
+            '@vuoo/superautorama',
+            '@vuoo/superautorama/*',
+            '@vuoo/firewater',
+            '@vuoo/firewater/*',
+          ],
           message: 'Experience UIs only through import() in the app registry (ADR-0009).',
         },
       ],

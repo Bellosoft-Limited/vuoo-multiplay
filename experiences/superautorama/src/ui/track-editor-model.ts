@@ -1,0 +1,268 @@
+// The track editor's model (GDD §6, "Track editor"): pure functions over the list of control points, so every
+// edit can be tested without a DOM. Points are integers inside the 1600 × 900 space, in race order; the first one
+// is the start/finish line. The editor only helps to fill the `track` field: the server validates it again.
+import type { SuperautoramaKey } from '../catalogs.js';
+import {
+  CUP_ROUNDS,
+  MAX_LANES,
+  superautoramaConfigurationSchema,
+  TRACK_CHOICES,
+  TRACK_NAME_LENGTH,
+  TRACK_PRESET_NAMES,
+  TRACK_SPACE,
+  type TrackChoice,
+  type TrackPresetName,
+} from '../contracts.js';
+import {
+  buildTrack,
+  TRACK_LIMITS,
+  traceTrack,
+  type TrackGeometry,
+  type TrackIssue,
+  type TrackIssueCode,
+  type TrackPointTuple,
+} from '../rules/track.js';
+import { TRACK_PRESETS } from '../rules/tracks/index.js';
+
+export type EditorPoint = readonly [x: number, y: number];
+
+/** What the editor puts in the `track` field. */
+export interface TrackValue {
+  points: [number, number][];
+}
+
+/** Lanes when the form's `lanes` field is empty or does not parse: the schema default. */
+export const DEFAULT_LANES = superautoramaConfigurationSchema.parse({}).lanes;
+
+const clamp = (value: number, max: number): number => Math.min(max, Math.max(0, Math.round(value)));
+
+/** A point rounded to whole virtual pixels and moved inside the space. */
+export function clampPoint(x: number, y: number): EditorPoint {
+  return [clamp(x, TRACK_SPACE.width), clamp(y, TRACK_SPACE.height)];
+}
+
+/**
+ * The points of an untrusted field value (`{ points: [[x, y], …] }`), clamped and rounded; an empty list when the
+ * value is not of that shape, has non-finite numbers or more points than a track may have.
+ */
+export function parseTrackValue(value: unknown): EditorPoint[] {
+  if (typeof value !== 'object' || value === null) return [];
+  const points: unknown = (value as { points?: unknown }).points;
+  if (!Array.isArray(points) || points.length > TRACK_LIMITS.maxPoints) return [];
+  const parsed: EditorPoint[] = [];
+  for (const point of points as unknown[]) {
+    if (!Array.isArray(point) || point.length !== 2) return [];
+    const [x, y] = point as unknown[];
+    if (typeof x !== 'number' || typeof y !== 'number') return [];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return [];
+    parsed.push(clampPoint(x, y));
+  }
+  return parsed;
+}
+
+/** The field value for the points: `undefined` (an empty field) when there are none. */
+export function toTrackValue(points: readonly EditorPoint[]): TrackValue | undefined {
+  if (points.length === 0) return undefined;
+  return { points: points.map(([x, y]) => [Math.round(x), Math.round(y)]) };
+}
+
+/**
+ * Adds a point after the last one, so the race order is always the order the points were added in (the loop closes
+ * from the new last point back to point 1). Returns `null` when the track already has the most points.
+ */
+export function addPoint(
+  points: readonly EditorPoint[],
+  at: EditorPoint,
+): { points: EditorPoint[]; index: number } | null {
+  if (points.length >= TRACK_LIMITS.maxPoints) return null;
+  return { points: [...points, clampPoint(at[0], at[1])], index: points.length };
+}
+
+/** Inserts a point between point `after` and the next one (a suggestion the researcher applied). */
+export function insertPoint(
+  points: readonly EditorPoint[],
+  after: number,
+  at: EditorPoint,
+): EditorPoint[] {
+  if (points.length >= TRACK_LIMITS.maxPoints || after < 0 || after >= points.length) {
+    return [...points];
+  }
+  return [...points.slice(0, after + 1), clampPoint(at[0], at[1]), ...points.slice(after + 1)];
+}
+
+export function movePoint(
+  points: readonly EditorPoint[],
+  index: number,
+  to: EditorPoint,
+): EditorPoint[] {
+  if (index < 0 || index >= points.length) return [...points];
+  return points.map((point, i) => (i === index ? clampPoint(to[0], to[1]) : point));
+}
+
+/** Moves a point by `dx`, `dy` virtual pixels (arrow keys), staying inside the space. */
+export function nudgePoint(
+  points: readonly EditorPoint[],
+  index: number,
+  dx: number,
+  dy: number,
+): EditorPoint[] {
+  const point = points[index];
+  return point ? movePoint(points, index, [point[0] + dx, point[1] + dy]) : [...points];
+}
+
+export function deletePoint(points: readonly EditorPoint[], index: number): EditorPoint[] {
+  return points.filter((_, i) => i !== index);
+}
+
+/** The same loop raced the other way round, from the same start/finish point. */
+export function reverseDirection(points: readonly EditorPoint[]): EditorPoint[] {
+  const [first, ...rest] = points;
+  return first ? [first, ...rest.reverse()] : [];
+}
+
+/** A copy of a built-in track's points, to start from. */
+export function presetPoints(name: TrackPresetName): EditorPoint[] {
+  return TRACK_PRESETS[name].points.map(([x, y]) => clampPoint(x, y));
+}
+
+/**
+ * The virtual point under a pointer, for a surface at `rect` that shows the space letterboxed (scaled to fit and
+ * centred), clamped to the space. `null` while the surface has no size.
+ */
+export function screenToSpace(
+  clientX: number,
+  clientY: number,
+  rect: {
+    readonly left: number;
+    readonly top: number;
+    readonly width: number;
+    readonly height: number;
+  },
+): EditorPoint | null {
+  if (!(rect.width > 0) || !(rect.height > 0)) return null;
+  const scale = Math.min(rect.width / TRACK_SPACE.width, rect.height / TRACK_SPACE.height);
+  const offsetX = (rect.width - TRACK_SPACE.width * scale) / 2;
+  const offsetY = (rect.height - TRACK_SPACE.height * scale) / 2;
+  return clampPoint(
+    (clientX - rect.left - offsetX) / scale,
+    (clientY - rect.top - offsetY) / scale,
+  );
+}
+
+/** The `lanes` field of the form, or the default when it is empty or out of range. */
+export function lanesOf(values: Readonly<Record<string, unknown>>): number {
+  const lanes = values.lanes;
+  return typeof lanes === 'number' && Number.isInteger(lanes) && lanes >= 1 && lanes <= MAX_LANES
+    ? lanes
+    : DEFAULT_LANES;
+}
+
+/** Track when the form's field is empty: the schema default. */
+export const DEFAULT_TRACK_CHOICE = superautoramaConfigurationSchema.parse({}).trackPreset;
+
+/** What the form's Track field selects: a preset, `custom` or `cup`; the default when it is empty or unknown. */
+export function trackChoiceOf(values: Readonly<Record<string, unknown>>): TrackChoice {
+  const choice = values.trackPreset;
+  return typeof choice === 'string' && (TRACK_CHOICES as readonly string[]).includes(choice)
+    ? (choice as TrackChoice)
+    : DEFAULT_TRACK_CHOICE;
+}
+
+/** A round of a cup in the cup editor (GDD §14): a preset, or a drawn track with its name. */
+export type EditorRound =
+  | { readonly kind: 'preset'; readonly preset: TrackPresetName }
+  | { readonly kind: 'drawn'; readonly name: string; readonly points: readonly EditorPoint[] };
+
+/** What the cup editor puts in the `cup` field. */
+export interface CupValue {
+  rounds: ({ preset: TrackPresetName } | { name: string; points: [number, number][] })[];
+}
+
+/**
+ * The rounds of an untrusted `cup` field value, at most `CUP_ROUNDS.max`; a round that is not a known preset or a
+ * named list of points is left out. Names are cut to the longest allowed.
+ */
+export function parseCupValue(value: unknown): EditorRound[] {
+  if (typeof value !== 'object' || value === null) return [];
+  const rounds: unknown = (value as { rounds?: unknown }).rounds;
+  if (!Array.isArray(rounds)) return [];
+  const parsed: EditorRound[] = [];
+  for (const round of (rounds as unknown[]).slice(0, CUP_ROUNDS.max)) {
+    if (typeof round !== 'object' || round === null) continue;
+    const { preset, name } = round as { preset?: unknown; name?: unknown };
+    if (typeof preset === 'string' && (TRACK_PRESET_NAMES as readonly string[]).includes(preset)) {
+      parsed.push({ kind: 'preset', preset: preset as TrackPresetName });
+    } else if (typeof name === 'string') {
+      parsed.push({
+        kind: 'drawn',
+        name: name.slice(0, TRACK_NAME_LENGTH.max),
+        points: parseTrackValue(round),
+      });
+    }
+  }
+  return parsed;
+}
+
+/** The field value for the rounds: `undefined` (an empty field) when there are none. */
+export function toCupValue(rounds: readonly EditorRound[]): CupValue | undefined {
+  if (rounds.length === 0) return undefined;
+  return {
+    rounds: rounds.map((round) =>
+      round.kind === 'preset'
+        ? { preset: round.preset }
+        : {
+            name: round.name.trim(),
+            points: round.points.map(([x, y]): [number, number] => [Math.round(x), Math.round(y)]),
+          },
+    ),
+  };
+}
+
+/** Issues after which building the full geometry would be slow (folds, tangles) or meaningless. */
+const UNBUILDABLE: readonly TrackIssueCode[] = ['POINT_COUNT', 'NOT_FINITE', 'TOO_LONG'];
+const NO_CROSSINGS: readonly TrackIssueCode[] = ['TOO_TIGHT', 'TOO_MANY_CROSSINGS'];
+
+/**
+ * The geometry to preview for points that `validateTrack` judged with `issues`: the full track (with bridges) when
+ * it is cheap to build, the track without crossings when it folds or tangles, and `null` when there is nothing to
+ * build (too few points) or it would be too long to sample while dragging.
+ */
+export function previewGeometry(
+  points: readonly EditorPoint[],
+  lanes: number,
+  issues: readonly TrackIssue[],
+): TrackGeometry | null {
+  const codes = issues.map((issue) => issue.code);
+  if (codes.some((code) => UNBUILDABLE.includes(code))) return null;
+  const spec = { points: points as readonly TrackPointTuple[] };
+  try {
+    return codes.some((code) => NO_CROSSINGS.includes(code))
+      ? traceTrack(spec, lanes)
+      : buildTrack(spec, lanes);
+  } catch {
+    return null;
+  }
+}
+
+/** Catalog key of each issue; the issue's `params` fill it. */
+export const ISSUE_KEYS: Readonly<Record<TrackIssueCode, SuperautoramaKey>> = {
+  POINT_COUNT: 'superautorama.editor.issue.pointCount',
+  NOT_FINITE: 'superautorama.editor.issue.notFinite',
+  TOO_LONG: 'superautorama.editor.issue.tooLong',
+  TOO_SHORT: 'superautorama.editor.issue.tooShort',
+  OUT_OF_BOUNDS: 'superautorama.editor.issue.outOfBounds',
+  TOO_TIGHT: 'superautorama.editor.issue.tooTight',
+  TOO_MANY_CROSSINGS: 'superautorama.editor.issue.tooManyCrossings',
+  CROSSING_ANGLE: 'superautorama.editor.issue.crossingAngle',
+  CROSSING_IN_CURVE: 'superautorama.editor.issue.crossingInCurve',
+  CROSSING_NEAR_START: 'superautorama.editor.issue.crossingNearStart',
+  OVERLAP: 'superautorama.editor.issue.overlap',
+};
+
+/** The catalog message for an issue, with its parameters. */
+export function issueMessage(issue: TrackIssue): {
+  key: SuperautoramaKey;
+  params: Readonly<Record<string, number>>;
+} {
+  return { key: ISSUE_KEYS[issue.code], params: issue.params };
+}

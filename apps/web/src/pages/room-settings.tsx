@@ -4,7 +4,6 @@ import type {
   RoomJoinLinkResponse,
   RoomSummary,
 } from '@vuoo/contracts';
-import { createTranslator } from '@vuoo/i18n';
 import { realtimeUrl } from '@vuoo/realtime-client';
 import { Alert, AlertDescription, Button, ConfirmDialog, Label } from '@vuoo/ui';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -12,8 +11,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createAdminSession, type AdminSession } from '../admin-session.js';
 import { ApiError, describeApiError } from '../api.js';
 import { useAuth } from '../auth.js';
-import { loadExperienceCatalogs, type ExperienceCatalogUi } from '../experience-catalogs.js';
-import { useT, useUiLocale } from '../i18n.js';
+import { runHostAction, useGameLabel } from '../host-actions.js';
+import { useT } from '../i18n.js';
 import { ROOM_ACTION_COPY } from '../room-actions.js';
 import { JoinPanel } from './join-panel.js';
 import { PairingPanel } from './pairing-panel.js';
@@ -36,7 +35,6 @@ interface RoomSettingsProps {
 export function RoomSettings({ room, experience, onClose, onChanged }: RoomSettingsProps) {
   const { api, handleError } = useAuth();
   const t = useT();
-  const { locale } = useUiLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [link, setLink] = useState<RoomJoinLinkResponse | null>(null);
@@ -45,9 +43,9 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [gameText, setGameText] = useState<ExperienceCatalogUi | undefined>();
   const [host, setHost] = useState<AdminSession | null>(null);
   const actions = experience?.hostActions ?? [];
+  const gameLabel = useGameLabel(room.experienceKey, actions.length > 0);
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -62,10 +60,6 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
   // The game's host actions travel on a host connection, like any host command (deduplication, limits, ADR-0008).
   useEffect(() => {
     if (actions.length === 0) return undefined;
-    let active = true;
-    void loadExperienceCatalogs([room.experienceKey]).then((loaded) => {
-      if (active) setGameText(loaded[room.experienceKey]);
-    });
     const session = createAdminSession({
       url: realtimeUrl(window.location, import.meta.env.VITE_REALTIME_URL as string | undefined),
       fetchCredential: () => api.issueRealtimeCredential(room.id),
@@ -74,13 +68,9 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
     session.start();
     setHost(session);
     return () => {
-      active = false;
       session.stop();
     };
-  }, [actions.length, api, room.id, room.experienceKey]);
-
-  const gameT = gameText ? createTranslator(locale, gameText.catalogs) : undefined;
-  const gameLabel = (key: string) => (gameT?.has(key) ? gameT(key) : key);
+  }, [actions.length, api, room.id]);
 
   async function run(work: () => Promise<void>) {
     setBusy(true);
@@ -120,10 +110,8 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
     } else {
       const { action } = confirming;
       void run(async () => {
-        const session = host?.client.createUiSession();
-        const result = session ? await session.context.sendCommand(action.command, {}) : null;
-        session?.close();
-        if (!result?.ok) throw new ApiError(0, 'NETWORK_ERROR');
+        if (!host) throw new ApiError(0, 'NETWORK_ERROR');
+        await runHostAction(host.client, action.command);
         setNotice(gameLabel(action.label));
       });
     }
