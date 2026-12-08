@@ -53,23 +53,23 @@ export interface Match {
 function headline(options: MatchOptions): string {
   const { state, myIndex, t } = options;
   const me = state.players[myIndex];
-  if (state.series?.over && !state.series.champion) return t('alinhamania.game.seriesDraw');
-  if (state.draw) return t(state.series ? 'alinhamania.game.matchDraw' : 'alinhamania.game.draw');
+  if (state.series?.over && !state.series.champion) return t('tictaccrazy.game.seriesDraw');
+  if (state.draw) return t(state.series ? 'tictaccrazy.game.matchDraw' : 'tictaccrazy.game.draw');
   if (state.winner) {
     const team = state.winner.team;
-    if (state.series?.champion) return t('alinhamania.game.seriesWin', { team });
-    if (state.endedBy === 'limit') return t('alinhamania.game.limitWin', { team });
-    return t(state.series ? 'alinhamania.game.matchWin' : 'alinhamania.game.win', { team });
+    if (state.series?.champion) return t('tictaccrazy.game.seriesWin', { team });
+    if (state.endedBy === 'limit') return t('tictaccrazy.game.limitWin', { team });
+    return t(state.series ? 'tictaccrazy.game.matchWin' : 'tictaccrazy.game.win', { team });
   }
-  if (options.isPlayer && me && me.side === null) return t('alinhamania.game.watching');
+  if (options.isPlayer && me && me.side === null) return t('tictaccrazy.game.watching');
   if (state.phase === 'playing' && myIndex >= 0 && state.turn === myIndex) {
-    return t('alinhamania.game.yourTurn');
+    return t('tictaccrazy.game.yourTurn');
   }
   const mover = state.turn === null ? undefined : state.players[state.turn];
   const name = mover
-    ? `${mover.nickname}${mover.bot ? ` ${t('alinhamania.lobby.bot.label')}` : ''}`
+    ? `${mover.nickname}${mover.bot ? ` ${t('tictaccrazy.lobby.bot.label')}` : ''}`
     : '';
-  return t('alinhamania.game.turnOf', { nickname: name });
+  return t('tictaccrazy.game.turnOf', { nickname: name });
 }
 
 export function renderMatch(doc: Document, options: MatchOptions): Match {
@@ -77,13 +77,13 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
   const me = state.players[myIndex];
   const myTurn = state.phase === 'playing' && myIndex >= 0 && state.turn === myIndex;
   const nodes: HTMLElement[] = [el(doc, 'p', 'vm-headline', headline(options))];
-  if (me?.side) nodes.push(el(doc, 'p', 'vm-muted', t('alinhamania.game.team', { team: me.side })));
+  if (me?.side) nodes.push(el(doc, 'p', 'vm-muted', t('tictaccrazy.game.team', { team: me.side })));
   nodes.push(
     el(
       doc,
       'p',
       'vm-win-length',
-      t('alinhamania.game.winLength', { length: winLengthFor(state.size) }),
+      t('tictaccrazy.game.winLength', { length: winLengthFor(state.size) }),
     ),
   );
   if (state.game === 'ghost') {
@@ -92,7 +92,7 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
         doc,
         'p',
         'vm-win-length',
-        t('alinhamania.game.keeps', { count: marksPerTeam(state.size) }),
+        t('tictaccrazy.game.keeps', { count: marksPerTeam(state.size) }),
       ),
     );
   }
@@ -102,13 +102,13 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
   if (state.phase === 'playing' && state.turnEndsInMs !== null) {
     timer = createTimer(
       doc,
-      (seconds) => t('alinhamania.game.timeLeft', { seconds }),
+      (seconds) => t('tictaccrazy.game.timeLeft', { seconds }),
       urgentAt(state.turnSeconds, FAST_URGENT_SECONDS),
     );
     nodes.push(timer.node);
   } else if (state.phase === 'finished' && state.turnEndsInMs !== null) {
     // Between two matches of a series: the next one starts by itself when this countdown ends.
-    timer = createTimer(doc, (seconds) => t('alinhamania.game.nextIn', { seconds }), -1);
+    timer = createTimer(doc, (seconds) => t('tictaccrazy.game.nextIn', { seconds }), -1);
     nodes.push(timer.node);
   }
   const board: BoardLike =
@@ -137,12 +137,12 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
   if (options.isPlayer) {
     nodes.push(
       createToggle(doc, {
-        label: t('alinhamania.game.preview'),
+        label: t('tictaccrazy.game.preview'),
         checked: options.preview.enabled,
         onChange: options.preview.onChange,
       }).node,
       createToggle(doc, {
-        label: t('alinhamania.game.sound'),
+        label: t('tictaccrazy.game.sound'),
         checked: options.sound.enabled,
         onChange: options.sound.onChange,
       }).node,
@@ -153,7 +153,7 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
     if (state.phase === 'finished' && state.series && !state.series.over) {
       controls.append(
         button(doc, {
-          label: t('alinhamania.host.nextMatch'),
+          label: t('tictaccrazy.host.nextMatch'),
           variant: 'primary',
           onClick: options.actions.nextMatch,
         }),
@@ -161,13 +161,13 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
     }
     controls.append(
       button(doc, {
-        label: t('alinhamania.host.restart'),
+        label: t('tictaccrazy.host.restart'),
         onClick: () => {
           options.actions.confirmHostAction('restart');
         },
       }),
       button(doc, {
-        label: t('alinhamania.host.backToLobby'),
+        label: t('tictaccrazy.host.backToLobby'),
         onClick: () => {
           options.actions.confirmHostAction('backToLobby');
         },

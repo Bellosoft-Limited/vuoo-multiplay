@@ -1,4 +1,4 @@
-// Alinha Mania server module: all authority lives here. The player sends only intentions (pick a side, push through
+// Tic-Tac-Crazy server module: all authority lives here. The player sends only intentions (pick a side, push through
 // an edge); the server validates the turn, applies the rules and publishes the result. State lives only in instance
 // memory and is published only through the SDK context.
 import {

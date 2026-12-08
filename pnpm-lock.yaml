@@ -263,9 +263,9 @@ importers:
       '@vuoo/typeshot':
         specifier: workspace:*
         version: link:../../experiences/typeshot
-      '@vuoo/alinhamania':
+      '@vuoo/tictaccrazy':
         specifier: workspace:*
-        version: link:../../experiences/alinhamania
+        version: link:../../experiences/tictaccrazy
     devDependencies:
       '@playwright/test':
         specifier: 1.64.0
@@ -297,9 +297,9 @@ importers:
       '@vuoo/typeshot':
         specifier: workspace:*
         version: link:../../experiences/typeshot
-      '@vuoo/alinhamania':
+      '@vuoo/tictaccrazy':
         specifier: workspace:*
-        version: link:../../experiences/alinhamania
+        version: link:../../experiences/tictaccrazy
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -361,9 +361,9 @@ importers:
       '@vuoo/ui':
         specifier: workspace:*
         version: link:../../packages/ui
-      '@vuoo/alinhamania':
+      '@vuoo/tictaccrazy':
         specifier: workspace:*
-        version: link:../../experiences/alinhamania
+        version: link:../../experiences/tictaccrazy
       react:
         specifier: 19.3.1
         version: 19.3.1
@@ -460,7 +460,7 @@ importers:
         specifier: 21.0.4
         version: 21.0.4
 
-  experiences/alinhamania:
+  experiences/tictaccrazy:
     dependencies:
       '@vuoo/experience-sdk':
         specifier: workspace:*

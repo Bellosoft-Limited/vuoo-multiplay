@@ -1,7 +1,7 @@
 // Per-player preferences kept in the browser, never on the server: nobody else sees them. If the browser refuses
 // storage (private mode, blocked cookies) the choice lasts until the page is reloaded.
-const PREVIEW_KEY = 'alinhamania.preview';
-const SOUND_KEY = 'alinhamania.sound';
+const PREVIEW_KEY = 'tictaccrazy.preview';
+const SOUND_KEY = 'tictaccrazy.sound';
 
 export interface Preference {
   get(): boolean;

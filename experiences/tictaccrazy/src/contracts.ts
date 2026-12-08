@@ -1,4 +1,4 @@
-// Alinha Mania contracts under the `alinhamania.*` namespace: configuration, commands, events and states.
+// Tic-Tac-Crazy contracts under the `tictaccrazy.*` namespace: configuration, commands, events and states.
 // Schemas and types only, no game rules: UIs import from here without pulling in server code.
 import { z } from 'zod';
 
@@ -21,42 +21,42 @@ export type GameConfiguration = z.infer<typeof gameConfigurationSchema>;
 
 export const GAME_COMMANDS = {
   /** A participant picks a side in the lobby. */
-  chooseSide: 'alinhamania.side.choose',
+  chooseSide: 'tictaccrazy.side.choose',
   /** Start the match with the sides picked in the lobby: the game host (first seat) or the room host. */
-  start: 'alinhamania.match.start',
+  start: 'tictaccrazy.match.start',
   /** The player of the turn pushes their mark in through an edge. */
-  push: 'alinhamania.move.push',
+  push: 'tictaccrazy.move.push',
   /** End the match (or leave the final screen) and go back to the lobby: the game host or the room host. */
-  backToLobby: 'alinhamania.lobby.return',
+  backToLobby: 'tictaccrazy.lobby.return',
   /** Start a new match at once with the same sides: the game host or the room host. */
-  restart: 'alinhamania.match.restart',
+  restart: 'tictaccrazy.match.restart',
   /** Pick single match or best of 3 in the lobby: the game host. */
-  setMode: 'alinhamania.mode.set',
+  setMode: 'tictaccrazy.mode.set',
   /** Start the next match of a series after a result: the game host or the room host. */
-  nextMatch: 'alinhamania.match.next',
+  nextMatch: 'tictaccrazy.match.next',
   /** Pick the board size (3, 4 or 5) in the lobby: the game host. */
-  setSize: 'alinhamania.size.set',
+  setSize: 'tictaccrazy.size.set',
   /** Pick how marks enter the board (classic or sliding) in the lobby: the game host. */
-  setPushStyle: 'alinhamania.push.set',
+  setPushStyle: 'tictaccrazy.push.set',
   /** Pick the moves each team may make, or no limit, in the lobby: the game host. */
-  setMoveLimit: 'alinhamania.limit.set',
+  setMoveLimit: 'tictaccrazy.limit.set',
   /** Pick normal turns (20 s) or fast turns of 3, 5 or 8 s in the lobby: the game host. */
-  setTurnTime: 'alinhamania.time.set',
+  setTurnTime: 'tictaccrazy.time.set',
   /** Add a bot to a side in the lobby: the game host. */
   /** Pick the game, Push-Push or Ghost, in the lobby: the game host. */
-  setGame: 'alinhamania.game.set',
+  setGame: 'tictaccrazy.game.set',
   /** Ghost: the player of the turn places their mark in an empty cell. */
-  place: 'alinhamania.mark.place',
-  addBot: 'alinhamania.bot.add',
+  place: 'tictaccrazy.mark.place',
+  addBot: 'tictaccrazy.bot.add',
   /** Pick how strong a bot plays (easy, normal or hard) in the lobby: the game host. */
-  setBotLevel: 'alinhamania.bot.level',
+  setBotLevel: 'tictaccrazy.bot.level',
   /** Remove the last bot added to a side in the lobby: the game host. */
-  removeBot: 'alinhamania.bot.remove',
+  removeBot: 'tictaccrazy.bot.remove',
 } as const;
 
 export const GAME_EVENTS = {
-  matchStarted: 'alinhamania.match.started',
-  moveMade: 'alinhamania.move.made',
+  matchStarted: 'tictaccrazy.match.started',
+  moveMade: 'tictaccrazy.move.made',
 } as const;
 
 /** Payload of commands that carry no data. Host actions always have an empty payload (ADR-0008). */
@@ -65,19 +65,19 @@ export const emptyPayloadSchema = z.strictObject({});
 const sideSchema = z.enum(['X', 'O']);
 const edgeSchema = z.enum(['left', 'right', 'top', 'bottom']);
 
-/** `alinhamania.mode.set`: single match or best of 3. */
+/** `tictaccrazy.mode.set`: single match or best of 3. */
 export const setModePayloadSchema = z.strictObject({ mode: z.enum(['single', 'bestOf3']) });
 
-/** `alinhamania.size.set`: 3 x 3, 4 x 4 or 5 x 5. */
+/** `tictaccrazy.size.set`: 3 x 3, 4 x 4 or 5 x 5. */
 export const setSizePayloadSchema = z.strictObject({
   size: z.union([z.literal(3), z.literal(4), z.literal(5)]),
 });
 
-/** `alinhamania.push.set`: classic or sliding push. */
+/** `tictaccrazy.push.set`: classic or sliding push. */
 export const setPushStylePayloadSchema = z.strictObject({ style: z.enum(['classic', 'sliding']) });
 
 /**
- * `alinhamania.limit.set`: no limit, or an even number of moves per team. The schema takes the widest range (the Ghost
+ * `tictaccrazy.limit.set`: no limit, or an even number of moves per team. The schema takes the widest range (the Ghost
  * game's, 2 to 100); the server checks the range of the game that is picked (6 to 30 when pushing).
  */
 export const setMoveLimitPayloadSchema = z.strictObject({
@@ -89,15 +89,15 @@ export const setMoveLimitPayloadSchema = z.strictObject({
     .nullable(),
 });
 
-/** `alinhamania.time.set`: `null` for normal turns, or the seconds of a fast turn. */
+/** `tictaccrazy.time.set`: `null` for normal turns, or the seconds of a fast turn. */
 export const setTurnTimePayloadSchema = z.strictObject({
   seconds: z.union([z.literal(3), z.literal(5), z.literal(8)]).nullable(),
 });
 
-/** `alinhamania.game.set`: pushing the line or the Ghost game. */
+/** `tictaccrazy.game.set`: pushing the line or the Ghost game. */
 export const setGamePayloadSchema = z.strictObject({ game: z.enum(['push', 'ghost']) });
 
-/** `alinhamania.mark.place`: only the intention, an empty cell. The server decides what vanishes. */
+/** `tictaccrazy.mark.place`: only the intention, an empty cell. The server decides what vanishes. */
 export const placePayloadSchema = z.strictObject({
   cell: z
     .int()
@@ -105,10 +105,10 @@ export const placePayloadSchema = z.strictObject({
     .max(MAX_BOARD_SIZE * MAX_BOARD_SIZE - 1),
 });
 
-/** `alinhamania.bot.add` and `alinhamania.bot.remove`: the side the bot sits on. */
+/** `tictaccrazy.bot.add` and `tictaccrazy.bot.remove`: the side the bot sits on. */
 export const botPayloadSchema = z.strictObject({ side: sideSchema });
 
-/** `alinhamania.bot.level`: the seat of the bot (its index in `players`) and the level to play at. */
+/** `tictaccrazy.bot.level`: the seat of the bot (its index in `players`) and the level to play at. */
 export const botLevelPayloadSchema = z.strictObject({
   seat: z
     .number()
@@ -118,10 +118,10 @@ export const botLevelPayloadSchema = z.strictObject({
   level: z.enum(BOT_LEVELS),
 });
 
-/** `alinhamania.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
+/** `tictaccrazy.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
 
-/** `alinhamania.move.push`: only the intention, an edge and a row or column. The server decides the result. */
+/** `tictaccrazy.move.push`: only the intention, an edge and a row or column. The server decides the result. */
 export const pushPayloadSchema = z.strictObject({
   edge: edgeSchema,
   index: z
@@ -131,10 +131,10 @@ export const pushPayloadSchema = z.strictObject({
 });
 export type PushPayload = z.infer<typeof pushPayloadSchema>;
 
-/** `alinhamania.match.started` event: the team that opens. */
+/** `tictaccrazy.match.started` event: the team that opens. */
 export const matchStartedPayloadSchema = z.strictObject({ first: sideSchema });
 
-/** `alinhamania.move.made` event: the move that was applied, so screens can animate it. */
+/** `tictaccrazy.move.made` event: the move that was applied, so screens can animate it. */
 export const moveMadePayloadSchema = z.strictObject({
   team: sideSchema,
   /** The edge and the row or column of a push; `null` when a mark was placed in a cell (Ghost). */

@@ -56,7 +56,7 @@ export interface LobbyOptions {
 function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement {
   const { state, myIndex, t } = options;
   const card = el(doc, 'section', `vm-side vm-side-${team}`);
-  card.append(el(doc, 'h3', '', t(`alinhamania.lobby.side${team}`)));
+  card.append(el(doc, 'h3', '', t(`tictaccrazy.lobby.side${team}`)));
   // The game host is the first person seated: a bot never is.
   const hostIndex = state.players.findIndex((player) => !player.bot);
   const list = el(doc, 'ul', 'vm-players');
@@ -64,10 +64,10 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
     if (player.side !== team) return;
     const label = [
       player.nickname,
-      index === myIndex ? t('alinhamania.lobby.you') : '',
-      index === hostIndex ? t('alinhamania.lobby.host') : '',
-      player.bot ? t('alinhamania.lobby.bot.label') : '',
-      player.online ? '' : t('alinhamania.lobby.offline'),
+      index === myIndex ? t('tictaccrazy.lobby.you') : '',
+      index === hostIndex ? t('tictaccrazy.lobby.host') : '',
+      player.bot ? t('tictaccrazy.lobby.bot.label') : '',
+      player.online ? '' : t('tictaccrazy.lobby.offline'),
     ]
       .filter(Boolean)
       .join(' ');
@@ -75,10 +75,10 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
     if (player.bot && player.level) {
       const level = player.level;
       const levelGroup = createChoiceGroup<BotLevel>(doc, {
-        label: t('alinhamania.lobby.bot.level.label'),
+        label: t('tictaccrazy.lobby.bot.level.label'),
         options: BOT_LEVELS.map((value) => ({
           value,
-          label: t(`alinhamania.lobby.bot.level.${value}`),
+          label: t(`tictaccrazy.lobby.bot.level.${value}`),
         })),
         selected: level,
         editable: options.isHost,
@@ -95,7 +95,7 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
   if (options.isPlayer) {
     card.append(
       button(doc, {
-        label: t('alinhamania.lobby.join'),
+        label: t('tictaccrazy.lobby.join'),
         disabled: state.players[myIndex]?.side === team,
         onClick: () => {
           options.actions.chooseSide(team);
@@ -107,14 +107,14 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
     const onSide = state.players.filter((player) => player.side === team);
     card.append(
       button(doc, {
-        label: t('alinhamania.lobby.bot.add'),
+        label: t('tictaccrazy.lobby.bot.add'),
         disabled: onSide.length >= MAX_PER_SIDE,
         onClick: () => {
           options.actions.addBot(team);
         },
       }),
       button(doc, {
-        label: t('alinhamania.lobby.bot.remove'),
+        label: t('tictaccrazy.lobby.bot.remove'),
         disabled: !onSide.some((player) => player.bot),
         onClick: () => {
           options.actions.removeBot(team);
@@ -135,19 +135,19 @@ function timeSetting(doc: Document, options: LobbyOptions): HTMLElement[] {
   const { state, t } = options;
   const seconds = state.turnSeconds;
   const group = createChoiceGroup<TimeChoice>(doc, {
-    label: t('alinhamania.lobby.time.label'),
+    label: t('tictaccrazy.lobby.time.label'),
     options: [
       {
         value: 'normal',
-        label: t('alinhamania.lobby.time.normal'),
-        description: t('alinhamania.lobby.time.normal.description'),
+        label: t('tictaccrazy.lobby.time.normal'),
+        description: t('tictaccrazy.lobby.time.normal.description'),
       },
       {
         value: 'fast',
         label: options.isHost
-          ? t('alinhamania.lobby.time.fast')
-          : t('alinhamania.lobby.time.fastValue', { seconds: seconds ?? 0 }),
-        description: t('alinhamania.lobby.time.fast.description', { seconds: seconds ?? 0 }),
+          ? t('tictaccrazy.lobby.time.fast')
+          : t('tictaccrazy.lobby.time.fastValue', { seconds: seconds ?? 0 }),
+        description: t('tictaccrazy.lobby.time.fast.description', { seconds: seconds ?? 0 }),
       },
     ],
     selected: seconds === null ? 'normal' : 'fast',
@@ -158,10 +158,10 @@ function timeSetting(doc: Document, options: LobbyOptions): HTMLElement[] {
   });
   if (!options.isHost || seconds === null) return [group];
   const presets = createChoiceGroup<number>(doc, {
-    label: t('alinhamania.lobby.time.seconds.label'),
+    label: t('tictaccrazy.lobby.time.seconds.label'),
     options: FAST_TURN_SECONDS.map((value) => ({
       value,
-      label: t('alinhamania.lobby.time.seconds.option', { seconds: value }),
+      label: t('tictaccrazy.lobby.time.seconds.option', { seconds: value }),
     })),
     selected: seconds,
     editable: true,
@@ -177,19 +177,19 @@ function limitSetting(doc: Document, options: LobbyOptions): HTMLElement[] {
   const { state, t } = options;
   const limit = state.moveLimit;
   const group = createChoiceGroup<LimitChoice>(doc, {
-    label: t('alinhamania.lobby.limit.label'),
+    label: t('tictaccrazy.lobby.limit.label'),
     options: [
       {
         value: 'none',
-        label: t('alinhamania.lobby.limit.none'),
-        description: t('alinhamania.lobby.limit.none.description'),
+        label: t('tictaccrazy.lobby.limit.none'),
+        description: t('tictaccrazy.lobby.limit.none.description'),
       },
       {
         value: 'limit',
         label: options.isHost
-          ? t('alinhamania.lobby.limit.on')
-          : t('alinhamania.lobby.limit.value', { limit: limit ?? 0 }),
-        description: t('alinhamania.lobby.limit.on.description', { limit: limit ?? 0 }),
+          ? t('tictaccrazy.lobby.limit.on')
+          : t('tictaccrazy.lobby.limit.value', { limit: limit ?? 0 }),
+        description: t('tictaccrazy.lobby.limit.on.description', { limit: limit ?? 0 }),
       },
     ],
     selected: limit === null ? 'none' : 'limit',
@@ -203,9 +203,9 @@ function limitSetting(doc: Document, options: LobbyOptions): HTMLElement[] {
     value: limit,
     ...moveLimitRange(state.game),
     step: MOVE_LIMIT_STEP,
-    format: (value) => t('alinhamania.lobby.limit.value', { limit: value }),
-    decreaseLabel: t('alinhamania.lobby.limit.decrease'),
-    increaseLabel: t('alinhamania.lobby.limit.increase'),
+    format: (value) => t('tictaccrazy.lobby.limit.value', { limit: value }),
+    decreaseLabel: t('tictaccrazy.lobby.limit.decrease'),
+    increaseLabel: t('tictaccrazy.lobby.limit.increase'),
     onChange: options.actions.chooseMoveLimit,
   });
   return [group, stepper];
@@ -216,33 +216,33 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
   const { state, t } = options;
   return [
     createChoiceGroup<GameKind>(doc, {
-      label: t('alinhamania.lobby.game.label'),
+      label: t('tictaccrazy.lobby.game.label'),
       options: GAME_KINDS.map((game) => ({
         value: game,
-        label: t(`alinhamania.lobby.game.${game}`),
-        description: t(`alinhamania.lobby.game.${game}.description`),
+        label: t(`tictaccrazy.lobby.game.${game}`),
+        description: t(`tictaccrazy.lobby.game.${game}.description`),
       })),
       selected: state.game,
       editable: options.isHost,
       onPick: options.actions.chooseGame,
     }),
     createChoiceGroup(doc, {
-      label: t('alinhamania.lobby.mode.label'),
+      label: t('tictaccrazy.lobby.mode.label'),
       options: MODES.map((mode) => ({
         value: mode,
-        label: t(`alinhamania.lobby.mode.${mode}`),
-        description: t(`alinhamania.lobby.mode.${mode}.description`),
+        label: t(`tictaccrazy.lobby.mode.${mode}`),
+        description: t(`tictaccrazy.lobby.mode.${mode}.description`),
       })),
       selected: state.mode,
       editable: options.isHost,
       onPick: options.actions.chooseMode,
     }),
     createChoiceGroup(doc, {
-      label: t('alinhamania.lobby.size.label'),
+      label: t('tictaccrazy.lobby.size.label'),
       options: BOARD_SIZES.map((size) => ({
         value: size,
-        label: t('alinhamania.lobby.size.option', { size }),
-        description: t('alinhamania.lobby.size.description', { length: winLengthFor(size) }),
+        label: t('tictaccrazy.lobby.size.option', { size }),
+        description: t('tictaccrazy.lobby.size.description', { length: winLengthFor(size) }),
       })),
       selected: state.size,
       editable: options.isHost,
@@ -252,11 +252,11 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
     ...(state.game === 'push'
       ? [
           createChoiceGroup(doc, {
-            label: t('alinhamania.lobby.push.label'),
+            label: t('tictaccrazy.lobby.push.label'),
             options: PUSH_STYLES.map((style) => ({
               value: style,
-              label: t(`alinhamania.lobby.push.${style}`),
-              description: t(`alinhamania.lobby.push.${style}.description`),
+              label: t(`tictaccrazy.lobby.push.${style}`),
+              description: t(`tictaccrazy.lobby.push.${style}.description`),
             })),
             selected: state.pushStyle,
             editable: options.isHost,
@@ -273,19 +273,19 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
 function summary(doc: Document, options: LobbyOptions): HTMLElement {
   const { state, t } = options;
   const parts = [
-    t(`alinhamania.lobby.game.${state.game}`),
-    t(`alinhamania.lobby.mode.${state.mode}`),
-    t('alinhamania.lobby.size.option', { size: state.size }),
-    ...(state.game === 'push' ? [t(`alinhamania.lobby.push.${state.pushStyle}`)] : []),
+    t(`tictaccrazy.lobby.game.${state.game}`),
+    t(`tictaccrazy.lobby.mode.${state.mode}`),
+    t('tictaccrazy.lobby.size.option', { size: state.size }),
+    ...(state.game === 'push' ? [t(`tictaccrazy.lobby.push.${state.pushStyle}`)] : []),
     ...(state.turnSeconds === null
       ? []
-      : [t('alinhamania.lobby.time.summary', { seconds: state.turnSeconds })]),
+      : [t('tictaccrazy.lobby.time.summary', { seconds: state.turnSeconds })]),
     ...(state.moveLimit === null
       ? []
-      : [t('alinhamania.lobby.limit.summary', { limit: state.moveLimit })]),
+      : [t('tictaccrazy.lobby.limit.summary', { limit: state.moveLimit })]),
   ];
   const node = el(doc, 'p', 'vm-summary', parts.join(' · '));
-  node.setAttribute('aria-label', `${t('alinhamania.lobby.summary')}: ${parts.join(', ')}`);
+  node.setAttribute('aria-label', `${t('tictaccrazy.lobby.summary')}: ${parts.join(', ')}`);
   return node;
 }
 
@@ -298,9 +298,9 @@ function teams(doc: Document, options: LobbyOptions): HTMLElement {
   const waiting = state.players.filter((player) => player.side === null);
   if (waiting.length > 0) {
     const names = waiting.map((player) => player.nickname).join(', ');
-    children.push(el(doc, 'p', 'vm-muted', `${t('alinhamania.lobby.noSide')}: ${names}`));
+    children.push(el(doc, 'p', 'vm-muted', `${t('tictaccrazy.lobby.noSide')}: ${names}`));
   }
-  return createPanel(doc, t('alinhamania.lobby.panel.teams'), children);
+  return createPanel(doc, t('tictaccrazy.lobby.panel.teams'), children);
 }
 
 /**
@@ -314,10 +314,10 @@ export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
   const panels = el(doc, 'div', 'vm-lobby-panels');
   panels.append(
     teams(doc, options),
-    createPanel(doc, t('alinhamania.lobby.panel.settings'), settings(doc, options)),
+    createPanel(doc, t('tictaccrazy.lobby.panel.settings'), settings(doc, options)),
   );
   block.append(
-    el(doc, 'h1', 'vm-headline', t('alinhamania.lobby.title')),
+    el(doc, 'h1', 'vm-headline', t('tictaccrazy.lobby.title')),
     panels,
     summary(doc, options),
   );
@@ -327,24 +327,24 @@ export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
       'p',
       'vm-lobby-status',
       state.startRefusal
-        ? t(`alinhamania.lobby.${state.startRefusal}`)
-        : t('alinhamania.lobby.ready'),
+        ? t(`tictaccrazy.lobby.${state.startRefusal}`)
+        : t('tictaccrazy.lobby.ready'),
     ),
   );
   if (options.isHost) {
     block.append(
       button(doc, {
-        label: t('alinhamania.lobby.start'),
+        label: t('tictaccrazy.lobby.start'),
         variant: 'primary',
         disabled: state.startRefusal !== null,
         onClick: options.actions.startMatch,
       }),
     );
   } else {
-    block.append(el(doc, 'p', 'vm-muted', t('alinhamania.lobby.waitingHost')));
+    block.append(el(doc, 'p', 'vm-muted', t('tictaccrazy.lobby.waitingHost')));
   }
   if (state.notice) {
-    block.append(el(doc, 'p', 'vm-notice', t(`alinhamania.lobby.notice.${state.notice}`)));
+    block.append(el(doc, 'p', 'vm-notice', t(`tictaccrazy.lobby.notice.${state.notice}`)));
   }
   return block;
 }

@@ -13,7 +13,7 @@ const CAIO = { participantId: 'p-caio', nickname: 'Caio' };
 let commandCount = 0;
 const id = () => `c-${String((commandCount += 1))}`;
 const choose = (participantId: string, side: 'X' | 'O'): ExperienceCommand => ({
-  type: 'alinhamania.side.choose',
+  type: 'tictaccrazy.side.choose',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { side },
@@ -23,7 +23,7 @@ const push = (
   edge: 'left' | 'right' | 'top' | 'bottom',
   index: number,
 ): ExperienceCommand => ({
-  type: 'alinhamania.move.push',
+  type: 'tictaccrazy.move.push',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { edge, index },
@@ -34,30 +34,30 @@ const host = (type: string): ExperienceCommand => ({
   actor: { role: 'host' },
   payload: {},
 });
-const start = () => host('alinhamania.match.start');
-const backToLobby = () => host('alinhamania.lobby.return');
-const restart = () => host('alinhamania.match.restart');
-const nextMatch = () => host('alinhamania.match.next');
+const start = () => host('tictaccrazy.match.start');
+const backToLobby = () => host('tictaccrazy.lobby.return');
+const restart = () => host('tictaccrazy.match.restart');
+const nextMatch = () => host('tictaccrazy.match.next');
 const setPushStyle = (participantId: string, style: 'classic' | 'sliding'): ExperienceCommand => ({
-  type: 'alinhamania.push.set',
+  type: 'tictaccrazy.push.set',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { style },
 });
 const setMoveLimit = (participantId: string, limit: number | null): ExperienceCommand => ({
-  type: 'alinhamania.limit.set',
+  type: 'tictaccrazy.limit.set',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { limit },
 });
 const setTurnTime = (participantId: string, seconds: 3 | 5 | 8 | 4 | null): ExperienceCommand => ({
-  type: 'alinhamania.time.set',
+  type: 'tictaccrazy.time.set',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { seconds },
 });
 const botCommand = (participantId: string, type: 'add' | 'remove', side: 'X' | 'O') => ({
-  type: `alinhamania.bot.${type}`,
+  type: `tictaccrazy.bot.${type}`,
   commandId: id(),
   actor: { role: 'participant' as const, participantId },
   payload: { side },
@@ -67,31 +67,31 @@ const botLevelCommand = (
   seat: number,
   level: 'easy' | 'normal' | 'hard',
 ): ExperienceCommand => ({
-  type: 'alinhamania.bot.level',
+  type: 'tictaccrazy.bot.level',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { seat, level },
 });
 const setGame = (participantId: string, game: 'push' | 'ghost'): ExperienceCommand => ({
-  type: 'alinhamania.game.set',
+  type: 'tictaccrazy.game.set',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { game },
 });
 const place = (participantId: string, cell: number): ExperienceCommand => ({
-  type: 'alinhamania.mark.place',
+  type: 'tictaccrazy.mark.place',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { cell },
 });
 const setSize = (participantId: string, size: 3 | 4 | 5): ExperienceCommand => ({
-  type: 'alinhamania.size.set',
+  type: 'tictaccrazy.size.set',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { size },
 });
 const setMode = (participantId: string, mode: 'single' | 'bestOf3'): ExperienceCommand => ({
-  type: 'alinhamania.mode.set',
+  type: 'tictaccrazy.mode.set',
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { mode },
@@ -225,13 +225,13 @@ describe('starting a match', () => {
     const x = await playing(0);
     expect(x.pub()).toMatchObject({ phase: 'playing', turn: 0 });
     expect(x.recorded.events.at(-1)).toEqual({
-      type: 'alinhamania.match.started',
+      type: 'tictaccrazy.match.started',
       payload: { first: 'X' },
     });
     const o = await playing(0.99);
     expect(o.pub()).toMatchObject({ phase: 'playing', turn: 1 });
     expect(o.recorded.events.at(-1)).toEqual({
-      type: 'alinhamania.match.started',
+      type: 'tictaccrazy.match.started',
       payload: { first: 'O' },
     });
   });
@@ -276,7 +276,7 @@ describe('moves', () => {
       vanished: null,
     });
     expect(recorded.events.at(-1)).toEqual({
-      type: 'alinhamania.move.made',
+      type: 'tictaccrazy.move.made',
       payload: {
         team: 'X',
         edge: 'left',
@@ -552,10 +552,10 @@ describe('the first player is the game host', () => {
     await game.handleCommand(choose(ANA.participantId, 'X'));
     await game.handleCommand(choose(BIA.participantId, 'O'));
     await expect(
-      game.handleCommand(asPlayer(BIA.participantId, 'alinhamania.match.start')),
+      game.handleCommand(asPlayer(BIA.participantId, 'tictaccrazy.match.start')),
     ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
     expect(pub().phase).toBe('lobby');
-    await game.handleCommand(asPlayer(ANA.participantId, 'alinhamania.match.start'));
+    await game.handleCommand(asPlayer(ANA.participantId, 'tictaccrazy.match.start'));
     expect(pub().phase).toBe('playing');
   });
 
@@ -570,10 +570,10 @@ describe('the first player is the game host', () => {
   it('lets only the host go back to the lobby', async () => {
     const { game, pub } = await playing();
     await expect(
-      game.handleCommand(asPlayer(BIA.participantId, 'alinhamania.lobby.return')),
+      game.handleCommand(asPlayer(BIA.participantId, 'tictaccrazy.lobby.return')),
     ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
     expect(pub().phase).toBe('playing');
-    await game.handleCommand(asPlayer(ANA.participantId, 'alinhamania.lobby.return'));
+    await game.handleCommand(asPlayer(ANA.participantId, 'tictaccrazy.lobby.return'));
     expect(pub().phase).toBe('lobby');
   });
 });
@@ -582,7 +582,7 @@ describe('restarting the match', () => {
   it('starts a new match with the same sides, a new draw and a fresh board', async () => {
     const { game, pub, recorded, timers } = await playing(0);
     await game.handleCommand(push(ANA.participantId, 'left', 0));
-    await game.handleCommand(asPlayer(ANA.participantId, 'alinhamania.match.restart'));
+    await game.handleCommand(asPlayer(ANA.participantId, 'tictaccrazy.match.restart'));
     expect(pub()).toMatchObject({
       phase: 'playing',
       turn: 0,
@@ -592,7 +592,7 @@ describe('restarting the match', () => {
     expect(pub().board.every((cell) => cell === null)).toBe(true);
     expect(pub().players.map((p) => p.side)).toEqual(['X', 'O']);
     expect(recorded.events.at(-1)).toEqual({
-      type: 'alinhamania.match.started',
+      type: 'tictaccrazy.match.started',
       payload: { first: 'X' },
     });
     expect(timers.active().map((task) => task.ms)).toEqual([20_000]);
@@ -618,7 +618,7 @@ describe('restarting the match', () => {
     });
     const { game, pub } = await playing();
     await expect(
-      game.handleCommand(asPlayer(BIA.participantId, 'alinhamania.match.restart')),
+      game.handleCommand(asPlayer(BIA.participantId, 'tictaccrazy.match.restart')),
     ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
     expect(pub().turn).toBe(0);
   });
@@ -771,9 +771,9 @@ describe('best of 3', () => {
     });
     await winMatch(room, ANA.participantId, BIA.participantId, true);
     await expect(
-      room.game.handleCommand(asPlayer(BIA.participantId, 'alinhamania.match.next')),
+      room.game.handleCommand(asPlayer(BIA.participantId, 'tictaccrazy.match.next')),
     ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
-    await room.game.handleCommand(asPlayer(ANA.participantId, 'alinhamania.match.next'));
+    await room.game.handleCommand(asPlayer(ANA.participantId, 'tictaccrazy.match.next'));
     expect(room.pub().phase).toBe('playing');
   });
 
@@ -1343,7 +1343,7 @@ describe('ghost game', () => {
       landedAt: 4,
       vanished: null,
     });
-    expect(room.recorded.events.at(-1)).toMatchObject({ type: 'alinhamania.move.made' });
+    expect(room.recorded.events.at(-1)).toMatchObject({ type: 'tictaccrazy.move.made' });
   });
 
   it('refuses a taken cell, a move out of turn, a cell outside the board and a push', async () => {

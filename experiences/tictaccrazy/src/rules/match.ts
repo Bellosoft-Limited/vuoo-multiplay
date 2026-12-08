@@ -1,4 +1,4 @@
-// Pure rules of a Alinha Mania match (GDD sections 2.1, 2.2 and 2.4): who may start, the turn order and applying a
+// Pure rules of a Tic-Tac-Crazy match (GDD sections 2.1, 2.2 and 2.4): who may start, the turn order and applying a
 // move. No timers, randomness or I/O: the server decides who opens and passes it in as `first`.
 import {
   push,

@@ -1,11 +1,11 @@
-// Alinha Mania UI catalogs (ADR-0011). The en-GB file is the reference: the key type derives from it, and a pt-BR
+// Tic-Tac-Crazy UI catalogs (ADR-0011). The en-GB file is the reference: the key type derives from it, and a pt-BR
 // file that lacks a key fails `tsc`. The entrypoints export `catalogs` so the SDK merges them into `context.t`.
 import type { Catalogs } from '@vuoo/i18n';
 
 import enGB from './locales/en-GB.json' with { type: 'json' };
 import ptBR from './locales/pt-BR.json' with { type: 'json' };
 
-/** Every alinhamania message key, derived from the en-GB catalog. */
+/** Every tictaccrazy message key, derived from the en-GB catalog. */
 export type GameKey = Extract<keyof typeof enGB, string>;
 
 export const catalogs = {

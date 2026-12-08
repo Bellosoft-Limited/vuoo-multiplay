@@ -93,14 +93,14 @@ export function createGhostBoard(doc: Document, options: GhostBoardOptions): Gho
     node.type = 'button';
     node.disabled = !canMove || mark !== null;
     node.dataset.cell = String(at);
-    const label = t('alinhamania.game.cell', {
+    const label = t('tictaccrazy.game.cell', {
       row: row + 1,
       column: col + 1,
-      mark: mark ?? t('alinhamania.game.empty'),
+      mark: mark ?? t('tictaccrazy.game.empty'),
     });
     node.setAttribute(
       'aria-label',
-      vanishing ? `${label} ${t('alinhamania.game.vanishing')}` : label,
+      vanishing ? `${label} ${t('tictaccrazy.game.vanishing')}` : label,
     );
     node.addEventListener('click', () => {
       options.onPlace(at);

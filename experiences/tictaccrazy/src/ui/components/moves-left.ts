@@ -19,10 +19,10 @@ export function createMovesLeft(
   const node = el(doc, 'p', 'vm-moves');
   node.setAttribute(
     'aria-label',
-    t('alinhamania.game.movesLeft', { x: movesLeft.X, o: movesLeft.O }),
+    t('tictaccrazy.game.movesLeft', { x: movesLeft.X, o: movesLeft.O }),
   );
   node.append(
-    el(doc, 'span', '', t('alinhamania.game.movesLeft.label')),
+    el(doc, 'span', '', t('tictaccrazy.game.movesLeft.label')),
     el(doc, 'span', 'vm-moves-X', `X ${String(movesLeft.X)}`),
     el(doc, 'span', 'vm-moves-O', `O ${String(movesLeft.O)}`),
   );

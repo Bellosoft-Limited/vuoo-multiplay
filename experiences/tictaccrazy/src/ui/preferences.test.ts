@@ -15,14 +15,14 @@ describe('boolean preference', () => {
 
   it('is kept in the browser and read back by a new instance', () => {
     previewPreference(document).set(false);
-    expect(localStorage.getItem('alinhamania.preview')).toBe('false');
+    expect(localStorage.getItem('tictaccrazy.preview')).toBe('false');
     expect(previewPreference(document).get()).toBe(false);
     previewPreference(document).set(true);
     expect(previewPreference(document).get()).toBe(true);
   });
 
   it('ignores a stored value that is not a boolean', () => {
-    localStorage.setItem('alinhamania.preview', 'maybe');
+    localStorage.setItem('tictaccrazy.preview', 'maybe');
     expect(previewPreference(document).get()).toBe(true);
   });
 

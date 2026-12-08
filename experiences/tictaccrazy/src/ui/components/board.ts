@@ -147,14 +147,14 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     });
     node.dataset.edge = edge;
     node.dataset.index = String(index);
-    const label = t(`alinhamania.game.edge.${edge}`, { number: index + 1 });
+    const label = t(`tictaccrazy.game.edge.${edge}`, { number: index + 1 });
     const repeated = blocked.has(entryKey(edge, index));
     node.classList.toggle('vm-blocked', repeated);
     node.setAttribute(
       'aria-label',
-      repeated && canMove ? `${label} (${t('alinhamania.game.edge.blocked')})` : label,
+      repeated && canMove ? `${label} (${t('tictaccrazy.game.edge.blocked')})` : label,
     );
-    if (repeated && canMove) node.title = t('alinhamania.game.edge.blocked');
+    if (repeated && canMove) node.title = t('tictaccrazy.game.edge.blocked');
     node.addEventListener('pointerenter', () => {
       select({ edge, index });
     });
@@ -193,10 +193,10 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     node.dataset.cell = String(at);
     node.setAttribute(
       'aria-label',
-      t('alinhamania.game.cell', {
+      t('tictaccrazy.game.cell', {
         row: row + 1,
         column: col + 1,
-        mark: mark ?? t('alinhamania.game.empty'),
+        mark: mark ?? t('tictaccrazy.game.empty'),
       }),
     );
     cells.push(node);

@@ -71,7 +71,7 @@ function harness(
   const listeners = new Set<() => void>();
   const context: Context = {
     role: 'controller',
-    experienceKey: 'vuoo.alinhamania',
+    experienceKey: 'vuoo.tictaccrazy',
     locale: 'en-GB',
     t: createTestTranslator('en-GB', catalogs),
     configuration: {},
@@ -123,7 +123,7 @@ describe('lobby', () => {
       (node) => node.textContent === 'Join',
     );
     joins[1]?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.side.choose', { side: 'O' });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.side.choose', { side: 'O' });
   });
 
   it('groups the lobby in one block that centres itself, and the match screen has none', () => {
@@ -178,7 +178,7 @@ describe('match', () => {
     );
     expect(entry?.disabled).toBe(false);
     entry?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.move.push', { edge: 'top', index: 2 });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.move.push', { edge: 'top', index: 2 });
   });
 
   it('out of turn, shows whose turn it is and disables every entry', () => {
@@ -260,7 +260,7 @@ describe('choosing the move with mouse or keyboard', () => {
     expect(entry('top', 0)?.classList.contains('vm-selected')).toBe(false);
     expect(entry('top', 0)?.textContent).not.toBe('X');
     press('Enter');
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.move.push', { edge: 'top', index: 1 });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.move.push', { edge: 'top', index: 1 });
   });
 
   it('shows the mark of the team of the player, not always X', () => {
@@ -298,7 +298,7 @@ describe('choosing the move with mouse or keyboard', () => {
     expect(target?.classList.contains('vm-selected')).toBe(true);
     expect(target?.textContent).toBe('X');
     target?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.move.push', { edge: 'left', index: 2 });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.move.push', { edge: 'left', index: 2 });
   });
 
   it('highlights the row or column the selected entry pushes', () => {
@@ -423,7 +423,7 @@ describe('the game host controls the match', () => {
     const ready = button('Start match') as HTMLButtonElement;
     expect(ready.disabled).toBe(false);
     ready.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.match.start', {});
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.match.start', {});
 
     document.body.replaceChildren();
     const other = harness(guest, lobby({ startRefusal: null }), guestPrivate);
@@ -445,13 +445,13 @@ describe('the game host controls the match', () => {
     expect(sendCommand).not.toHaveBeenCalled();
     dialogButton('Restart match')?.click();
     await settle();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.match.restart', {});
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.match.restart', {});
     expect(dialog()).toBeNull();
     button('Back to the lobby')?.click();
     expect(dialog()?.textContent).toContain('Go back to the lobby?');
     dialogButton('Back to the lobby')?.click();
     await settle();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.lobby.return', {});
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.lobby.return', {});
   });
 
   it('does nothing when the host cancels, presses Escape or clicks outside', async () => {
@@ -477,7 +477,7 @@ describe('the game host controls the match', () => {
     button('Restart match')?.click();
     expect(document.activeElement?.textContent).toBe('Cancel');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    expect(sendCommand).not.toHaveBeenCalledWith('alinhamania.push', expect.anything());
+    expect(sendCommand).not.toHaveBeenCalledWith('tictaccrazy.push', expect.anything());
   });
 
   it('survives a new state while open and closes on unmount', () => {
@@ -517,7 +517,7 @@ describe('the space bar confirms the move', () => {
     mountGameController(document.body, context);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.move.push', { edge: 'top', index: 0 });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.move.push', { edge: 'top', index: 0 });
   });
 
   it('does nothing without a selection', () => {
@@ -657,7 +657,7 @@ describe('lifecycle', () => {
 
 describe('identity of the screen', () => {
   const rootClass = () =>
-    document.querySelector('[data-testid="alinhamania-controller"]')?.className;
+    document.querySelector('[data-testid="tictaccrazy-controller"]')?.className;
 
   it('accents the screen with the colour of my side', () => {
     const { context } = harness(player, playing(), { index: 0, side: 'X', host: true });
@@ -819,7 +819,7 @@ describe('best of 3', () => {
     expect(button('Single match')?.getAttribute('aria-pressed')).toBe('true');
     expect(button('Best of 3')?.getAttribute('aria-pressed')).toBe('false');
     button('Best of 3')?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.mode.set', { mode: 'bestOf3' });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.mode.set', { mode: 'bestOf3' });
     update({ publicState: lobby({ mode: 'bestOf3' }) });
     expect(button('Best of 3')?.getAttribute('aria-pressed')).toBe('true');
 
@@ -858,7 +858,7 @@ describe('best of 3', () => {
       false,
     );
     button('Next match')?.click();
-    expect(calm.sendCommand).toHaveBeenCalledWith('alinhamania.match.next', {});
+    expect(calm.sendCommand).toHaveBeenCalledWith('tictaccrazy.match.next', {});
     expect(sendCommand).not.toHaveBeenCalled();
   });
 
@@ -893,7 +893,7 @@ describe('board size', () => {
     expect(button('4 × 4')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.body.textContent).toContain('4 in a row wins');
     button('3 × 3')?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.size.set', { size: 3 });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.size.set', { size: 3 });
     update({ publicState: lobby({ size: 3 }) });
     expect(button('3 × 3')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.body.textContent).toContain('3 in a row wins');
@@ -917,7 +917,7 @@ describe('board size', () => {
     expect(edgeButtons()).toHaveLength(size * 4);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.move.push', {
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.move.push', {
       edge: 'top',
       index: 0,
     });
@@ -1010,7 +1010,7 @@ describe('preview toggle', () => {
     const first = harness(player, playing({ board: board() }), hostPrivate);
     const unmount = mountGameController(document.body, first.context);
     toggle()?.click();
-    expect(localStorage.getItem('alinhamania.preview')).toBe('false');
+    expect(localStorage.getItem('tictaccrazy.preview')).toBe('false');
     unmount();
     const second = harness(player, playing({ board: board() }), hostPrivate);
     mountGameController(document.body, second.context);
@@ -1117,7 +1117,7 @@ describe('sliding push', () => {
     expect(button('Classic')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.body.textContent).toContain('the first empty cell absorbs the push');
     button('Sliding')?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.push.set', { style: 'sliding' });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.push.set', { style: 'sliding' });
     update({ publicState: lobby({ pushStyle: 'sliding' }) });
     expect(button('Sliding')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.body.textContent).toContain('slides to the last free cell');
@@ -1216,22 +1216,22 @@ describe('move limit', () => {
     expect(button('No limit')?.getAttribute('aria-pressed')).toBe('true');
     expect(labelled('More moves')).toBeUndefined();
     button('Limit')?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.limit.set', { limit: 10 });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.limit.set', { limit: 10 });
     update({ publicState: lobby({ moveLimit: 10 }) });
     expect(button('Limit')?.getAttribute('aria-pressed')).toBe('true');
     expect(text()).toContain('Each team has 10 moves');
     expect(document.querySelector('.vm-summary')?.textContent).toContain('10 moves');
     button('No limit')?.click();
-    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.limit.set', { limit: null });
+    expect(sendCommand).toHaveBeenLastCalledWith('tictaccrazy.limit.set', { limit: null });
   });
 
   it('steps the limit by two and stops at 6 and 30', () => {
     const { context, sendCommand, update } = harness(player, lobby({ moveLimit: 10 }), hostPrivate);
     mountGameController(document.body, context);
     labelled('More moves')?.click();
-    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.limit.set', { limit: 12 });
+    expect(sendCommand).toHaveBeenLastCalledWith('tictaccrazy.limit.set', { limit: 12 });
     labelled('Fewer moves')?.click();
-    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.limit.set', { limit: 8 });
+    expect(sendCommand).toHaveBeenLastCalledWith('tictaccrazy.limit.set', { limit: 8 });
     update({ publicState: lobby({ moveLimit: 6 }) });
     expect(labelled('Fewer moves')?.disabled).toBe(true);
     update({ publicState: lobby({ moveLimit: 30 }) });
@@ -1298,16 +1298,16 @@ describe('fast turns', () => {
     expect(button('Normal')?.getAttribute('aria-pressed')).toBe('true');
     expect(button('5 s')).toBeUndefined();
     button('Fast')?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.time.set', { seconds: 8 });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.time.set', { seconds: 8 });
     update({ publicState: lobby({ turnSeconds: 8 }) });
     expect(button('Fast')?.getAttribute('aria-pressed')).toBe('true');
     expect(button('8 s')?.getAttribute('aria-pressed')).toBe('true');
     expect(text()).toContain('Each move has 8 seconds');
     expect(document.querySelector('.vm-summary')?.textContent).toContain('8 s per move');
     button('3 s')?.click();
-    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.time.set', { seconds: 3 });
+    expect(sendCommand).toHaveBeenLastCalledWith('tictaccrazy.time.set', { seconds: 3 });
     button('Normal')?.click();
-    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.time.set', { seconds: null });
+    expect(sendCommand).toHaveBeenLastCalledWith('tictaccrazy.time.set', { seconds: null });
   });
 
   it('shows the pick to the others without controls', () => {
@@ -1371,7 +1371,7 @@ describe('bots', () => {
     const add = buttons('Add bot');
     expect(add).toHaveLength(2);
     add[1]?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.bot.add', { side: 'O' });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.bot.add', { side: 'O' });
     expect(buttons('Remove bot').every((node) => node.disabled)).toBe(true);
 
     document.body.replaceChildren();
@@ -1380,7 +1380,7 @@ describe('bots', () => {
     const remove = buttons('Remove bot');
     expect(remove[0]?.disabled).toBe(true);
     remove[1]?.click();
-    expect(other.sendCommand).toHaveBeenCalledWith('alinhamania.bot.remove', { side: 'O' });
+    expect(other.sendCommand).toHaveBeenCalledWith('tictaccrazy.bot.remove', { side: 'O' });
   });
 
   it('lets the game host pick the level of each bot, normal by default', () => {
@@ -1390,7 +1390,7 @@ describe('bots', () => {
     expect(pressed('Normal')).toBe('true');
     expect(pressed('Easy')).toBe('false');
     buttons('Hard')[0]?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.bot.level', { seat: 1, level: 'hard' });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.bot.level', { seat: 1, level: 'hard' });
   });
 
   it('shows the bot level to a guest without letting them change it', () => {
@@ -1567,7 +1567,7 @@ describe('sound effects', () => {
     const unmount = mountGameController(document.body, first.context);
     soundSwitch()?.click();
     expect(soundSwitch()?.getAttribute('aria-checked')).toBe('false');
-    expect(localStorage.getItem('alinhamania.sound')).toBe('false');
+    expect(localStorage.getItem('tictaccrazy.sound')).toBe('false');
     first.update({ publicState: playing({ lastMove: move() }) });
     expect(started).toEqual([]);
     unmount();
@@ -1605,7 +1605,7 @@ describe('ghost game', () => {
     expect(button('Push-Push')?.getAttribute('aria-pressed')).toBe('true');
     expect(text()).toContain('pushes the line along');
     button('Ghost')?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.game.set', { game: 'ghost' });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.game.set', { game: 'ghost' });
     update({ publicState: ghostLobby() });
     expect(button('Ghost')?.getAttribute('aria-pressed')).toBe('true');
     expect(text()).toContain('its oldest mark vanish');
@@ -1659,7 +1659,7 @@ describe('ghost game', () => {
     mountGameController(document.body, context);
     expect(cell(0)?.disabled).toBe(true);
     cell(4)?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.mark.place', { cell: 4 });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.mark.place', { cell: 4 });
 
     document.body.replaceChildren();
     const waiting = harness(player, ghostPlaying({ turn: 1 }), hostPrivate);
@@ -1679,7 +1679,7 @@ describe('ghost game', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
     expect(cell(4)?.classList.contains('vm-selected')).toBe(true);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-    expect(sendCommand).toHaveBeenLastCalledWith('alinhamania.mark.place', { cell: 4 });
+    expect(sendCommand).toHaveBeenLastCalledWith('tictaccrazy.mark.place', { cell: 4 });
     window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
     expect(sendCommand).toHaveBeenCalledTimes(2);
   });
@@ -1792,7 +1792,7 @@ describe('an entry used twice in a row', () => {
     const other = document.querySelector<HTMLButtonElement>('[data-edge="left"][data-index="1"]');
     expect(other?.disabled).toBe(false);
     other?.click();
-    expect(sendCommand).toHaveBeenCalledWith('alinhamania.move.push', { edge: 'left', index: 1 });
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.move.push', { edge: 'left', index: 1 });
   });
 
   it('stays enabled when nothing is blocked', () => {

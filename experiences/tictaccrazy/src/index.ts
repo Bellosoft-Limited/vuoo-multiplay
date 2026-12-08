@@ -1,4 +1,4 @@
-// Alinha Mania: tic-tac-toe where every move pushes the whole line (docs/guides/adding-a-game.md). Players join a
+// Tic-Tac-Crazy: tic-tac-toe where every move pushes the whole line (docs/guides/adding-a-game.md). Players join a
 // lobby, pick a side and take turns pushing their mark in from the edges of a 4 x 4 board; four in a row wins.
 import { defineExperience, SDK_VERSION, type PresentationDisplay } from '@vuoo/experience-sdk';
 
@@ -40,14 +40,14 @@ export const DISPLAY = 'none' as PresentationDisplay;
 export function defineGame(options: GameOptions = {}) {
   return defineExperience<GameConfiguration>({
     manifest: {
-      key: 'vuoo.alinhamania',
-      name: 'Alinha Mania',
+      key: 'vuoo.tictaccrazy',
+      name: 'Tic-Tac-Crazy',
       version: '0.1.0',
       sdkVersion: SDK_VERSION,
       locales: ['pt-BR', 'en-GB'],
       catalog: {
-        title: 'alinhamania.catalog.title',
-        description: 'alinhamania.catalog.description',
+        title: 'tictaccrazy.catalog.title',
+        description: 'tictaccrazy.catalog.description',
         icon: 'assets/icon.svg',
         players: { min: 2, max: 4 },
         order: 100,
@@ -56,24 +56,24 @@ export function defineGame(options: GameOptions = {}) {
       description: 'Tic-tac-toe where every move pushes the whole line. Four in a row wins.',
       presentation: { display: DISPLAY },
       hostActions: [
-        { command: GAME_COMMANDS.start, label: 'alinhamania.host.start' },
-        { command: GAME_COMMANDS.nextMatch, label: 'alinhamania.host.nextMatch' },
+        { command: GAME_COMMANDS.start, label: 'tictaccrazy.host.start' },
+        { command: GAME_COMMANDS.nextMatch, label: 'tictaccrazy.host.nextMatch' },
         {
           command: GAME_COMMANDS.restart,
-          label: 'alinhamania.host.restart',
+          label: 'tictaccrazy.host.restart',
           confirm: {
-            title: 'alinhamania.host.restartConfirmTitle',
-            description: 'alinhamania.host.restartConfirmBody',
-            action: 'alinhamania.host.restartConfirm',
+            title: 'tictaccrazy.host.restartConfirmTitle',
+            description: 'tictaccrazy.host.restartConfirmBody',
+            action: 'tictaccrazy.host.restartConfirm',
           },
         },
         {
           command: GAME_COMMANDS.backToLobby,
-          label: 'alinhamania.host.backToLobby',
+          label: 'tictaccrazy.host.backToLobby',
           confirm: {
-            title: 'alinhamania.host.backToLobbyConfirmTitle',
-            description: 'alinhamania.host.backToLobbyConfirmBody',
-            action: 'alinhamania.host.backToLobbyConfirm',
+            title: 'tictaccrazy.host.backToLobbyConfirmTitle',
+            description: 'tictaccrazy.host.backToLobbyConfirmBody',
+            action: 'tictaccrazy.host.backToLobbyConfirm',
           },
         },
       ],
@@ -110,4 +110,4 @@ export function defineGame(options: GameOptions = {}) {
   });
 }
 
-export const alinhamaniaExperience = defineGame();
+export const tictaccrazyExperience = defineGame();
