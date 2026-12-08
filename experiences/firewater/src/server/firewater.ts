@@ -18,6 +18,7 @@ import {
 
 import {
   FIREWATER_COMMANDS,
+  levelOfPlayCommand,
   startLevelIndex,
   TICKS_PER_SECOND,
   type FirewaterConfiguration,
@@ -32,6 +33,7 @@ import {
   isRunning,
   leaveParticipant,
   nextLevel,
+  playLevel,
   publicStateOf,
   restartLevel,
   seatOf,
@@ -215,11 +217,14 @@ export function createFirewater(
     announce(events).catch(fault);
   }
 
-  /** Applies what the game decided: a refusal is `COMMAND_NOT_ALLOWED`; otherwise the loop and the screens follow. */
-  async function apply(result: ActionResult): Promise<void> {
+  /**
+   * A command's outcome: refused, or the loop and the screens follow. A host action always publishes the state, since
+   * it can change it without an event (playing a level from one lobby to another); an input waits for the loop.
+   */
+  async function apply(result: ActionResult, from: 'host' | 'input' = 'host'): Promise<void> {
     if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
     syncLoop();
-    if (result.events.length > 0) await announce(result.events);
+    if (from === 'host' || result.events.length > 0) await announce(result.events);
   }
 
   /** A presence notice: the game decides, then the loop and the screens follow (the seats may have changed). */
@@ -269,7 +274,7 @@ export function createFirewater(
       switch (command.type) {
         case FIREWATER_COMMANDS.inputSet: {
           const payload = command.payload as InputSetPayload;
-          return apply(applyInput(currentGame(), participantOf(command), payload));
+          return apply(applyInput(currentGame(), participantOf(command), payload), 'input');
         }
         case FIREWATER_COMMANDS.levelStart:
           return apply(startLevel(currentGame()));
@@ -277,8 +282,11 @@ export function createFirewater(
           return apply(nextLevel(currentGame()));
         case FIREWATER_COMMANDS.levelRestart:
           return apply(restartLevel(currentGame()));
-        default:
+        default: {
+          const levelIndex = levelOfPlayCommand(command.type);
+          if (levelIndex !== null) return apply(playLevel(currentGame(), levelIndex));
           throw new ExperienceError('INVALID_COMMAND', `unknown command ${command.type}`);
+        }
       }
     },
 

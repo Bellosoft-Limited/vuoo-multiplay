@@ -1,5 +1,5 @@
 // The level drawn in shapes (GDD §5, §7): the stone background and tiles (static, cached by the renderer), pools sunk
-// half a tile, levers and hold buttons, movers with their path, gems and doors. All art is drawn here in code; Fire
+// half a tile, levers and hold buttons, movers with arrows for the way they travel, gems and doors. All art is drawn here in code; Fire
 // and Water differ by shape as well as colour (angular Fire gems, round Water gems; lava bubbles, water waves, acid
 // bubbling green). Pure: positions come from the level and the view state, motion from `timeMs`.
 import { ELEMENTS, GRID_H, GRID_W, type Element, type Pool } from '../contracts.js';
@@ -351,7 +351,8 @@ export function poolShapes(level: Level, timeMs: number): Shape[] {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Devices and movers. Each device has a link colour; the movers it drives carry a light of the same colour.
+// Devices and movers. Each device has a link colour; the movers it drives are striped in it and carry a light of it
+// that shows the device on. Every mover, platform or gate, is drawn the same.
 
 export const linkColor = (deviceIndex: number): string =>
   PALETTE.links[deviceIndex % PALETTE.links.length] ?? PALETTE.links[0];
@@ -437,29 +438,119 @@ export function deviceShapes(
   return shapes;
 }
 
-function arrowHead(x: number, y: number, dx: number, dy: number): Shape {
-  const size = 0.16;
-  const px = -dy;
-  const py = dx;
+type ArrowName = 'up' | 'down' | 'left' | 'right';
+const ARROW_DIRECTIONS: Readonly<Record<ArrowName, readonly [number, number]>> = {
+  up: [0, -1],
+  down: [0, 1],
+  left: [-1, 0],
+  right: [1, 0],
+};
+
+const OPPOSITE: Readonly<Record<ArrowName, ArrowName>> = {
+  up: 'down',
+  down: 'up',
+  left: 'right',
+  right: 'left',
+};
+
+/** A small triangle on a mover pointing one way it travels; lit while the mover is going that way. */
+function moverArrow(x: number, y: number, name: ArrowName, lit: boolean, tag: string): Shape {
+  const [dx, dy] = ARROW_DIRECTIONS[name];
+  const ahead = 0.15;
+  const behind = 0.1;
+  const half = 0.15;
   return polygon(
     [
-      x + dx * size,
-      y + dy * size,
-      x - dx * size * 0.4 + px * size * 0.8,
-      y - dy * size * 0.4 + py * size * 0.8,
-      x - dx * size * 0.4 - px * size * 0.8,
-      y - dy * size * 0.4 - py * size * 0.8,
+      x + dx * ahead,
+      y + dy * ahead,
+      x - dx * behind - dy * half,
+      y - dy * behind + dx * half,
+      x - dx * behind + dy * half,
+      y - dy * behind - dx * half,
     ],
-    { fill: PALETTE.path },
+    {
+      fill: lit ? '#ffffff' : 'rgba(255,255,255,0.35)',
+      stroke: { color: 'rgba(10,12,28,0.85)', width: 0.04 },
+      ...(lit ? { glow: { color: 'rgba(255,255,255,0.9)', blur: 0.25 } } : {}),
+      tag,
+    },
   );
 }
 
-function hazardStripes(w: number, h: number, color: string): Shape[] {
+/** Diagonal stripes across a `w` × `h` box, taking `colors` in turn. */
+function hazardStripes(w: number, h: number, colors: readonly string[]): Shape[] {
   const stripes: Shape[] = [];
+  let index = 0;
   for (let k = -h; k < w + h; k += 0.4) {
-    stripes.push(polygon([k, h, k + h, 0, k + h + 0.2, 0, k + 0.2, h], { fill: color }));
+    const fill = colors[index % colors.length] ?? PALETTE.metalLight;
+    stripes.push(polygon([k, h, k + h, 0, k + h + 0.2, 0, k + 0.2, h], { fill }));
+    index += 1;
   }
   return stripes;
+}
+
+interface MoverArrow {
+  x: number;
+  y: number;
+  name: ArrowName;
+  lit: boolean;
+}
+
+/** A dark plate on a mover with one arrow, or a pair of opposite ones, on it. */
+interface MoverSign {
+  plate: { x: number; y: number; w: number; h: number };
+  arrows: MoverArrow[];
+}
+
+/** Keeps the lights and the arrows readable over the stripes. */
+const SIGN_PLATE = 'rgba(12,15,32,0.8)';
+
+/**
+ * The signs a mover carries, in box coordinates, with an arrow for each way it travels along its line from `from` to
+ * `to`. A box longer than tall carries them at its ends, either side of its lights; a taller one below its lights. The
+ * arrow of the way it is going is lit: toward `to` while a device that drives it is on, back toward `from` when none
+ * is. A mover that is still lights none.
+ */
+function moverSigns(
+  mover: Level['movers'][number],
+  [mx, my]: readonly [number, number],
+  triggered: boolean,
+): MoverSign[] {
+  const [w, h] = mover.size;
+  const [fx, fy] = mover.from;
+  const [tx, ty] = mover.to;
+  if (fx === tx && fy === ty) return [];
+  const vertical = fx === tx;
+  const toward: ArrowName = vertical ? (ty > fy ? 'down' : 'up') : tx > fx ? 'right' : 'left';
+  const [gx, gy] = triggered ? [tx, ty] : [fx, fy];
+  const moving = Math.abs(mx - gx) > 0.01 || Math.abs(my - gy) > 0.01;
+  const going = moving ? (triggered ? toward : OPPOSITE[toward]) : null;
+  const arrow = (x: number, y: number, name: ArrowName): MoverArrow => ({
+    x,
+    y,
+    name,
+    lit: name === going,
+  });
+  /** ▲ over ▼, or ◀ beside ▶, centred on (x, y). */
+  const pair = (x: number, y: number): MoverSign =>
+    vertical
+      ? {
+          plate: { x: x - 0.21, y: y - 0.4, w: 0.42, h: 0.8 },
+          arrows: [arrow(x, y - 0.19, 'up'), arrow(x, y + 0.19, 'down')],
+        }
+      : {
+          plate: { x: x - 0.42, y: y - 0.21, w: 0.84, h: 0.42 },
+          arrows: [arrow(x - 0.21, y, 'left'), arrow(x + 0.21, y, 'right')],
+        };
+  const single = (x: number, y: number, name: ArrowName): MoverSign => ({
+    plate: { x: x - 0.21, y: y - 0.21, w: 0.42, h: 0.42 },
+    arrows: [arrow(x, y, name)],
+  });
+  // Below the lights, which sit near the top.
+  if (h > w) return [pair(w / 2, (0.34 + h) / 2)];
+  const [left, right] = [0.3, w - 0.3];
+  if (vertical) return [pair(left, h / 2), pair(right, h / 2)];
+  return [single(left, h / 2, 'left'), single(right, h / 2, 'right')];
 }
 
 export function moverShapes(
@@ -468,102 +559,52 @@ export function moverShapes(
   active: readonly boolean[],
 ): Shape[] {
   const deviceIndex = new Map(level.devices.map((device, index) => [device.id, index]));
-  const paths: Shape[] = [];
   const boxes: Shape[] = [];
   level.movers.forEach((mover, index) => {
     const [w, h] = mover.size;
-    const [fx, fy] = mover.from;
-    const [tx, ty] = mover.to;
-    const [mx, my] = positions[index] ?? [fx, fy];
-    if (fx !== tx || fy !== ty) {
-      const ax = fx + w / 2;
-      const ay = fy + h / 2;
-      const bx = tx + w / 2;
-      const by = ty + h / 2;
-      const length = Math.hypot(bx - ax, by - ay);
-      const dx = (bx - ax) / length;
-      const dy = (by - ay) / length;
-      paths.push(
-        group(
-          0,
-          0,
-          [
-            line([ax, ay, bx, by], {
-              color: PALETTE.path,
-              width: 0.07,
-              dash: [0.001, 0.2],
-              cap: 'round',
-            }),
-            arrowHead(bx, by, dx, dy),
-            arrowHead(ax, ay, -dx, -dy),
-          ],
-          { tag: `mover-path:${index}` },
-        ),
-      );
-    }
+    const [mx, my] = positions[index] ?? mover.from;
     const links = mover.triggeredBy
       .map((id) => deviceIndex.get(id))
       .filter((value): value is number => value !== undefined);
-    const lights = links.map((device, k) => {
-      const on = active[device] ?? false;
-      const color = linkColor(device);
-      const cx = w / 2 + (k - (links.length - 1) / 2) * 0.22;
-      const cy = mover.kind === 'gate' && h > w ? 0.11 : h / 2;
-      return circle(cx, cy, 0.07, {
-        fill: on ? color : withAlpha(color, 0.35),
-        stroke: { color: 'rgba(0,0,0,0.35)', width: 0.02 },
-        ...(on ? { glow: { color, blur: 0.25 } } : {}),
-      });
-    });
-    const clip = { x: 0, y: 0, w, h, r: mover.kind === 'platform' ? 0.12 : 0.06 };
-    let body: Shape[];
-    if (mover.kind === 'platform') {
-      body = [
-        rect(0, 0, w, h, { fill: PALETTE.platform }),
-        ...hazardStripes(w, h, PALETTE.platformStripe),
-        rect(0, 0, w, 0.1, { fill: PALETTE.platformTop }),
-        rect(0, h - 0.1, w, 0.1, { fill: PALETTE.platformBottom }),
-      ];
-    } else {
-      const vertical = h >= w;
-      const bars: Shape[] = [];
-      const span = vertical ? w : h;
-      const along = vertical ? h : w;
-      for (let k = 0.2; k < span - 0.1; k += 0.3) {
-        bars.push(
-          vertical
-            ? rect(k - 0.04, 0, 0.08, h, { fill: PALETTE.gateBar })
-            : rect(0, k - 0.04, w, 0.08, { fill: PALETTE.gateBar }),
-        );
-      }
-      for (let k = 0.45; k < along; k += 1) {
-        bars.push(
-          vertical
-            ? rect(0, k, w, 0.1, { fill: PALETTE.metalDark })
-            : rect(k, 0, 0.1, h, { fill: PALETTE.metalDark }),
-        );
-      }
-      const capW = vertical ? w : 0.22;
-      const capH = vertical ? 0.22 : h;
-      body = [
-        rect(0, 0, w, h, { fill: PALETTE.gate }),
-        ...bars,
-        group(
-          0,
-          0,
-          [rect(0, 0, capW, capH, { fill: '#2a2f45' }), ...hazardStripes(capW, capH, '#ffd23f')],
-          {
-            clip: { x: 0, y: 0, w: capW, h: capH },
-          },
-        ),
-        group(
-          vertical ? 0 : w - capW,
-          vertical ? h - capH : 0,
-          [rect(0, 0, capW, capH, { fill: '#2a2f45' }), ...hazardStripes(capW, capH, '#ffd23f')],
-          { clip: { x: 0, y: 0, w: capW, h: capH } },
-        ),
-      ];
-    }
+    // A light per device shows which one is on; a tall box carries them near the top, where they stay in view as it
+    // slides into its pocket.
+    const lightY = h > w ? 0.17 : h / 2;
+    const spacing = 0.24;
+    const plateW = links.length * spacing + 0.08;
+    const lights: Shape[] =
+      links.length === 0
+        ? []
+        : [
+            rect(w / 2 - plateW / 2, lightY - 0.14, plateW, 0.28, { r: 0.14, fill: SIGN_PLATE }),
+            ...links.map((device, k) => {
+              const on = active[device] ?? false;
+              const color = linkColor(device);
+              const cx = w / 2 + (k - (links.length - 1) / 2) * spacing;
+              return circle(cx, lightY, 0.09, {
+                fill: on ? color : withAlpha(color, 0.3),
+                stroke: { color: on ? '#ffffff' : 'rgba(255,255,255,0.25)', width: 0.02 },
+                ...(on ? { glow: { color, blur: 0.3 } } : {}),
+              });
+            }),
+          ];
+    const signs = moverSigns(
+      mover,
+      [mx, my],
+      links.some((device) => active[device] === true),
+    ).flatMap(({ plate, arrows }) => [
+      rect(plate.x, plate.y, plate.w, plate.h, { r: 0.14, fill: SIGN_PLATE }),
+      ...arrows.map(({ x, y, name, lit }) =>
+        moverArrow(x, y, name, lit, `mover-arrow:${String(index)}:${name}:${lit ? 'lit' : 'dim'}`),
+      ),
+    ]);
+    // Platforms and gates look alike: a steel block striped in the colours of the levers and buttons that drive it.
+    const clip = { x: 0, y: 0, w, h, r: 0.12 };
+    const body: Shape[] = [
+      rect(0, 0, w, h, { fill: PALETTE.mover }),
+      ...hazardStripes(w, h, links.length > 0 ? links.map(linkColor) : [PALETTE.metalLight]),
+      rect(0, 0, w, 0.1, { fill: PALETTE.moverTop }),
+      rect(0, h - 0.1, w, 0.1, { fill: PALETTE.moverBottom }),
+    ];
     boxes.push(
       group(
         mx,
@@ -573,12 +614,13 @@ export function moverShapes(
           group(0, 0, body, { clip }),
           rect(0, 0, w, h, { r: clip.r, stroke: { color: 'rgba(0,0,0,0.3)', width: 0.03 } }),
           ...lights,
+          ...signs,
         ],
         { tag: `mover:${index}:${mover.kind}` },
       ),
     );
   });
-  return [...paths, ...boxes];
+  return boxes;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

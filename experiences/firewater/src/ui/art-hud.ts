@@ -27,7 +27,7 @@ import {
 } from './art-shapes.js';
 import { gemFigure } from './art-world.js';
 import type { ViewState } from './interpolation.js';
-import { clockText, levelTitle, type Translate } from './text.js';
+import { clockText, finishedTitle, levelTitle, type Translate } from './text.js';
 
 export type { Translate } from './text.js';
 
@@ -391,12 +391,21 @@ function lobby({ view, kit, timeMs, join }: OverlayInput): Shape[] {
   return [group(0, 0, shapes, { tag: 'overlay:lobby' })];
 }
 
+const secondsLeft = (end: number, tick: number) => Math.max(0, (end - tick) / TICKS_PER_SECOND);
+const digitOf = (left: number) => clamp(Math.ceil(left), 1, 3);
+
+/** The 3-2-1 digit on screen at the drawn tick, or `null` outside a countdown. The sound beeps on each one. */
+export function countdownDigit(view: ViewState): number | null {
+  const end = view.countdownEndTick;
+  return view.phase === 'countdown' && end !== null ? digitOf(secondsLeft(end, view.tick)) : null;
+}
+
 function countdown({ view, kit }: OverlayInput): Shape[] {
   const shapes: Shape[] = [veil(0.3)];
   const end = view.countdownEndTick;
   if (end !== null) {
-    const left = Math.max(0, (end - view.tick) / TICKS_PER_SECOND);
-    const number = clamp(Math.ceil(left), 1, 3);
+    const left = secondsLeft(end, view.tick);
+    const number = digitOf(left);
     const elapsed = clamp(number - left, 0, 1);
     const pop = 1 + 0.45 * (1 - easeOut(elapsed * 2.5));
     const alpha = elapsed > 0.85 ? 1 - (elapsed - 0.85) / 0.15 : 1;
@@ -432,11 +441,17 @@ function countdown({ view, kit }: OverlayInput): Shape[] {
 /** "Go!" for a moment after the 3-2-1 ends. */
 const GO_SECONDS = 0.9;
 
-function go({ view, kit }: OverlayInput): Shape[] {
-  if (view.goTick === null) return [];
+/** The tick of the "go" whose "Go!" is on screen at the drawn tick, or `null`. The sound plays it once. */
+export function goFlashTick(view: ViewState): number | null {
+  if (view.phase !== 'playing' || view.goTick === null) return null;
   const since = (view.tick - view.goTick) / TICKS_PER_SECOND;
-  if (since < 0 || since >= GO_SECONDS) return [];
-  const progress = since / GO_SECONDS;
+  return since >= 0 && since < GO_SECONDS ? view.goTick : null;
+}
+
+function go({ view, kit }: OverlayInput): Shape[] {
+  const goTick = goFlashTick(view);
+  if (goTick === null) return [];
+  const progress = (view.tick - goTick) / TICKS_PER_SECOND / GO_SECONDS;
   return [
     group(
       CX,
@@ -665,7 +680,7 @@ function finished({ view, kit, timeMs }: OverlayInput): Shape[] {
   const shapes: Shape[] = [
     veil(0.6),
     card(7, 1.8, 18, thanksY + 1 - 1.8, PALETTE.ui.gold),
-    text(CX, 3.05, t('firewater.summary.finishedTitle'), {
+    text(CX, 3.05, finishedTitle(t, clears), {
       size: 0.92,
       fill: PALETTE.ui.gold,
       glow: { color: 'rgba(255,209,102,0.6)', blur: 0.5 },

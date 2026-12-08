@@ -16,6 +16,7 @@ import {
   dropParticipant,
   leaveParticipant,
   nextLevel,
+  playLevel,
   publicStateOf,
   restartLevel,
   seatOf,
@@ -552,6 +553,83 @@ describe('next level, restart and the clears', () => {
       { levelIndex: 1, timeMs: 1000 },
     ]);
     expect(game.phase).toBe('finished');
+  });
+});
+
+describe('play level', () => {
+  it('starts any level from the lobby: none waits for the ones before it to be cleared', () => {
+    const game = newGame([instantClear(), instantClear(), instantClear()]);
+    expect(playLevel(game, 2)).toEqual({
+      ok: true,
+      events: [
+        { type: FIREWATER_EVENTS.levelStarted, payload: { levelIndex: 2, attempt: 1 } },
+        { type: 'phaseChanged', phase: 'countdown' },
+      ],
+    });
+    expect(publicStateOf(game)).toMatchObject({ phase: 'countdown', levelIndex: 2, attempt: 1 });
+  });
+
+  it('starts the chosen level from any phase; the same level again is a new attempt', () => {
+    const game = playing([waterPool(), instantClear(), instantClear()], { hearts: 1 });
+    const play = (levelIndex: number) => {
+      expect(playLevel(game, levelIndex)).toMatchObject({ ok: true });
+      return publicStateOf(game);
+    };
+    expect(play(1)).toMatchObject({ phase: 'countdown', levelIndex: 1, attempt: 1 });
+    steps(game, COUNTDOWN_STEPS + 1);
+    expect(game.phase).toBe('cleared');
+    expect(play(0)).toMatchObject({ phase: 'countdown', levelIndex: 0, attempt: 1 });
+    steps(game, COUNTDOWN_STEPS);
+    walkToDeath(game, 'fire', { fire: BUTTONS.right });
+    expect(game.phase).toBe('failed');
+    expect(play(0)).toMatchObject({
+      phase: 'countdown',
+      levelIndex: 0,
+      attempt: 2,
+      outcome: null,
+      characters: { fire: { alive: true, hearts: 1 } },
+    });
+    expect(play(2)).toMatchObject({ phase: 'countdown', levelIndex: 2, attempt: 1 });
+    steps(game, COUNTDOWN_STEPS + 1);
+    expect(game.phase).toBe('finished');
+    // From the final summary back to the first level; the clears stay for the next final summary.
+    expect(play(0)).toMatchObject({
+      phase: 'countdown',
+      levelIndex: 0,
+      attempt: 1,
+      clears: [
+        { levelIndex: 1, timeMs: 17 },
+        { levelIndex: 2, timeMs: 17 },
+      ],
+    });
+  });
+
+  it("opens the chosen level's lobby while a player is offline or a role is empty", () => {
+    const game = playing([instantClear(), level()]);
+    dropParticipant(game, WATER_ID);
+    expect(game.phase).toBe('paused');
+    expect(playLevel(game, 1)).toEqual({
+      ok: true,
+      events: [{ type: 'phaseChanged', phase: 'lobby' }],
+    });
+    expect(publicStateOf(game)).toMatchObject({ phase: 'lobby', levelIndex: 1, attempt: 0 });
+    leaveParticipant(game, WATER_ID);
+    expect(playLevel(game, 0)).toEqual({ ok: true, events: [] });
+    expect(publicStateOf(game)).toMatchObject({
+      phase: 'lobby',
+      levelIndex: 0,
+      roles: { water: null },
+    });
+    connectParticipant(game, CAI);
+    expect(startLevel(game)).toMatchObject({ ok: true });
+    expect(game.levelIndex).toBe(0);
+  });
+
+  it('refuses a level outside the list', () => {
+    const game = newGame([level()]);
+    expect(playLevel(game, 1)).toMatchObject({ ok: false });
+    expect(playLevel(game, -1)).toMatchObject({ ok: false });
+    expect(game.phase).toBe('lobby');
   });
 });
 

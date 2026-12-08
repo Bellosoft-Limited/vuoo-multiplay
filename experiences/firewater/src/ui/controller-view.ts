@@ -1,6 +1,6 @@
 // Fire x Water phone (GDD §4, §7, §8): held in landscape, the background in the player's element colour with the
-// character's shape. Four touch zones (◀ ▶ for the left thumb, Action and Jump for the right) send only the button
-// mask; everything shown comes from the published state. Every text goes through `t()` and is set with
+// character's shape. Four touch zones (◀ on the left edge and ▶ on the right, Action and Jump between them) send only
+// the button mask; everything shown comes from the published state. Every text goes through `t()` and is set with
 // `textContent`. Pointer handling follows Stackles: pointer capture, `touch-action: none`, and pointerup,
 // pointercancel and lostpointercapture release; a finger that slides onto another zone presses that one instead,
 // and one that slides off every zone releases.
@@ -40,7 +40,7 @@ import {
 import { totalClearTimeMs } from '../rules/state.js';
 import { maskOf, phoneViewOf, type PhoneView } from './controller-model.js';
 import { createInputSender } from './input-sender.js';
-import { clockText, levelTitle, type Translate } from './text.js';
+import { clockText, finishedTitle, levelTitle, type Translate } from './text.js';
 
 type Context = ExperienceUiContext<FirewaterPublicState, FirewaterPrivateState>;
 
@@ -83,11 +83,13 @@ const CSS = `
 .fw-ph-hearts { gap: 3px; }
 .fw-ph-heart[data-lost-now='true'] { animation: fw-ph-pop 0.6s ease-out; }
 .fw-ph-door { background: rgba(255, 255, 255, 0.92); color: var(--fw-deep); }
-.fw-ph-pad { position: relative; z-index: 1; display: flex; flex: 1; gap: clamp(16px, 9vw, 96px); min-height: 0;
+.fw-ph-pad { position: relative; z-index: 1; display: flex; flex: 1; gap: clamp(12px, 5vw, 56px); min-height: 0;
   padding-top: 10px; }
 .fw-ph-pad[data-live='false'] { opacity: 0.45; }
 .fw-phone[data-screen='paused'] .fw-ph-pad { opacity: 0.55; }
 .fw-ph-cluster { display: flex; flex: 1; gap: 12px; min-width: 0; }
+/* Action and Jump between the arrows: as wide as their two buttons (1 + 1.25) beside one arrow each side. */
+.fw-ph-cluster[data-group='middle'] { flex: 2.25; }
 .fw-ph-btn { position: relative; display: flex; flex: 1; flex-direction: column; align-items: center;
   justify-content: center; gap: 4px; min-width: 0; margin: 0 0 6px; padding: 0; border: 0; border-radius: 26px;
   font: inherit; color: #fff; background: rgba(255, 255, 255, 0.14);
@@ -210,14 +212,19 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
     zones.set(name, button);
     return button;
   }
-  const leftThumb = el(doc, 'div', 'fw-ph-cluster');
-  leftThumb.append(
-    zone('left', arrowArt(doc, 'left'), false),
-    zone('right', arrowArt(doc, 'right'), false),
+  // ◀ on the left edge, ▶ on the right, Action and Jump between them: each thumb runs from its own edge and reaches
+  // the middle to jump or act.
+  const group = (name: 'left' | 'middle' | 'right', ...buttons: HTMLButtonElement[]) => {
+    const cluster = el(doc, 'div', 'fw-ph-cluster');
+    cluster.dataset.group = name;
+    cluster.append(...buttons);
+    return cluster;
+  };
+  pad.append(
+    group('left', zone('left', arrowArt(doc, 'left'), false)),
+    group('middle', zone('action', actionArt(doc), true), zone('jump', jumpArt(doc), true)),
+    group('right', zone('right', arrowArt(doc, 'right'), false)),
   );
-  const rightThumb = el(doc, 'div', 'fw-ph-cluster');
-  rightThumb.append(zone('action', actionArt(doc), true), zone('jump', jumpArt(doc), true));
-  pad.append(leftThumb, rightThumb);
 
   const banner = el(doc, 'div', 'fw-ph-banner');
   banner.dataset.testid = 'firewater-banner';
@@ -566,7 +573,7 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
         ];
       case 'finished':
         return [
-          el(doc, 'h1', '', t('firewater.summary.finishedTitle')),
+          el(doc, 'h1', '', finishedTitle(t, view.clears)),
           el(doc, 'h2', '', t('firewater.summary.finalTitle')),
           rows(
             [

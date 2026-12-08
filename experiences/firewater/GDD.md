@@ -28,7 +28,7 @@ Pillars:
 1. **Each one opens the other's path.** Levers, hold buttons and moving platforms make one player wait for, and rely
    on, the other. What researchers study: division of tasks, waiting and trust in the partner.
 2. **Readable at a glance.** The whole level fits the big screen. Fire and Water differ by shape as well as colour.
-3. **Levels are data.** Every level is JSON in one format checked by one validator. The MVP ships three built-in
+3. **Levels are data.** Every level is JSON in one format checked by one validator. The MVP ships five built-in
    levels; in phase 2 custom levels enter through the room form without code changes.
 4. **No personal data.** Players are a character and the nickname they typed.
 
@@ -42,7 +42,7 @@ Pillars:
 | Presentation          | `{ display: 'required', creator: 'display' }`; no single-device (`none`) version in the MVP  |
 | Capabilities          | `multiplayer`, `controller` (no `pause`: the freeze on disconnect is the game's own phase, §3) |
 | Catalog               | `players: { min: 2, max: 2 }`, `order: 50`, `visibility: 'listed'`, `locales: ['pt-BR', 'en-GB']` |
-| Host actions          | Start level; Next level; Restart level (with confirmation) (§3)                              |
+| Host actions          | Start level; Next level; Restart level (with confirmation); one per level, "Level 1: First Steps"… (§3); the platform offers them in the room settings and in Game controls on the creator's big screen |
 | Phone shows the level | No (`SHARED_ON_PHONE = false`)                                                               |
 
 **Seats and roles.** The first player to join is Fire, the second is Water; there is no swap. A third join is
@@ -56,6 +56,8 @@ watches on the big screen and holds no seat.
 LOBBY ──Start level──▶ COUNTDOWN ──3 s──▶ PLAYING ──both at open doors──▶ CLEARED ──Next level──▶ COUNTDOWN
                                              │                               └──(last level)──▶ FINISHED
                                              └──3rd death or clock at 0──▶ FAILED
+
+any phase ──Level N──▶ COUNTDOWN of level N (both players here), else LOBBY of level N
 ```
 
 - **Lobby.** The room opens here, at `startLevel`. The big screen shows the level, the join QR Code (large) and the
@@ -64,10 +66,15 @@ LOBBY ──Start level──▶ COUNTDOWN ──3 s──▶ PLAYING ──both
   during the countdown is stored and applies from "go".
 - **Playing.** The clock runs from "go" (§5.6).
 - **Cleared** (both characters stand in their own open doors at the same moment) or **Failed** (a player loses their
-  last heart, or the clock reaches zero) show the level summary (§8). Next level is accepted only after a clear:
-  levels unlock in order, starting from `startLevel`. After a failure only Restart level applies.
+  last heart, or the clock reaches zero) show the level summary (§8). Next level is accepted only after a clear and
+  goes to the following level; after a failure, Restart level replays it.
 - **Finished.** Clearing the last level shows the final summary (§8). It stays until the host uses Restart level
-  (replays the last level) or the platform's room restart (back to the lobby at `startLevel`).
+  (replays the last level), chooses a level, or uses the platform's room restart (back to the lobby at
+  `startLevel`).
+- **Level N** (host, one action per level): any level, from any phase; no level waits for the ones before it to be
+  cleared. With both roles seated and online, the level starts from its countdown with the level reset, full hearts
+  and a fresh clock (the same level again is a new attempt); otherwise its lobby opens and waits for the players.
+  The clears so far stay for the final summary.
 - **Restart level** (host, with confirmation): from any phase except the lobby, back to the countdown of the same
   level with the level reset, full hearts and a fresh clock. If a player is offline, the restarted level waits in
   Paused. With a role empty, Restart level is refused (`COMMAND_NOT_ALLOWED`).
@@ -81,10 +88,11 @@ LOBBY ──Start level──▶ COUNTDOWN ──3 s──▶ PLAYING ──both
 
 ## 4. Controls
 
-The phone is held in landscape; in portrait it shows a "rotate your phone" hint (as Stackles does). Four zones: the
-left thumb has ◀ and ▶ (hold), the right thumb has **Jump** and **Action**. Multi-touch, so a player can run and jump
-at once. Pointer handling follows Stackles (`setPointerCapture`, `touch-action: none`; `pointercancel` and
-`lostpointercapture` release the button), so a finger sliding off a zone releases it.
+The phone is held in landscape; in portrait it shows a "rotate your phone" hint (as Stackles does). Four zones: ◀ on
+the left edge and ▶ on the right edge (hold), **Action** and **Jump** between them, so each thumb runs from its own
+side and reaches the middle to jump or act. Multi-touch, so a player can run and jump at once. Pointer handling
+follows Stackles (`setPointerCapture`, `touch-action: none`; `pointercancel` and `lostpointercapture` release the
+button), so a finger sliding off a zone releases it.
 
 - One command: `firewater.input.set { buttons, seq }`, a bitmask with left `1`, right `2`, jump `4`, action `8`.
 - Sent on change, at least 50 ms apart, latest value wins (as Stackles' input sender), within the platform limit of
@@ -148,9 +156,9 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests, O1):
 - **Lever**: pressing Action while overlapping it toggles it on or off; it stays until toggled again.
 - **Hold button**: active while at least one character stands on it.
 - Either character can use any lever or button.
-- **Movers** (platforms and gates; the kind changes only how they are drawn) are solid boxes that move along a
-  straight horizontal or vertical line from `from` to `to`. A mover moves toward `to` while **any** of its
-  `triggeredBy` devices is active, and back toward `from` when none is.
+- **Movers** (platforms and gates; the kind only names its role in the level, and both are drawn alike) are solid
+  boxes that move along a straight horizontal or vertical line from `from` to `to`. A mover moves toward `to` while
+  **any** of its `triggeredBy` devices is active, and back toward `from` when none is.
 
 ### 5.4 Gems and doors
 
@@ -250,6 +258,8 @@ catalogs; the JSON holds no text.
 | 1   | `first-steps` | Running, jumping, safe and deadly pools, gems and doors; no devices                              | 180 s |
 | 2   | `hold-on`     | A hold button keeps a gate open for the partner; a lever moves a platform; each waits once       | 180 s |
 | 3   | `crossing`    | Acid, a moving platform to time, two hold buttons used in turns; every element                   | 180 s |
+| 4   | `up-and-over` | Climbing one-way steps; each lever opens the partner's gate; the top gate held open in turns     | 180 s |
+| 5   | `together`    | Finale: a ferry and a lift each sent by one player and fetched by the other; a gate to the doors | 240 s |
 
 The exact layouts are drawn during implementation and reviewed in playtests (O2).
 
@@ -258,16 +268,51 @@ The exact layouts are drawn during implementation and reviewed in playtests (O2)
 ### Big screen (`ui/display.ts`)
 
 - Full-screen canvas with the level scaled to fit 16:9. Dark stone background, tiles, pools (lava with bubbles,
-  water with waves, acid green and bubbling), levers, buttons, movers, gems (angular for Fire, round for Water),
-  doors with their gem count, and the characters (a flame and a droplet with faces, turned toward where they move).
+  water with waves, acid green and bubbling), levers and buttons (each in its own colour), movers (platforms and
+  gates alike: a steel block striped in the colours of the levers and buttons that drive it, with a light per device
+  that glows while it is on, and arrows on the block, ▲▼ or ◀▶, for the ways it travels, the one it is going
+  lit; nothing in the scenery marks its path), gems (angular for Fire, round for Water), doors with their gem count,
+  and the characters (a flame and a droplet with faces, turned toward where they move).
 - Interpolates the published states about 80 ms in the past for smooth motion (as Stackles does).
 - HUD: the timer bar at the top, as in the mock, with the seconds left; for each player the element icon, nickname,
   hearts and gems x/y.
 - Lobby: the join QR Code large (`createJoinQr` with `context.join`), the two role slots (nickname, or "waiting for a
-  player"), and the level's number and name. During play the QR Code is small in a corner.
+  player"), the level's number and name, and a hint for the host to start the level from Game controls. During play
+  the QR Code is small in a corner.
 - Overlays: the 3-2-1 countdown, "Waiting for <nickname>…" while paused, the level summary and the final summary.
 - The level layout is not in the state: the big screen looks it up from the public `levelIndex` with the same
   `rules/levels` code as the server, and applies `context.configuration` for the time limit.
+
+### Sound
+
+Only the big screen makes sound; the phones stay silent and vibrate. Every sound is synthesised with the Web Audio
+API (`ui/sound-board.ts`, adapted from Super Autorama's), so the game ships no audio files. What to play is decided
+apart from playing it (`ui/sound-cues.ts`, pure). There is no music and no sound for landings.
+
+| Moment                         | Heard from                    | Sound                                                    |
+| ------------------------------ | ----------------------------- | -------------------------------------------------------- |
+| Each 3-2-1 digit; "Go!"        | The drawn frame               | A beep; a higher, longer one                             |
+| A gem                          | `gem.collected`               | A chime: warm with a crackle for Fire, bubbly for Water  |
+| A door opens                   | `door.opened`                 | A rising arpeggio, after the chime of the last gem       |
+| A death                        | `player.died`, by `cause`     | Lava: a sizzle; water: a splash and steam; acid: a hiss with bubbles |
+| A respawn                      | The drawn frame               | A soft rising tone                                       |
+| Running                        | The drawn frame (the run bob) | A soft step on each footfall: a crackle of embers for Fire, a plip for Water |
+| A jump                         | The drawn frame (the take-off) | A whoosh going up for Fire, a rising bloop for Water    |
+| A lever; a hold button         | The drawn frame (`devices`)   | A click on and a lower clunk off; a thud down and a pop up |
+| The last 10 seconds            | The drawn frame (the timer)   | A tick on each second the timer shows, down to 0:01      |
+| Cleared; failed; finished      | The drawn frame (the phase)   | A short fanfare; a falling phrase; a longer fanfare      |
+
+- An event's sound starts when the delayed drawing reaches the event (80 ms after it arrives), with its effect.
+- Frame sounds follow what is drawn, so the beeps match the digits on screen. The state carries positions only, so
+  movement is read from the drawn speed: a character runs faster than half the running speed along the ground (it
+  bobs, and each bob is a step), and jumps when it starts rising faster than 12 tiles/s. Stepping up out of a pool
+  and the moving platforms stay below both, so a rider standing on the ferry neither bobs nor steps. Footsteps vary a
+  little in pitch so a run never repeats exactly. The first frame only sets the baseline: a big screen that opens
+  mid-level does not replay what it already shows. Respawns, movement, devices and ticks count only within one attempt
+  at a level, so a restart is silent until its 3-2-1.
+- Browsers start audio only after a gesture. A button on the stone border in the bottom-left corner, which every
+  level keeps solid, says "Click to turn the sound on" until then; any click or key on the page also turns it on.
+  Once on, the button only mutes and unmutes. Without Web Audio the button is hidden.
 
 ### Phone (`ui/controller.ts`)
 
@@ -290,6 +335,8 @@ Every string goes through `context.t()`.
 - **Level cleared**: the level's name, its time (mm:ss) and the hearts each player has left.
 - **Level failed**: the reason ("Out of hearts" or "Time's up") and the time played.
 - **Final summary**, after the last level: each level's time (its latest clear in this room session) and the total.
+  Its title is "You cleared every level!" once every level has a clear in the session, otherwise "You cleared the last
+  level!" (the host can play the last level first).
 - No score other than time and no leaderboard across rooms. Nothing is persisted: state lives in memory and
   departed players are removed (ADR-0012).
 
@@ -297,12 +344,13 @@ Every string goes through `context.t()`.
 
 One flat `configurationSchema` (strict Zod object) in `src/contracts.ts`, so the room-creation form can render it.
 Empty fields take the defaults. Each field's label and help (`.meta({ title, description })`) and each
-`startLevel` option label ("Level 1: First Steps"…) are keys of the game's catalogs, so the form shows them in the
-creator's language (ADR-0018); the conformance test checks them with `configLabelProblems`.
+`startLevel` option label ("Level 1: First Steps"…, which also labels that level's host action) are keys of the game's
+catalogs, so the form shows them in the creator's language (ADR-0018); the conformance test checks them with
+`configLabelProblems`.
 
 | Field              | Form input | Default | Range / values                                                          |
 | ------------------ | ---------- | ------- | ----------------------------------------------------------------------- |
-| `startLevel`       | enum       | `'1'`   | `'1'`, `'2'`, `'3'` (strings: the form renders only string enums)       |
+| `startLevel`       | enum       | `'1'`   | `'1'` to `'5'` (strings: the form renders only string enums)            |
 | `hearts`           | integer    | 3       | 1–5, per player and per level                                           |
 | `timeLimitSeconds` | integer    | —       | 60–600; empty uses each level's own limit (180 s if it has none)        |
 
@@ -314,6 +362,7 @@ creator's language (ADR-0018); the conformance test checks them with `configLabe
 | `firewater.level.start`   | command (host action) | host        | `{}`                                                         |
 | `firewater.level.next`    | command (host action) | host        | `{}`                                                         |
 | `firewater.level.restart` | command (host action) | host        | `{}`, with confirmation                                      |
+| `firewater.level.play1`…  | command (host action) | host        | `{}`; one per level, `play1` to `play5`                      |
 | `firewater.level.started` | event                 | —           | `{ levelIndex, attempt }`                                    |
 | `firewater.player.died`   | event                 | —           | `{ element, cause: 'lava' \| 'water' \| 'acid', heartsLeft }` |
 | `firewater.gem.collected` | event                 | —           | `{ element, gemIndex, collected, total }`                    |
@@ -327,9 +376,14 @@ Rejections, all `COMMAND_NOT_ALLOWED`:
   stored and applies on resume);
 - `level.start` outside the lobby, or without both roles seated and online;
 - `level.next` outside Cleared (clearing the last level goes straight to Finished);
-- `level.restart` in the lobby, or with a role empty.
+- `level.restart` in the lobby, or with a role empty;
+- `level.playN` for a level the room's list does not have.
 
-Events are for the screens (effects, vibration, toasts); the public state alone must be enough to draw the game.
+Every host action sends an empty payload, so the level is in the command's name; with Start, Next and Restart level
+the five levels fill the 8 host actions a manifest may declare.
+
+Events are for the screens (effects, sounds, vibration, toasts); the public state alone must be enough to draw the
+game.
 `level.started` is emitted when the countdown begins.
 
 **Public state** (defined in `src/contracts.ts`; integers wherever possible):
@@ -375,7 +429,7 @@ experiences/firewater/src/
 ├── assets/icon.svg
 ├── rules/                   # pure: no timers, DOM or I/O
 │   ├── level.ts             # level schema, tile legend, validateLevel (§6)
-│   ├── levels/              # the three built-in levels as JSON, plus an index
+│   ├── levels/              # the five built-in levels as JSON, plus an index
 │   ├── physics.ts           # one 60 Hz step: movement, collisions, movers, pools (§5.1–5.3); adapted from Stackles
 │   ├── input.ts             # button bitmask and press latching (§4)
 │   ├── game.ts              # seats and presence, input acceptance, phases, hearts and respawn, clock, outcome
@@ -383,10 +437,12 @@ experiences/firewater/src/
 │   └── test-support.ts      # test-only builders and scripted play; never imported by production code
 ├── server/firewater.ts      # thin Experience adapter: injected scheduler and clock, loop, publishing
 ├── ui/
-│   ├── display.ts           # mount(); HUD, QR Code, overlays, interpolation buffer
+│   ├── display.ts           # mount(); HUD, QR Code, overlays, interpolation buffer, sound button
 │   ├── scene.ts             # pure: (level, state, time) → Scene
 │   ├── renderer.ts          # Renderer interface
 │   ├── canvas2d-renderer.ts # the only Renderer for now
+│   ├── sound-cues.ts        # pure: events and drawn frames → sound cues (§7, Sound)
+│   ├── sound-board.ts       # Web Audio synthesis of every cue; the big screen's sound button drives it
 │   ├── controller.ts        # mount(); phone screens (§7)
 │   ├── input-sender.ts      # button sending (§4)
 │   └── text.ts              # level titles and m:ss times shared by both screens
@@ -424,7 +480,6 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
   level on one keyboard with the same `rules/`, and imports and exports the JSON. The platform does not serve it:
   `docs/product.md` §6 lists authoring tools as out of the platform's scope (O3).
 - More built-in levels.
-- Sound on the big screen.
 - A single-device (`presentation.display: 'none'`) version.
 - Pushable boxes and slopes.
 - Research metrics.
@@ -433,8 +488,8 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
 
 - **O1 — physics constants.** All values in §5.1 are starting points; check the jump height against the 32 × 18
   grid and the respawn delay in playtests.
-- **O2 — level layouts.** The three built-in levels are drawn during implementation; check that novice pairs finish
-  each within about 3 minutes.
+- **O2 — level layouts.** The five built-in levels are drawn during implementation; check that novice pairs finish
+  each within its limit (3 minutes; 4 for the finale).
 - **O3 — editor and product scope.** Confirm with Fernando, before phase 2, that the level editor ships as a
   companion page outside the platform.
 - **O4 — presence at start (platform gap).** `ParticipantInfo` carries no presence, so on a manual experience start
@@ -458,9 +513,12 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
 - [ ] A disconnect freezes the level with "Waiting for <nickname>…"; reconnecting resumes it after 3-2-1; leaving
       returns to the lobby.
 - [ ] Next level is accepted only after a clear; Restart level works from play and from the summaries; clearing
-      level 3 shows the final summary with each time and the total.
+      level 5 shows the final summary with each time and the total.
+- [ ] Each level's host action plays that level from any phase, the final summary included, with none of the
+      others cleared.
 - [ ] The phone shows the role, hearts and gems and the four controls in landscape, and vibrates on death.
+- [ ] Once its sound is turned on, the big screen plays the sounds of §7 (Sound); the phones stay silent.
 - [ ] `startLevel`, `hearts` and `timeLimitSeconds` change the game as specified.
-- [ ] The three built-in levels pass `validateLevel`.
+- [ ] The five built-in levels pass `validateLevel`.
 - [ ] Conformance suite (`runExperienceConformance`), `rules/` unit tests, server tests with a fake clock, and an
       E2E in both locales pass.

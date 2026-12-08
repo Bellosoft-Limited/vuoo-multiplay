@@ -3,18 +3,19 @@ import { configLabelProblems, runExperienceConformance } from '@vuoo/experience-
 import { describe, expect, it } from 'vitest';
 
 import { catalogs } from './catalogs.js';
-import { firewaterExperience } from './index.js';
+import { firewaterExperience, LEVEL_PLAY_COMMANDS } from './index.js';
 
 runExperienceConformance(firewaterExperience, {
   validConfigurations: [
     {},
     { startLevel: '2', hearts: 1 },
     { startLevel: '3', hearts: 5, timeLimitSeconds: 60 },
+    { startLevel: '5' },
     { timeLimitSeconds: 600 },
   ],
   invalidConfigurations: [
     { startLevel: '0' },
-    { startLevel: '4' },
+    { startLevel: '6' },
     // The form renders only string enums: the level is a string.
     { startLevel: 2 },
     { hearts: 0 },
@@ -33,6 +34,7 @@ runExperienceConformance(firewaterExperience, {
     { type: 'firewater.level.start', actor: 'host', payload: {} },
     { type: 'firewater.level.next', actor: 'host', payload: {} },
     { type: 'firewater.level.restart', actor: 'host', payload: {} },
+    ...LEVEL_PLAY_COMMANDS.map((type) => ({ type, actor: 'host' as const, payload: {} })),
   ],
   invalidCommands: [
     { type: 'firewater.input.set', actor: 'participant', payload: {} },
@@ -55,6 +57,8 @@ runExperienceConformance(firewaterExperience, {
     { type: 'firewater.level.start', actor: 'host', payload: { levelIndex: 2 } },
     { type: 'firewater.level.next', actor: 'host', payload: { levelIndex: 1 } },
     { type: 'firewater.level.restart', actor: 'host', payload: null },
+    // The level is in the command's name: a play command carries nothing else.
+    { type: 'firewater.level.play2', actor: 'host', payload: { levelIndex: 4 } },
   ],
 });
 

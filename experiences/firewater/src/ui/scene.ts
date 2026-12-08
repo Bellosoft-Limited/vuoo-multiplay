@@ -31,7 +31,10 @@ import type { ViewState } from './interpolation.js';
 export type * from './art-shapes.js';
 export type { SceneEffect } from './art-effects.js';
 export { EFFECT_MS } from './art-effects.js';
+export { isRunning, strideAt } from './art-characters.js';
 export {
+  countdownDigit,
+  goFlashTick,
   LOBBY_QR,
   MINI_QR,
   type Box,

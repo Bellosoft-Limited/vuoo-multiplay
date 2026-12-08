@@ -9,6 +9,9 @@ import {
   FIREWATER_COMMANDS,
   FIREWATER_EVENTS,
   firewaterConfigurationSchema,
+  LEVEL_PLAY_COMMANDS,
+  levelPlayCommand,
+  START_LEVELS,
   gemCollectedPayloadSchema,
   inputSetPayloadSchema,
   levelClearedPayloadSchema,
@@ -45,8 +48,8 @@ export function defineFirewater(options: FirewaterOptions = {}) {
       description:
         'Cooperative puzzle platformer for two: Fire and Water open the way for each other and reach their doors in time.',
       // The level lives on the big screen, which the creator's screen shows and only watches (ADR-0008). The room runs
-      // the game from the moment it opens: the players gather in the game's lobby and the host starts each level from
-      // the room settings.
+      // the game from the moment it opens: the players gather in the game's lobby and the host starts each level with
+      // the host actions (room settings, and Game controls on the big screen; ADR-0019).
       presentation: { display: 'required', creator: 'display' },
       hostActions: [
         { command: FIREWATER_COMMANDS.levelStart, label: 'firewater.admin.startLevel' },
@@ -60,6 +63,11 @@ export function defineFirewater(options: FirewaterOptions = {}) {
             action: 'firewater.admin.restartConfirm',
           },
         },
+        // Any level at any moment, labelled with its name like the start level option of the room form.
+        ...START_LEVELS.map((level) => ({
+          command: levelPlayCommand(level),
+          label: `firewater.config.startLevel.option.${level}`,
+        })),
       ],
       // No `pause`: the freeze while a player is offline is the game's own phase (GDD §3).
       capabilities: ['multiplayer', 'controller'],
@@ -72,6 +80,12 @@ export function defineFirewater(options: FirewaterOptions = {}) {
       [FIREWATER_COMMANDS.levelStart]: { actors: ['host'], payload: emptyPayloadSchema },
       [FIREWATER_COMMANDS.levelNext]: { actors: ['host'], payload: emptyPayloadSchema },
       [FIREWATER_COMMANDS.levelRestart]: { actors: ['host'], payload: emptyPayloadSchema },
+      ...Object.fromEntries(
+        LEVEL_PLAY_COMMANDS.map((type) => [
+          type,
+          { actors: ['host' as const], payload: emptyPayloadSchema },
+        ]),
+      ),
     },
     events: {
       [FIREWATER_EVENTS.levelStarted]: { payload: levelStartedPayloadSchema },

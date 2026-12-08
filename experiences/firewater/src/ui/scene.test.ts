@@ -12,7 +12,8 @@ import {
   type FirewaterPublicState,
 } from '../contracts.js';
 import { levelSchema, levelTimeLimitMs, type Level } from '../rules/level.js';
-import { lobbyPublicState } from '../rules/test-support.js';
+import { lobbyPublicState, testLevel } from '../rules/test-support.js';
+import { linkColor, moverShapes } from './art-world.js';
 import { viewOf } from './interpolation.js';
 import {
   buildScene,
@@ -116,6 +117,14 @@ function flatten(shapes: readonly Shape[]): Shape[] {
   );
 }
 
+const isArrow = (shape: Shape) => shape.tag?.startsWith('mover-arrow:') === true;
+
+/** The shape and its children without their tags. */
+function untagged(shape: Shape): Shape {
+  const bare = { ...shape, tag: undefined };
+  return bare.kind === 'group' ? { ...bare, children: bare.children.map(untagged) } : bare;
+}
+
 function layer(built: Scene, name: LayerName): Shape[] {
   return flatten(built.layers.find((entry) => entry.name === name)?.shapes ?? []);
 }
@@ -198,7 +207,7 @@ describe('scene', () => {
           'Waiting for a player…',
         ]),
       );
-      expect(texts.join(' ')).toContain('start the level from the room settings');
+      expect(texts.join(' ')).toContain('start the level from Game controls');
       expect(tagsOf(built, 'overlays')).toContain('qr:lobby');
       expect(layer(built, 'hud')).toEqual([]);
     });
@@ -347,7 +356,8 @@ describe('scene', () => {
       for (const box of drawn) expect(box.y1).toBeLessThan(head);
     });
 
-    it('draws movers where the state has them, with their path', () => {
+    it('draws movers where the state has them, with arrows on them for the way they travel', () => {
+      // Both devices are off, so both movers are on their way back to `from`, which lies below them.
       const built = scene(
         playing({
           movers: [
@@ -356,11 +366,135 @@ describe('scene', () => {
           ],
         }),
       );
-      expect(tagged(built, 'movers', 'mover:0:platform')).toMatchObject({ x: 8, y: 8 });
-      expect(tagged(built, 'movers', 'mover:1:gate')).toMatchObject({ x: 23, y: 10 });
-      expect(tagsOf(built, 'movers')).toEqual(
-        expect.arrayContaining(['mover-path:0', 'mover-path:1']),
+      const lift = tagged(built, 'movers', 'mover:0:platform');
+      const gate = tagged(built, 'movers', 'mover:1:gate');
+      expect(lift).toMatchObject({ x: 8, y: 8 });
+      expect(gate).toMatchObject({ x: 23, y: 10 });
+      // Nothing else in the layer: the scenery carries no path for them.
+      expect(tagsOf(built, 'movers')).toEqual([
+        'mover:0:platform',
+        'mover-arrow:0:up:dim',
+        'mover-arrow:0:down:lit',
+        'mover-arrow:0:up:dim',
+        'mover-arrow:0:down:lit',
+        'mover:1:gate',
+        'mover-arrow:1:up:dim',
+        'mover-arrow:1:down:lit',
+      ]);
+      for (const [box, [w, h]] of [
+        [lift, [3, 1]],
+        [gate, [1, 3]],
+      ] as const) {
+        const arrows = box?.kind === 'group' ? box.children.filter(isArrow) : [];
+        expect(arrows.length).toBeGreaterThan(0);
+        for (const arrow of arrows) {
+          const bounds = boundsOf(arrow);
+          expect(bounds).not.toBeNull();
+          expect(bounds?.x0).toBeGreaterThanOrEqual(0);
+          expect(bounds?.y0).toBeGreaterThanOrEqual(0);
+          expect(bounds?.x1).toBeLessThanOrEqual(w);
+          expect(bounds?.y1).toBeLessThanOrEqual(h);
+        }
+      }
+    });
+
+    it('lights the arrow toward `to` while a device drives the mover, and none once it rests', () => {
+      const lit = (built: Scene) =>
+        tagsOf(built, 'movers').filter(
+          (tag) => tag.startsWith('mover-arrow:') && tag.endsWith(':lit'),
+        );
+      const lift = [8 * SUBTILE, 8 * SUBTILE] as [number, number];
+      const gate = [23 * SUBTILE, 12 * SUBTILE] as [number, number];
+      expect(lit(scene(playing({ devices: [true, false], movers: [lift, gate] })))).toEqual([
+        'mover-arrow:0:up:lit',
+        'mover-arrow:0:up:lit',
+      ]);
+      // At `to` with the lever on, and at `from` with the button up: neither moves.
+      const arrived = [8 * SUBTILE, 6 * SUBTILE] as [number, number];
+      expect(lit(scene(playing({ devices: [true, false], movers: [arrived, gate] })))).toEqual([]);
+      expect(lit(scene(state()))).toEqual([]);
+    });
+
+    it('points the arrows of a sideways mover left and right', () => {
+      const level = testLevel({
+        devices: [{ id: 'button', kind: 'button', at: [5, 15] }],
+        movers: [
+          {
+            id: 'ferry',
+            kind: 'platform',
+            size: [3, 1],
+            from: [10, 12],
+            to: [20, 12],
+            speed: 2,
+            triggeredBy: ['button'],
+          },
+        ],
+      });
+      const tags = flatten(moverShapes(level, [[15, 12]], [true])).flatMap((shape) =>
+        shape.tag?.startsWith('mover-arrow:') ? [shape.tag] : [],
       );
+      expect(tags).toEqual(['mover-arrow:0:left:dim', 'mover-arrow:0:right:lit']);
+    });
+
+    it('draws a gate exactly like a platform of the same size', () => {
+      const mover = (id: string, kind: Level['movers'][number]['kind']) => ({
+        id,
+        kind,
+        size: [1, 2] as [number, number],
+        from: [10, 8] as [number, number],
+        to: [10, 4] as [number, number],
+        speed: 2,
+        triggeredBy: ['lever'],
+      });
+      const level = testLevel({
+        devices: [{ id: 'lever', kind: 'lever', at: [2, 15] }],
+        movers: [mover('lift', 'platform'), mover('gate', 'gate')],
+      });
+      const boxes = moverShapes(
+        level,
+        [
+          [10, 6],
+          [10, 6],
+        ],
+        [true],
+      ).filter((shape) => shape.tag?.startsWith('mover:'));
+      expect(boxes.map((shape) => shape.tag)).toEqual(['mover:0:platform', 'mover:1:gate']);
+      // Only the tags differ, since they name each mover.
+      const [platform, gate] = boxes.map(untagged);
+      expect(gate).toEqual(platform);
+    });
+
+    it('stripes a mover in the colours of the levers and buttons that drive it', () => {
+      const level = testLevel({
+        devices: [
+          { id: 'lever', kind: 'lever', at: [2, 15] },
+          { id: 'button', kind: 'button', at: [5, 15] },
+          { id: 'other', kind: 'lever', at: [8, 15] },
+        ],
+        movers: [
+          {
+            id: 'ferry',
+            kind: 'platform',
+            size: [3, 1],
+            from: [10, 12],
+            to: [20, 12],
+            speed: 2,
+            triggeredBy: ['lever', 'button'],
+          },
+        ],
+      });
+      const fills = new Set<string>();
+      const collect = (shape: Shape): void => {
+        // The stripes are the box's only paths besides its arrows.
+        if (shape.kind === 'path' && !isArrow(shape) && typeof shape.fill === 'string') {
+          fills.add(shape.fill);
+        }
+        if (shape.kind === 'group') shape.children.forEach(collect);
+      };
+      moverShapes(level, [[10, 12]], [false, false, false])
+        .filter((shape) => shape.tag === 'mover:0:platform')
+        .forEach(collect);
+      expect(fills).toEqual(new Set([linkColor(0), linkColor(1)]));
     });
 
     it('shows levers and buttons in their state', () => {
@@ -454,15 +588,17 @@ describe('scene', () => {
       expect(time).toEqual(expect.arrayContaining(["Time's up", 'Time played: 3:00']));
     });
 
-    it('finished: each level time and the total', () => {
+    it('finished: each level time and the total, every level cleared', () => {
       const built = scene(
         playing({
           phase: 'finished',
-          outcome: { result: 'cleared', reason: null, timeMs: 101_000 },
+          outcome: { result: 'cleared', reason: null, timeMs: 150_500 },
           clears: [
             { levelIndex: 2, timeMs: 101_000 },
             { levelIndex: 0, timeMs: 61_200 },
+            { levelIndex: 4, timeMs: 150_500 },
             { levelIndex: 1, timeMs: 83_400 },
+            { levelIndex: 3, timeMs: 95_000 },
           ],
         }),
       );
@@ -477,7 +613,11 @@ describe('scene', () => {
           '1:23',
           'Level 3: The Crossing',
           '1:41',
-          'Total time: 4:05',
+          'Level 4: Up and Over',
+          '1:35',
+          'Level 5: Together',
+          '2:30',
+          'Total time: 8:11',
           'Thanks for playing!',
         ]),
       );
@@ -485,6 +625,8 @@ describe('scene', () => {
         'summary:clear:0',
         'summary:clear:1',
         'summary:clear:2',
+        'summary:clear:3',
+        'summary:clear:4',
       ]);
     });
 

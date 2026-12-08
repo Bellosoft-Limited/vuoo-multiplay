@@ -18,6 +18,8 @@ import { mount, mountFirewaterDisplay } from './display.js';
 import { RENDER_DELAY_MS } from './interpolation.js';
 import type { Renderer } from './renderer.js';
 import type { LayerName, Scene, Shape } from './scene.js';
+import type { SoundBoard, SoundStatus } from './sound-board.js';
+import type { Cue } from './sound-cues.js';
 
 const JOIN: ExperienceUiJoin = { url: 'https://vuoo.test/j/ABC234', publicCode: 'ABC234' };
 const ROLES: FirewaterPublicState['roles'] = {
@@ -131,6 +133,42 @@ function fakeRenderer() {
     destroy: () => calls.push('destroy'),
   };
   return { renderer, scenes, calls };
+}
+
+/** A sound board that records what it is asked to do; `played` keeps each cue with its delay. */
+function fakeSound(initial: SoundStatus = 'blocked') {
+  let status = initial;
+  const listeners = new Set<() => void>();
+  const played: [Cue, number | undefined][] = [];
+  const calls: string[] = [];
+  const set = (next: SoundStatus) => {
+    status = next;
+    for (const listener of listeners) listener();
+  };
+  const board: SoundBoard = {
+    status: () => status,
+    onChange: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    enable: () => {
+      calls.push('enable');
+      set('on');
+    },
+    mute: () => {
+      calls.push('mute');
+      set('muted');
+    },
+    play: (cue, delayMs) => {
+      played.push([cue, delayMs]);
+    },
+    destroy: () => {
+      calls.push('destroy');
+    },
+  };
+  return { board, played, calls };
 }
 
 function flatten(shapes: readonly Shape[]): Shape[] {
@@ -331,5 +369,94 @@ describe('Fire x Water big screen', () => {
     });
     clock.run(RENDER_DELAY_MS + 10);
     expect(tagsIn(fake.scenes.at(-1), 'effects')).toEqual(['effect:lever']);
+  });
+
+  describe('sound', () => {
+    const mountWith = (game: ReturnType<typeof harness>, sound: ReturnType<typeof fakeSound>) =>
+      mountFirewaterDisplay(document.body, game.context, {
+        createRenderer: () => fakeRenderer().renderer,
+        now: clock.now,
+        createSound: () => sound.board,
+      });
+    const pointerDown = () => {
+      document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    };
+
+    it('has no button when the browser has no Web Audio', () => {
+      mount(document.body, harness(lobby()).context);
+      expect(q('firewater-sound')).not.toBeNull();
+      expect(visible(q('firewater-sound'))).toBe(false);
+    });
+
+    it('asks for a click while blocked, turns on from any gesture, and mutes only from its button', () => {
+      const sound = fakeSound('blocked');
+      mountWith(harness(lobby()), sound);
+      const button = q('firewater-sound');
+      expect(visible(button)).toBe(true);
+      expect(button?.dataset.status).toBe('blocked');
+      expect(button?.textContent).toContain('Click to turn the sound on');
+
+      pointerDown();
+      expect(sound.calls).toEqual(['enable']);
+      expect(button?.getAttribute('aria-label')).toBe('Turn the sound off');
+      expect(button?.getAttribute('aria-pressed')).toBe('true');
+      expect(button?.textContent).not.toContain('Turn');
+
+      // A gesture elsewhere never turns the sound off or back on; the button does both.
+      pointerDown();
+      button?.click();
+      expect(sound.calls).toEqual(['enable', 'mute']);
+      expect(button?.getAttribute('aria-label')).toBe('Turn the sound on');
+      expect(button?.getAttribute('aria-pressed')).toBe('false');
+      document.body.dispatchEvent(new Event('keydown', { bubbles: true }));
+      expect(sound.calls).toEqual(['enable', 'mute']);
+      button?.click();
+      expect(sound.calls).toEqual(['enable', 'mute', 'enable']);
+    });
+
+    it('a click on the button while blocked turns the sound on, not off', () => {
+      const sound = fakeSound('blocked');
+      mountWith(harness(lobby()), sound);
+      const button = q('firewater-sound');
+      button?.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      button?.click();
+      expect(sound.calls).toEqual(['enable']);
+    });
+
+    it('labels the button in the room locale', () => {
+      mountWith(harness(lobby(), { locale: 'pt-BR' }), fakeSound('blocked'));
+      expect(q('firewater-sound')?.textContent).toContain(
+        catalogs['pt-BR']['firewater.display.soundBlocked'],
+      );
+    });
+
+    it('plays event sounds when the delayed drawing reaches them, and frame sounds as drawn', () => {
+      const sound = fakeSound('on');
+      const game = harness(lobby());
+      mountWith(game, sound);
+      game.emit('firewater.gem.collected', {
+        element: 'water',
+        gemIndex: 0,
+        collected: 1,
+        total: 2,
+      });
+      game.emit('firewater.player.died', { element: 'fire', cause: 'water', heartsLeft: 2 });
+      expect(sound.played).toEqual([
+        ['gemWater', RENDER_DELAY_MS],
+        ['deathWater', RENDER_DELAY_MS],
+      ]);
+      game.push({ ...lobby(), phase: 'countdown', attempt: 1, tick: 600, countdownEndTick: 780 });
+      clock.run(RENDER_DELAY_MS + 20);
+      expect(sound.played.at(-1)).toEqual(['countdown', undefined]);
+    });
+
+    it('releases the sound and its gesture listeners on unmount', () => {
+      const sound = fakeSound('blocked');
+      const unmount = mountWith(harness(lobby()), sound);
+      unmount();
+      expect(sound.calls).toEqual(['destroy']);
+      pointerDown();
+      expect(sound.calls).toEqual(['destroy']);
+    });
   });
 });
