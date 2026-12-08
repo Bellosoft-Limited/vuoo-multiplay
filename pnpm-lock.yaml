@@ -257,9 +257,9 @@ importers:
 
   apps/e2e:
     dependencies:
-      '@vuoo/alinhamania':
+      '@vuoo/tictaccrazy':
         specifier: workspace:*
-        version: link:../../experiences/alinhamania
+        version: link:../../experiences/tictaccrazy
       '@vuoo/bandeja':
         specifier: workspace:*
         version: link:../../experiences/bandeja
@@ -288,9 +288,9 @@ importers:
 
   apps/server:
     dependencies:
-      '@vuoo/alinhamania':
+      '@vuoo/tictaccrazy':
         specifier: workspace:*
-        version: link:../../experiences/alinhamania
+        version: link:../../experiences/tictaccrazy
       '@vuoo/bandeja':
         specifier: workspace:*
         version: link:../../experiences/bandeja
@@ -355,9 +355,9 @@ importers:
 
   apps/web:
     dependencies:
-      '@vuoo/alinhamania':
+      '@vuoo/tictaccrazy':
         specifier: workspace:*
-        version: link:../../experiences/alinhamania
+        version: link:../../experiences/tictaccrazy
       '@vuoo/bandeja':
         specifier: workspace:*
         version: link:../../experiences/bandeja
@@ -420,7 +420,7 @@ importers:
         specifier: 8.3.5
         version: 8.3.5(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)
 
-  experiences/alinhamania:
+  experiences/tictaccrazy:
     dependencies:
       '@vuoo/experience-sdk':
         specifier: workspace:*

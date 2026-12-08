@@ -11,7 +11,7 @@
     "@vuoo/firewater": "workspace:*",
     "@vuoo/i18n": "workspace:*",
     "@vuoo/stackles": "workspace:*",
-    "@vuoo/alinhamania": "workspace:*",
+    "@vuoo/tictaccrazy": "workspace:*",
     "@vuoo/superautorama": "workspace:*",
     "@vuoo/typeshot": "workspace:*",
     "@vuoo/bandeja": "workspace:*"

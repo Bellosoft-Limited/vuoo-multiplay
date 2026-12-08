@@ -1,0 +1,202 @@
+// The player screen (ADR-0008): player mode when the connection has a seat, host mode when it has host rights,
+// both when the owner also plays. Every rule stays on the server: the screen only sends intentions (pick a side,
+// push through an edge) and renders what it receives. This file only wires the pieces: state, commands, the
+// countdown anchor and the keyboard. The pieces live in `components/` (button, timer, board, confirm dialog),
+// `screens/` (lobby, match) and `theme/` (palette, base styles); each owns its own CSS.
+import type { ExperienceUiContext } from '@vuoo/experience-sdk/client';
+
+import {
+  GAME_COMMANDS,
+  type Edge,
+  type GamePrivateState,
+  type GamePublicState,
+} from '../contracts.js';
+import { confirmDialog } from './components/confirm-dialog.js';
+import type { BoardLike } from './screens/match.js';
+import type { Timer } from './components/timer.js';
+import { el } from './dom.js';
+import { effectsFor } from './controller-model.js';
+import { previewPreference, soundPreference } from './preferences.js';
+import { createSound } from './sound.js';
+import { renderLobby } from './screens/lobby.js';
+import { renderMatch } from './screens/match.js';
+import { CSS } from './styles.js';
+import type { Actions } from './types.js';
+
+type Context = ExperienceUiContext<GamePublicState, GamePrivateState>;
+
+export function mountGameController(element: HTMLElement, context: Context): () => void {
+  const doc = element.ownerDocument;
+  const { t, viewer } = context;
+  const isPlayer = viewer.participantId !== null;
+
+  const unmounted = new AbortController();
+  const style = el(doc, 'style');
+  style.textContent = CSS;
+  const root = el(doc, 'div', 'vm-root');
+  root.dataset.testid = 'tictaccrazy-controller';
+  element.append(style, root);
+
+  const actions: Actions = {
+    chooseSide: (side) => {
+      void context.sendCommand(GAME_COMMANDS.chooseSide, { side });
+    },
+    addBot: (side) => {
+      void context.sendCommand(GAME_COMMANDS.addBot, { side });
+    },
+    removeBot: (side) => {
+      void context.sendCommand(GAME_COMMANDS.removeBot, { side });
+    },
+    chooseBotLevel: (seat, level) => {
+      void context.sendCommand(GAME_COMMANDS.setBotLevel, { seat, level });
+    },
+    push: (edge: Edge, index: number) => {
+      void context.sendCommand(GAME_COMMANDS.push, { edge, index });
+    },
+    place: (cell) => {
+      void context.sendCommand(GAME_COMMANDS.place, { cell });
+    },
+    chooseGame: (game) => {
+      void context.sendCommand(GAME_COMMANDS.setGame, { game });
+    },
+    startMatch: () => {
+      void context.sendCommand(GAME_COMMANDS.start, {});
+    },
+    chooseMode: (mode) => {
+      void context.sendCommand(GAME_COMMANDS.setMode, { mode });
+    },
+    choosePushStyle: (style) => {
+      void context.sendCommand(GAME_COMMANDS.setPushStyle, { style });
+    },
+    chooseTurnTime: (seconds) => {
+      void context.sendCommand(GAME_COMMANDS.setTurnTime, { seconds });
+    },
+    chooseMoveLimit: (limit) => {
+      void context.sendCommand(GAME_COMMANDS.setMoveLimit, { limit });
+    },
+    chooseSize: (size) => {
+      void context.sendCommand(GAME_COMMANDS.setSize, { size });
+    },
+    nextMatch: () => {
+      void context.sendCommand(GAME_COMMANDS.nextMatch, {});
+    },
+    confirmHostAction: (action) => {
+      void confirmDialog(
+        element,
+        {
+          title: t(`tictaccrazy.host.${action}ConfirmTitle`),
+          body: t(`tictaccrazy.host.${action}ConfirmBody`),
+          confirmLabel: t(`tictaccrazy.host.${action}Confirm`),
+          cancelLabel: t('tictaccrazy.dialog.cancel'),
+        },
+        unmounted.signal,
+      ).then((confirmed) => {
+        if (!confirmed) return;
+        const command = action === 'restart' ? GAME_COMMANDS.restart : GAME_COMMANDS.backToLobby;
+        void context.sendCommand(command, {});
+      });
+    },
+  };
+
+  // The preview is a choice of this player only: kept in this browser, never sent to the server.
+  const previewSetting = previewPreference(doc);
+  let previewOn = previewSetting.get();
+  // Sound is also this player's own choice: the effects play here and nowhere else.
+  const soundSetting = soundPreference(doc);
+  let soundOn = soundSetting.get();
+  const sound = createSound(doc);
+
+  // The server publishes the time left at the moment of each state; the screen counts down from when it received it.
+  let anchorState: GamePublicState | null = null;
+  let anchorAt = 0;
+  let timer: Timer | null = null;
+  let board: BoardLike | null = null;
+  // The last move already drawn: a move slides its line once, not again on every later state or on the first render.
+  let drawnMove: string | null | undefined;
+
+  function paintTimer(): void {
+    if (!timer || !anchorState) return;
+    const left = (anchorState.turnEndsInMs ?? 0) - (Date.now() - anchorAt);
+    timer.paint(Math.ceil(Math.max(0, left) / 1000));
+  }
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    // Space or Enter on a focused switch flips the switch: it must not also push a mark.
+    if (event.target instanceof HTMLElement && event.target.getAttribute('role') === 'switch')
+      return;
+    board?.handleKey(event);
+  };
+  doc.defaultView?.addEventListener('keydown', onKeyDown);
+
+  const render = () => {
+    const snapshot = context.getSnapshot();
+    const state = snapshot.publicState;
+    const nodes: HTMLElement[] = [];
+    const previousSelection = board?.selection() ?? null;
+    timer = null;
+    board = null;
+    if (state !== anchorState) {
+      anchorState = state;
+      anchorAt = Date.now();
+    }
+    if (state) {
+      const myIndex = snapshot.privateState?.index ?? -1;
+      const isHost = snapshot.privateState?.host === true;
+      if (state.phase === 'lobby') {
+        nodes.push(renderLobby(doc, { state, myIndex, isPlayer, isHost, t, actions }));
+      } else {
+        const moveKey = state.lastMove ? JSON.stringify(state.lastMove) : null;
+        const animate = drawnMove !== undefined && moveKey !== drawnMove;
+        drawnMove = moveKey;
+        // A move that just arrived is heard once, not again on later states or when the screen first opens.
+        if (animate && soundOn) sound.play(effectsFor(state));
+        const match = renderMatch(doc, {
+          state,
+          myIndex,
+          isPlayer,
+          isHost,
+          animate,
+          selection: previousSelection,
+          preview: {
+            enabled: previewOn,
+            onChange: (enabled) => {
+              previewOn = enabled;
+              previewSetting.set(enabled);
+              board?.setPreview(enabled);
+            },
+          },
+          sound: {
+            enabled: soundOn,
+            onChange: (enabled) => {
+              soundOn = enabled;
+              soundSetting.set(enabled);
+            },
+          },
+          t,
+          actions,
+        });
+        ({ board, timer } = match);
+        nodes.push(...match.nodes);
+        paintTimer();
+      }
+    }
+    if (!isPlayer && viewer.isHost) {
+      nodes.push(el(doc, 'p', 'vm-muted', t('tictaccrazy.game.hostOnly')));
+    }
+    const mine = snapshot.privateState?.side ?? null;
+    root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}`;
+    root.replaceChildren(...nodes);
+  };
+  const unsubscribe = context.subscribe(render);
+  render();
+  const tick = setInterval(paintTimer, 250);
+
+  return () => {
+    unmounted.abort();
+    clearInterval(tick);
+    doc.defaultView?.removeEventListener('keydown', onKeyDown);
+    unsubscribe();
+    style.remove();
+    root.remove();
+  };
+}

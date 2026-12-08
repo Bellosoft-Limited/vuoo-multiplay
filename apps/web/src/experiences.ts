@@ -12,7 +12,7 @@ import type { ConfigEditorRegistry, ExperienceUiRegistry } from '@vuoo/experienc
 export const experienceUis: ExperienceUiRegistry = {
   'vuoo.typeshot': () => import('@vuoo/typeshot/controller'),
   'vuoo.stackles': () => import('@vuoo/stackles/controller'),
-  'vuoo.alinhamania': () => import('@vuoo/alinhamania/controller'),
+  'vuoo.tictaccrazy': () => import('@vuoo/tictaccrazy/controller'),
   'vuoo.superautorama': () => import('@vuoo/superautorama/controller'),
   'vuoo.bandeja': () => import('@vuoo/bandeja/controller'),
   'vuoo.firewater': () => import('@vuoo/firewater/controller'),

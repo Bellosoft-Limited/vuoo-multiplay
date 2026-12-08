@@ -26,10 +26,10 @@ export const experienceCatalogs: Readonly<Record<string, () => Promise<Experienc
     ]);
     return { catalogs, iconUrl: icon.default };
   },
-  'vuoo.alinhamania': async () => {
+  'vuoo.tictaccrazy': async () => {
     const [{ catalogs }, icon] = await Promise.all([
-      import('@vuoo/alinhamania/locales'),
-      import('@vuoo/alinhamania/assets/icon.svg?url'),
+      import('@vuoo/tictaccrazy/locales'),
+      import('@vuoo/tictaccrazy/assets/icon.svg?url'),
     ]);
     return { catalogs, iconUrl: icon.default };
   },
