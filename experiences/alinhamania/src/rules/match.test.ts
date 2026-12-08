@@ -246,9 +246,36 @@ describe('limit of moves', () => {
     expect(play(next, 'bia', 'left', 1).movesLeft).toEqual({ X: 5, O: 5 });
   });
 
-  it('does not count a lost turn', () => {
+  it('counts a lost turn as a move of the team', () => {
     const match = startMatch([ANA, BIA], 'X', BOARD_SIZE, 'classic', 6);
-    expect(skipTurn(match).match.movesLeft).toEqual({ X: 6, O: 6 });
+    const skipped = skipTurn(match).match;
+    expect(skipped.movesLeft).toEqual({ X: 5, O: 6 });
+    expect(skipped.turn).toBe(1);
+    expect(skipped.missed).toBe(1);
+  });
+
+  it('does not count a lost turn without a limit', () => {
+    expect(skipTurn(startMatch([ANA, BIA], 'X')).match.movesLeft).toBeNull();
+  });
+
+  it('ends the match by the limit when a lost turn uses the last move of both teams', () => {
+    const start = startMatch([ANA, BIA], 'X', BOARD_SIZE, 'classic', 6);
+    const board = [...start.board];
+    board[0] = 'X';
+    const match = {
+      ...start,
+      board,
+      movesLeft: { X: 1, O: 0 },
+      order: start.order,
+    };
+    const result = skipTurn(match);
+    expect(result.match).toMatchObject({
+      status: 'finished',
+      endedBy: 'limit',
+      draw: false,
+      winner: { winner: 'X', cells: [] },
+      movesLeft: { X: 0, O: 0 },
+    });
   });
 
   it('ends when the last team uses its last move; more marks on the board wins', () => {

@@ -343,7 +343,9 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       return;
     }
     match = result.match;
-    armTimer();
+    // A lost turn uses a move of the team, so with a limit it can end the match.
+    if (match.status === 'playing') armTimer();
+    else finishRound();
     await publish();
   }
 
@@ -545,6 +547,16 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await commitMove(participantId, { kind: 'place', cell });
   }
 
+  /** The match just ended: records it in the series and arms the next-match or result timer. */
+  function finishRound(): void {
+    if (!match) return;
+    if (series) {
+      series = match.winner ? recordWin(series, match.winner.winner) : recordDraw(series);
+    }
+    if (series && !seriesOver(series)) armNextTimer();
+    else armResultTimer();
+  }
+
   /** Applies the move of `participantId` (a person or a bot), records the series and publishes. */
   async function commitMove(participantId: string, move: BotMove): Promise<void> {
     if (!match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'no match running');
@@ -576,15 +588,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
         vanished: result.vanished,
       };
     }
-    if (match.status === 'playing') {
-      armTimer();
-    } else {
-      if (series) {
-        series = match.winner ? recordWin(series, match.winner.winner) : recordDraw(series);
-      }
-      if (series && !seriesOver(series)) armNextTimer();
-      else armResultTimer();
-    }
+    if (match.status === 'playing') armTimer();
+    else finishRound();
     await current().emit({ type: GAME_EVENTS.moveMade, payload: lastMove });
     await publish();
   }

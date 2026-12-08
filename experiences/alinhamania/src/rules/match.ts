@@ -291,14 +291,21 @@ export function applyPlace(match: Match, actorId: string, cell: number): PlaceRe
 }
 
 /**
- * The player of the turn ran out of time: the turn passes and nothing is inserted. `abandoned` is true once
+ * The player of the turn ran out of time: the turn passes and nothing is inserted. With a move limit the lost turn
+ * also uses one of the team's moves, which can end the match by the limit. `abandoned` is true once
  * `MAX_MISSED_TURNS` turns were lost in a row, and the caller then ends the match. A finished match is returned as is.
  */
 export function skipTurn(match: Match): { match: Match; abandoned: boolean } {
   if (match.status !== 'playing') return { match, abandoned: false };
   const missed = match.missed + 1;
+  const player = match.order[match.turn];
+  // The board does not change, so the line rules cannot find a new winner: only the limit can end the match.
+  const next =
+    match.movesLeft && player
+      ? finishMove(match, player.team, match.board, match.marks)
+      : { ...match, turn: nextTurn(match, match.turn, match.movesLeft) };
   return {
-    match: { ...match, missed, turn: nextTurn(match, match.turn, match.movesLeft) },
+    match: { ...next, missed },
     abandoned: missed >= MAX_MISSED_TURNS,
   };
 }

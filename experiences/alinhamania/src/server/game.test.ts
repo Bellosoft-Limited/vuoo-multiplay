@@ -1027,10 +1027,27 @@ describe('move limit', () => {
     expect(room.pub().movesLeft).toEqual({ X: 5, O: 6 });
   });
 
-  it('does not count a lost turn', async () => {
+  it('counts a lost turn as a move of the team', async () => {
     const room = await limited(6);
     await room.timers.fire();
-    expect(room.pub().movesLeft).toEqual({ X: 6, O: 6 });
+    expect(room.pub().movesLeft).toEqual({ X: 5, O: 6 });
+  });
+
+  it('ends the match by the limit when a lost turn uses the last move, and records the series', async () => {
+    const room = await limited(6, 'bestOf3');
+    // X loses all six turns while O pushes six times (rows 1 and 2 alternate: no entry three times in a row).
+    for (let at = 0; at < 6; at += 1) {
+      await room.timers.fire();
+      expect(room.pub().phase).toBe('playing');
+      await room.game.handleCommand(push(BIA.participantId, 'left', at % 2));
+    }
+    expect(room.pub()).toMatchObject({
+      phase: 'finished',
+      endedBy: 'limit',
+      movesLeft: { X: 0, O: 0 },
+      winner: { team: 'O', cells: [] },
+      series: { played: 1, wins: { X: 0, O: 1 } },
+    });
   });
 
   it('ends by the limit: more marks win, with no line to show', async () => {
