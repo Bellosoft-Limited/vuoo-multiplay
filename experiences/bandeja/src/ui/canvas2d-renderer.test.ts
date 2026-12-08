@@ -32,16 +32,18 @@ function recordingContext() {
 
 const scene = () =>
   buildScene({
-    panel: PANEL_PRESETS.classic,
+    panel: PANEL_PRESETS.zigzag,
     openSides: false,
     phase: 'playing',
     bar: { left: BAR_MIN, right: BAR_MIN },
     atLimit: false,
     ball: { x: 500, y: 100, graceEndTick: 200 },
+    speed: 1,
     tick: 100,
+    elapsedTicks: 0,
     target: 0,
-    score: 0,
     lowerBar: false,
+    lostCause: null,
     lostHole: null,
     effects: [{ kind: 'score', hole: 0, text: '+1', startMs: 0 }],
     timeMs: 0,
@@ -74,7 +76,7 @@ describe('bandeja canvas 2D renderer', () => {
     // The holes have depth: radial gradients.
     expect(calls).toContain('createRadialGradient');
     expect(calls).toContain('addColorStop');
-    const holes = PANEL_PRESETS.classic.holes.length;
+    const holes = PANEL_PRESETS.zigzag.holes.length;
     expect(calls.filter((call) => call === 'arc').length).toBeGreaterThanOrEqual(holes + 3);
     expect(calls).toContain('save');
     expect(calls.filter((call) => call === 'save')).toHaveLength(

@@ -8,7 +8,15 @@ import {
   type ResultWire,
 } from '../contracts.js';
 import { rankedEntries } from './leaderboard.js';
-import { remainingTicks, sideOf, ticksToMs, type Match, type MatchEvent } from './match.js';
+import {
+  currentPanel,
+  currentStage,
+  remainingTicks,
+  sideOf,
+  ticksToMs,
+  type Match,
+  type MatchEvent,
+} from './match.js';
 import { ballCentre } from './physics.js';
 
 const msOrNull = (ticks: number | null) => (ticks === null ? null : ticksToMs(ticks));
@@ -19,7 +27,9 @@ function resultOf(match: Match): ResultWire | null {
   return {
     matchId: result.matchId,
     score: result.score,
+    targetsScored: result.targetsScored,
     targetsTotal: result.targetsTotal,
+    bombs: result.bombs,
     completed: result.completed,
     remainingMs: msOrNull(result.remainingTicks),
     lastScoreMs: msOrNull(result.lastScoreTicks),
@@ -47,6 +57,7 @@ export function publicStateOf(match: Match): BandejaPublicState {
     tick: match.tick,
     phaseEndTick: match.phaseEndTick,
     remainingMs: ticksToMs(remainingTicks(match)),
+    panel: currentStage(match).name,
     seats: { left: seat('left'), right: seat('right') },
     bar: { left: Math.round(bar.left), right: Math.round(bar.right), atLimit: match.atLimit },
     ball:
@@ -54,14 +65,16 @@ export function publicStateOf(match: Match): BandejaPublicState {
         ? {
             x: Math.round(centre.x),
             y: Math.round(centre.y),
-            graceEndTick: ball.protectedHole === null ? null : match.tick + ball.graceTicks,
+            graceEndTick: ball.protectedPit === null ? null : match.tick + ball.graceTicks,
           }
         : null,
     lowerBar,
+    lostCause: lowerBar ? match.lostCause : null,
     lostHole: lowerBar ? match.lostHole : null,
     target: match.target,
     score: match.score,
-    targetsTotal: match.settings.panel.targets.length,
+    elapsedTicks: match.elapsedTicks,
+    targetsTotal: currentPanel(match).targets.length,
     result: resultOf(match),
     leaderboard: rankedEntries(match.leaderboard)
       .slice(0, LEADERBOARD_SIZE)
@@ -70,7 +83,9 @@ export function publicStateOf(match: Match): BandejaPublicState {
         pair: entry.pair,
         left: entry.left.nickname,
         right: entry.right.nickname,
+        panel: entry.panel,
         score: entry.score,
+        targetsScored: entry.targetsScored,
         targetsTotal: entry.targetsTotal,
         completed: entry.completed,
         remainingMs: msOrNull(entry.remainingTicks),

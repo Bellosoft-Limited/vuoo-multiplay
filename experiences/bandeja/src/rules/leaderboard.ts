@@ -1,4 +1,5 @@
 // The room leaderboard (GDD §8): one entry per finished match, for the room session. Pure.
+import { stageOf, type PanelName } from '../contracts.js';
 //
 // Pairs are numbered in the order they first appear, so every entry of the same two players shows the same "Pair N".
 // When a player leaves the room, the entries of their pairs lose both ids and nicknames (ADR-0012: a departed player
@@ -16,7 +17,11 @@ export interface LeaderboardEntry {
   pair: number;
   left: LeaderboardPlayer;
   right: LeaderboardPlayer;
+  /** The panel the match was played on. */
+  panel: PanelName;
+  /** Points: targets scored minus the points bombs took. */
   score: number;
+  targetsScored: number;
   targetsTotal: number;
   /** Every target scored before the clock reached zero. */
   completed: boolean;
@@ -37,7 +42,9 @@ export interface FinishedMatch {
   matchId: number;
   left: { participantId: string; nickname: string };
   right: { participantId: string; nickname: string };
+  panel: PanelName;
   score: number;
+  targetsScored: number;
   targetsTotal: number;
   completed: boolean;
   remainingTicks: number | null;
@@ -85,17 +92,20 @@ export function forgetParticipant(board: Leaderboard, participantId: string): vo
 }
 
 /**
- * GDD §8: completed matches first, by more remaining time; then by more points; equal points, the earlier last
- * point first. Remaining ties keep the order the matches were played.
+ * GDD §8: the higher stage first (the pair that climbed further); on the same stage, completed matches first; then more points (bombs take points, so two completed matches may differ); equal
+ * points, more remaining time for completed matches and the earlier last point for the others. Remaining ties keep
+ * the order the matches were played.
  */
 export function compareEntries(a: LeaderboardEntry, b: LeaderboardEntry): number {
+  const byStage = stageOf(b.panel) - stageOf(a.panel);
+  if (byStage !== 0) return byStage;
   if (a.completed !== b.completed) return a.completed ? -1 : 1;
+  if (a.score !== b.score) return b.score - a.score;
   if (a.completed && b.completed) {
     const byRemaining = (b.remainingTicks ?? 0) - (a.remainingTicks ?? 0);
     if (byRemaining !== 0) return byRemaining;
   }
-  if (a.score !== b.score) return b.score - a.score;
-  // Equal points means both scored (both have a last point) or neither did.
+  // The earlier last point first, when both have one.
   if (
     a.lastScoreTicks !== null &&
     b.lastScoreTicks !== null &&

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { TICKS_PER_SECOND } from '../contracts.js';
 import {
+  changeStage,
   closedHoles,
   connectParticipant,
+  currentStage,
   COUNTDOWN_TICKS,
   createMatch,
   disconnectParticipant,
@@ -48,8 +50,12 @@ const trapAbove: PanelSpec = {
   targets: [1],
 };
 
-const settings = (overrides: Partial<MatchSettings> = {}): MatchSettings => ({
-  panel: stacked,
+/** Match settings with one stage, `panel`; tests of the stages pass their own `stages`. */
+type TestSettings = Partial<MatchSettings> & { panel?: PanelSpec };
+
+const settings = ({ panel = stacked, ...overrides }: TestSettings = {}): MatchSettings => ({
+  stages: [{ name: 'custom', panel }],
+  start: 0,
   durationSec: 90,
   speed: 1,
   openSides: false,
@@ -59,7 +65,7 @@ const settings = (overrides: Partial<MatchSettings> = {}): MatchSettings => ({
 const ana = { participantId: 'ana', nickname: 'Ana' };
 const bruno = { participantId: 'bruno', nickname: 'Bruno' };
 
-function seated(overrides: Partial<MatchSettings> = {}): Match {
+function seated(overrides: TestSettings = {}): Match {
   const match = createMatch(settings(overrides));
   connectParticipant(match, ana);
   connectParticipant(match, bruno);
@@ -90,7 +96,7 @@ function lift(match: Match, left: number, right = left): void {
 }
 
 /** Seated pair, started by the host, past the countdown: playing. */
-function playing(overrides: Partial<MatchSettings> = {}): Match {
+function playing(overrides: TestSettings = {}): Match {
   const match = seated(overrides);
   startMatch(match);
   run(match, COUNTDOWN_TICKS);
@@ -129,11 +135,12 @@ describe('seats', () => {
 });
 
 describe('starting a match', () => {
-  it('counts down when both connected players are ready', () => {
+  it('waits for the host when both players are ready, and clears Ready when the match starts', () => {
     const match = seated();
     expect(setReady(match, 'ana', true)).toEqual([]);
+    expect(setReady(match, 'bruno', true)).toEqual([]);
     expect(match.phase).toBe('lobby');
-    expect(setReady(match, 'bruno', true)).toEqual([
+    expect(startMatch(match)).toEqual([
       { kind: 'matchStarted', matchId: 1, left: 'ana', right: 'bruno' },
     ]);
     expect(match.phase).toBe('countdown');
@@ -145,19 +152,17 @@ describe('starting a match', () => {
     const match = seated();
     setReady(match, 'ana', true);
     setReady(match, 'ana', false);
-    expect(setReady(match, 'bruno', true)).toEqual([]);
-    expect(match.phase).toBe('lobby');
+    expect(match.seats.left?.ready).toBe(false);
   });
 
-  it('keeps Ready through a drop and counts down once the dropped player is back', () => {
+  it('keeps Ready through a drop, and a player back does not start the match', () => {
     const match = seated();
     setReady(match, 'ana', true);
+    setReady(match, 'bruno', true);
     disconnectParticipant(match, 'ana');
     expect(match.seats.left?.ready).toBe(true);
-    expect(setReady(match, 'bruno', true)).toEqual([]);
+    expect(connectParticipant(match, ana)).toEqual([]);
     expect(match.phase).toBe('lobby');
-    expect(connectParticipant(match, ana)).toMatchObject([{ kind: 'matchStarted', matchId: 1 }]);
-    expect(match.phase).toBe('countdown');
   });
 
   it('starts from the host action without Ready, only with both players seated and connected', () => {
@@ -191,7 +196,7 @@ describe('countdown and go', () => {
     expect(match.ball).toBeNull();
     run(match, 1);
     expect(match.phase).toBe('playing');
-    expect(match.ball).toMatchObject({ x: 500, v: 0, protectedHole: null });
+    expect(match.ball).toMatchObject({ x: 500, v: 0, protectedPit: null });
     run(match, 1);
     expect(match.bar.left).toBeGreaterThan(BAR_MIN);
   });
@@ -217,7 +222,7 @@ describe('scoring', () => {
     expect(match.score).toBe(1);
     expect(match.target).toBe(1);
     // The new ball appears under the scored hole, which is closed now, and the bar carries it on.
-    expect(match.ball).toMatchObject({ x: 500, protectedHole: null });
+    expect(match.ball).toMatchObject({ x: 500, protectedPit: null });
 
     const rest = runUntil(match, 'matchFinished');
     const elapsed = match.elapsedTicks;
@@ -227,7 +232,9 @@ describe('scoring', () => {
         kind: 'matchFinished',
         matchId: 1,
         score: 2,
+        targetsScored: 2,
         targetsTotal: 2,
+        bombs: 0,
         completed: true,
         remainingMs: ticksToMs(90 * TICKS_PER_SECOND - elapsed),
         lastScoreMs: ticksToMs(elapsed),
@@ -260,9 +267,9 @@ describe('scoring', () => {
     const height = 400 - 24;
     lift(match, levelForHeight(height));
     match.bar = { left: height, right: height };
-    match.ball = { x: 200, v: 0, protectedHole: null, graceTicks: 0 };
+    match.ball = { x: 200, v: 0, protectedPit: null, graceTicks: 0 };
     expect(run(match, 1)).toEqual([expect.objectContaining({ kind: 'targetScored', hole: 0 })]);
-    expect(match.ball).toMatchObject({ x: 200, v: 0, protectedHole: null });
+    expect(match.ball).toMatchObject({ x: 200, v: 0, protectedPit: null });
     expect(closedHoles(match)).toEqual([0]);
     expect(run(match, 2 * TICKS_PER_SECOND)).toEqual([]);
     // The flat bar holds the ball still over the closed hole.
@@ -277,7 +284,9 @@ describe('scoring', () => {
         kind: 'matchFinished',
         matchId: 1,
         score: 0,
+        targetsScored: 0,
         targetsTotal: 2,
+        bombs: 0,
         completed: false,
         remainingMs: null,
         lastScoreMs: null,
@@ -317,7 +326,7 @@ describe('lost balls', () => {
       stepMatch(match);
       steps += 1;
     }
-    expect(match.ball).toMatchObject({ x: 500, protectedHole: null });
+    expect(match.ball).toMatchObject({ x: 500, protectedPit: null });
     expect(match.lostHole).toBeNull();
     expect(match.bar.left).toBe(BAR_MIN);
     expect(match.target).toBe(0);
@@ -346,6 +355,64 @@ describe('lost balls', () => {
       expect.objectContaining({ kind: 'ballLost', cause: 'side', hole: null }),
     ]);
     expect(match.lostHole).toBeNull();
+  });
+});
+
+describe('obstacles', () => {
+  /** Target 1 straight above the centre, a bomb right above it and target 2 off to the side. */
+  const bombAbove: PanelSpec = {
+    holeRadius: 30,
+    holes: [
+      [500, 400],
+      [850, 1000],
+    ],
+    targets: [0, 1],
+    bombs: [[500, 700]],
+  };
+
+  it('a bomb takes the ball and a point, never below zero', () => {
+    const match = playing({ panel: bombAbove });
+    lift(match, 1000);
+    expect(runUntil(match, 'ballLost')).toEqual([
+      expect.objectContaining({ kind: 'targetScored', hole: 0 }),
+      expect.objectContaining({ kind: 'ballLost', cause: 'bomb', hole: 0, penalty: 1 }),
+    ]);
+    expect(match).toMatchObject({ score: 0, target: 1, bombs: 1, lostCause: 'bomb', lostHole: 0 });
+
+    // A new ball at the centre, carried straight into the bomb again: no point left to take.
+    lift(match, 0);
+    while (match.ball === null) stepMatch(match);
+    lift(match, 1000);
+    expect(runUntil(match, 'ballLost')).toEqual([
+      expect.objectContaining({ kind: 'ballLost', cause: 'bomb', hole: 0, penalty: 0 }),
+    ]);
+    expect(match).toMatchObject({ score: 0, target: 1, bombs: 2 });
+  });
+
+  it('a moving hole takes the ball as a trap', () => {
+    const panel: PanelSpec = {
+      holeRadius: 30,
+      holes: [[850, 1000]],
+      targets: [0],
+      movers: [[600, 300, 700]],
+    };
+    const match = playing({ panel });
+    // The bar holds the ball's centre (24 above the bar) on the track until the hole slides under it.
+    lift(match, levelForHeight(600 - 24));
+    expect(runUntil(match, 'ballLost')).toEqual([
+      expect.objectContaining({ kind: 'ballLost', cause: 'mover', hole: 0, penalty: 0 }),
+    ]);
+    expect(match.elapsedTicks).toBeGreaterThan(TICKS_PER_SECOND);
+    expect(match.lostCause).toBe('mover');
+  });
+
+  it('records the targets and bombs of the match apart from the points', () => {
+    const match = playing({ panel: bombAbove, durationSec: 30 });
+    lift(match, 1000);
+    runUntil(match, 'ballLost');
+    expect(runUntil(match, 'matchFinished')).toEqual([
+      expect.objectContaining({ score: 0, targetsScored: 1, targetsTotal: 2, bombs: 1 }),
+    ]);
   });
 });
 
@@ -427,6 +494,60 @@ describe('discarded matches', () => {
     expect(match.leaderboard.entries).toMatchObject([
       { pair: 1, left: { participantId: null, nickname: '' }, right: { participantId: null } },
     ]);
+  });
+});
+
+describe('stages', () => {
+  /** One target above the centre: lifting the bar completes it. */
+  const single: PanelSpec = { holeRadius: 30, holes: [[500, 400]], targets: [0] };
+  const three = (): TestSettings => ({
+    stages: [
+      { name: 'warmup', panel: single },
+      { name: 'stroll', panel: stacked },
+      { name: 'zigzag', panel: trapAbove },
+    ],
+    start: 1,
+  });
+
+  it('starts on the room panel and moves through the stages from the lobby, never past the ends', () => {
+    const match = seated(three());
+    expect(currentStage(match).name).toBe('stroll');
+    expect(changeStage(match, 1)).toEqual([]);
+    expect(currentStage(match).name).toBe('zigzag');
+    expect(changeStage(match, 1)).toEqual({ refused: 'no next panel' });
+    changeStage(match, -1);
+    changeStage(match, -1);
+    expect(currentStage(match).name).toBe('warmup');
+    expect(changeStage(match, -1)).toEqual({ refused: 'no previous panel' });
+  });
+
+  it('is refused during a match', () => {
+    const match = playing(three());
+    expect(changeStage(match, 1)).toEqual({ refused: 'a match is in progress' });
+    expect(currentStage(match).name).toBe('stroll');
+  });
+
+  it('closes the results into the lobby of the next panel, and records the stage of each match', () => {
+    const match = playing({ ...three(), start: 0 });
+    lift(match, 1000);
+    runUntil(match, 'matchFinished');
+    expect(match.phase).toBe('results');
+    expect(changeStage(match, 1)).toEqual([]);
+    expect(match.phase).toBe('lobby');
+    expect(match.result).toBeNull();
+    expect(currentStage(match).name).toBe('stroll');
+    expect(match.leaderboard.entries).toMatchObject([
+      { panel: 'warmup', completed: true, targetsTotal: 1 },
+    ]);
+  });
+
+  it('goes back to the room panel when a player of the pair leaves, so the next pair starts there', () => {
+    const match = seated(three());
+    changeStage(match, 1);
+    removeParticipant(match, 'caio');
+    expect(currentStage(match).name).toBe('zigzag');
+    removeParticipant(match, 'bruno');
+    expect(currentStage(match).name).toBe('stroll');
   });
 });
 

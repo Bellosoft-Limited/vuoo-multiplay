@@ -1,6 +1,6 @@
 // Bandeja contracts under the `bandeja.*` namespace: configuration, commands, events and states.
 // Schemas and types only, no game rules: UIs import from here without pulling in server code.
-import { CONFIG_OPTION_LABELS_META_KEY } from '@vuoo/experience-sdk';
+import { CONFIG_EDITOR_META_KEY, CONFIG_OPTION_LABELS_META_KEY } from '@vuoo/experience-sdk';
 import { z } from 'zod';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -21,20 +21,56 @@ export const LEVEL_MAX = 1000;
 // (`validatePanel`, GDD §6) is checked where the experience is defined (`index.ts`), so screens can parse the
 // configuration cheaply.
 
-/** Built-in panels; their holes are in `rules/panels/`. */
-export const PANEL_PRESET_NAMES = ['easy', 'classic', 'hard'] as const;
+/** Built-in panels, from the fewest targets to the most; their holes are in `rules/panels/`. */
+export const PANEL_PRESET_NAMES = [
+  'warmup',
+  'stroll',
+  'zigzag',
+  'climb',
+  'maze',
+  'finale',
+] as const;
 export type PanelPresetName = (typeof PANEL_PRESET_NAMES)[number];
 
 export const PANEL_PRESETS_AND_CUSTOM = [...PANEL_PRESET_NAMES, 'custom'] as const;
+/** A panel a room can play: a preset, or the room's custom panel. */
+export type PanelName = (typeof PANEL_PRESETS_AND_CUSTOM)[number];
 
-/** A custom panel (GDD §6): hole centres in the panel space, one radius, and the targets in the order they light. */
+/** The stage of a panel (GDD §3, "Stages"): a preset's number, 1 to 6; the custom panel is stage 1 of its own. */
+export function stageOf(name: PanelName): number {
+  return name === 'custom' ? 1 : PANEL_PRESET_NAMES.indexOf(name) + 1;
+}
+
+/** Name of the panel editor of the room-creation form (`x-vuoo-editor`). */
+export const PANEL_EDITOR = 'panel';
+
+const panelX = z.int().min(0).max(PANEL_SPACE.width);
+const panelY = z.int().min(0).max(PANEL_SPACE.height);
+
+/**
+ * A custom panel (GDD §6): hole centres in the panel space, one radius, the targets in the order they light, and the
+ * obstacles, which a match uses only with `obstacles` on: bombs (`[x, y]`), barriers (`[x, bottom y, top y]`) and
+ * moving holes (`[y, left x, right x]`).
+ */
 export const panelSpecSchema = z.strictObject({
   holeRadius: z.int(),
   holes: z
-    .array(z.tuple([z.int().min(0).max(PANEL_SPACE.width), z.int().min(0).max(PANEL_SPACE.height)]))
+    .array(z.tuple([panelX, panelY]))
     .min(1)
     .max(60),
   targets: z.array(z.int().min(0)).min(1).max(30),
+  bombs: z
+    .array(z.tuple([panelX, panelY]))
+    .max(20)
+    .optional(),
+  barriers: z
+    .array(z.tuple([panelX, panelY, panelY]))
+    .max(12)
+    .optional(),
+  movers: z
+    .array(z.tuple([panelY, panelX, panelX]))
+    .max(6)
+    .optional(),
 });
 
 /** The form texts of a configuration field: catalog keys (ADR-0018). */
@@ -54,15 +90,21 @@ export const bandejaConfigurationSchema = z
   .strictObject({
     panelPreset: z
       .enum(PANEL_PRESETS_AND_CUSTOM)
-      .default('classic')
+      .default('zigzag')
       .meta({
         ...formText('panelPreset'),
         ...optionLabels('panelPreset', PANEL_PRESETS_AND_CUSTOM),
       }),
-    panel: panelSpecSchema.optional().meta(formText('panel')),
+    // The room-creation form fills it with the panel editor (`ui/editors.ts`, ADR-0017): the preview of the selected
+    // preset (the editor writes `null`), or the drawing board for Custom. Title only: the editor shows its own help
+    // for Custom. Required on the form, so it is not marked optional there; a missing panel still reads as `null`.
+    panel: z
+      .preprocess((value) => value ?? null, panelSpecSchema.nullable())
+      .meta({ title: 'bandeja.config.panel.title', [CONFIG_EDITOR_META_KEY]: PANEL_EDITOR }),
+    obstacles: z.boolean().default(false).meta(formText('obstacles')),
+    openSides: z.boolean().default(false).meta(formText('openSides')),
     durationSec: z.int().min(30).max(300).default(90).meta(formText('durationSec')),
     speed: z.number().min(0.5).max(2).default(1).meta(formText('speed')),
-    openSides: z.boolean().default(false).meta(formText('openSides')),
   })
   .superRefine((config, ctx) => {
     // A pasted panel is never silently ignored: only `custom` takes one, and `custom` needs one.
@@ -91,6 +133,10 @@ export const BANDEJA_COMMANDS = {
   matchStart: 'bandeja.match.start',
   /** Host action: end the match in progress, without results. */
   matchEnd: 'bandeja.match.end',
+  /** Host action: play the previous stage (panel) of the room. */
+  panelPrevious: 'bandeja.panel.previous',
+  /** Host action: play the next stage (panel) of the room. */
+  panelNext: 'bandeja.panel.next',
 } as const;
 
 /** Event types; each key matches the `kind` of the rule event it publishes (`rules/match.ts`). */
@@ -135,17 +181,28 @@ export const targetScoredPayloadSchema = z.strictObject({
   elapsedMs: ms,
 });
 
+/** What took a lost ball: a trap, the edge of the bar, a bomb or a moving hole. */
+export const LOSS_CAUSES = ['hole', 'side', 'bomb', 'mover'] as const;
+export type LossCause = (typeof LOSS_CAUSES)[number];
+
 export const ballLostPayloadSchema = z.strictObject({
   matchId,
-  cause: z.enum(['hole', 'side']),
+  cause: z.enum(LOSS_CAUSES),
+  /** Index of what took it in the panel's `holes`, `bombs` or `movers` (by `cause`); `null` off a side. */
   hole: z.int().min(0).nullable(),
+  /** Points the loss took from the pair: 1 for a bomb while the pair has points, else 0. */
+  penalty: z.int().min(0),
   elapsedMs: ms,
 });
 
 export const matchFinishedPayloadSchema = z.strictObject({
   matchId,
+  /** Points: targets scored minus the points bombs took. */
   score: z.int().min(0),
+  targetsScored: z.int().min(0),
   targetsTotal: z.int().min(1),
+  /** Bombs the ball fell into. */
+  bombs: z.int().min(0),
   completed: z.boolean(),
   remainingMs: ms.nullable(),
   lastScoreMs: ms.nullable(),
@@ -189,7 +246,10 @@ export interface LeaderboardEntryWire {
   pair: number;
   left: string;
   right: string;
+  /** The panel the match was played on. */
+  panel: PanelName;
   score: number;
+  targetsScored: number;
   targetsTotal: number;
   completed: boolean;
   remainingMs: number | null;
@@ -206,17 +266,24 @@ export interface BandejaPublicState {
   phaseEndTick: number | null;
   /** Clock left in the match. */
   remainingMs: number;
+  /** The panel played now: the host moves it through the room's stages. */
+  panel: PanelName;
   seats: Record<Side, SeatWire | null>;
   /** Heights of the two ends, and whether they are at the tilt limit. */
   bar: { left: number; right: number; atLimit: boolean };
   ball: BallWire | null;
   /** A lost ball waits for both ends to come down. */
   lowerBar: boolean;
-  /** While `lowerBar`: the trap (index in the panel's `holes`) that took the ball; `null` when it went off a side. */
+  /** While `lowerBar`: what took the ball; `null` otherwise. */
+  lostCause: LossCause | null;
+  /** While `lowerBar`: the index of what took the ball in the panel's `holes`, `bombs` or `movers` (by `lostCause`). */
   lostHole: number | null;
-  /** Index of the lit target in the panel's `targets`. */
+  /** Index of the lit target in the panel's `targets`: also how many targets the pair scored. */
   target: number;
+  /** Points: targets scored minus the points bombs took. */
   score: number;
+  /** Match time played, in ticks: where the moving holes are. */
+  elapsedTicks: number;
   targetsTotal: number;
   /** While `phase` is `results`. */
   result: ResultWire | null;

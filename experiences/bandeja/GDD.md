@@ -28,8 +28,9 @@ Pillars:
    score together.
 2. **One target at a time, higher each time.** One hole is lit; the others are traps. Progress is visible and
    rising.
-3. **Parameters, not code.** Panels (hole positions and target order) and speed come from the room configuration,
-   so researchers can build levels by hand or generate them without a new release.
+3. **Parameters, not code.** Panels (hole positions, target order and obstacles) and speed come from the room
+   configuration, so researchers can build levels by hand (with the panel editor) or generate them without a new
+   release.
 4. **No personal data.** Players are a side (left or right) and the nickname they typed.
 
 ## 2. Platform fit
@@ -43,7 +44,7 @@ Pillars:
 | Presentation          | `{ display: 'required', creator: 'display' }`                 |
 | Capabilities          | `multiplayer`, `controller` (no `pause`)                      |
 | Catalog               | `players: { min: 2, max: 2 }`, `locales: ['pt-BR', 'en-GB']`  |
-| Host actions          | Start match; End match (with confirmation)                    |
+| Host actions          | Start match; Previous panel; Next panel; End match (with confirmation) |
 | Phone shows the panel | No (`SHARED_ON_PHONE = false`)                                |
 
 **Seats and sides.** The first player to join takes the **left** end, the second the **right** end. A player keeps
@@ -67,7 +68,7 @@ phone.
 ## 3. Core loop and match flow
 
 ```text
-LOBBY ──both Ready, or Start match (host)──▶ COUNTDOWN ──3 s──▶ PLAYING ──time up / all targets──▶ RESULTS ──10 s──▶ LOBBY
+LOBBY ──Start match (host)──▶ COUNTDOWN ──3 s──▶ PLAYING ──time up / all targets──▶ RESULTS ──10 s──▶ LOBBY
   ▲                                              │                 │  ▲
   │                                              │      disconnect │  │ back + 3 s countdown
   │                                              │                 ▼  │
@@ -77,12 +78,11 @@ LOBBY ──both Ready, or Start match (host)──▶ COUNTDOWN ──3 s──
 
 - **Lobby.** The room opens here (the platform starts the experience when the room opens). The big screen shows the
   panel, the join QR Code (large), both seats and the room leaderboard (§8). The bar stays at the bottom: there is
-  no practice before a match, and `end.set` is refused. Each phone has a **Ready** toggle; a
-  player may take it back while in the lobby. When both seated players are connected and ready, the countdown
-  starts. The host action **Start match** starts it without waiting for Ready, but still needs both seats filled
-  and connected; otherwise it is `COMMAND_NOT_ALLOWED`. Ready survives a dropped connection (the private state
-  survives a reconnection), so when a ready player comes back to a ready partner, the countdown starts. Ready flags
-  are cleared when a match starts, so each match needs a new Ready.
+  no practice before a match, and `end.set` is refused. The room's owner runs the game: only the host action
+  **Start match** starts a match. It needs both seats filled and connected (otherwise `COMMAND_NOT_ALLOWED`), not
+  Ready. Each phone has a **Ready** toggle that tells the host the player is set; a player may take it back while in
+  the lobby. With both ready, the phones and the big screen say they are waiting for the host. Ready survives a
+  dropped connection (the private state survives a reconnection). Ready flags are cleared when a match starts.
 - **Countdown.** 3-2-1-go. Both ends are **locked at the bottom**, so every pair starts from the same position.
   Every match starts from level 0: the levels of the previous match are forgotten, and the phone's slider returns
   to the bottom. Slider moves during the countdown are stored and apply from "go". At "go" the ball appears at the
@@ -96,8 +96,16 @@ LOBBY ──both Ready, or Start match (host)──▶ COUNTDOWN ──3 s──
   the pause or its countdown; slider moves are stored and apply when play resumes.
 - **End.** The match ends when the clock reaches zero, or as soon as the last target is scored; then the remaining
   time is recorded.
-- **Results.** Shown for 10 s: score, targets total, and the remaining time when the pair completed the panel. Then
-  back to the lobby; the pair stays seated and may play again by pressing Ready.
+- **Results.** Shown for 10 s: targets scored of the total, the bombs and points when a bomb went off (§6), and the
+  remaining time when the pair completed the panel. Then
+  back to the lobby; the pair stays seated and plays again when the host starts the next match.
+- **Stages.** A preset room moves through the six presets of §6 as stages, in their order ("Stage 3 · Zigzag"); it
+  starts on its own preset (`panelPreset`). The host actions **Previous panel** and **Next panel** move it one stage,
+  from the lobby or over the results (which they close into the lobby of the new panel); they are refused during a
+  match and past the first or the last stage. So a pair that completes a panel climbs to the next when the host
+  says so, and the host may also go back. When a seated player leaves the room, the pair is broken and the room goes
+  back to its own preset, where the next pair starts. A custom room has its own panel only: both actions are
+  refused. The obstacles setting applies to every stage.
 - **Discarded matches.** **End match** (host action with confirmation, from countdown, playing or paused) and a
   player leaving the room (explicit exit or the reconnection window expiring) end the match without results: it is
   not shown and does not enter the leaderboard. An interrupted match is not comparable with the others.
@@ -159,17 +167,26 @@ height of each end, `hL` and `hR`, between `BAR_MIN` and `BAR_MAX`. Each step:
 - `openSides: true`: no walls. When the ball's centre passes an end (`x < 0` or `x > 1000`), it is lost
   (cause `side`).
 
+**Barriers** (obstacles, §6). A barrier is a vertical rail `BARRIER_HALF × 2` wide. When the ball's centre comes
+within `BALL_R + BARRIER_HALF` of it, the ball is pushed back to the side it came from (to the nearer side when the
+bar carried it into an end of the barrier from above or below) and, if it was rolling into the barrier, bounces with
+`v = −v × BARRIER_RESTITUTION`. The bar itself passes the barriers: they stand on the panel, like the holes. Barriers
+are checked before the walls.
+
 **Capture.** The ball falls into a hole whenever its centre passes over the hole, whatever its speed: when the
 segment its centre moved along during the step comes within `holeRadius` of the hole's centre. The segment check
-covers both rolling and being carried up or down by the bar, so a fast ball cannot skip a hole.
+covers both rolling and being carried up or down by the bar, so a fast ball cannot skip a hole. Bombs and moving
+holes (§6) capture the same way, with the same radius; a moving hole is checked where it is at the end of the step.
 
 - Lit target: +1 point (event `target.scored`), the next target lights up, and a new ball appears at once on the bar
   right under the scored hole (at its `x`, where the bar is). If that was the last target, the match ends.
 - A scored target is **closed** for the rest of the match: the ball rolls over it without falling in, so the new
   ball does not drop back into it.
 - Any other hole: the ball is lost (cause `hole`).
+- A bomb: the ball is lost (cause `bomb`) and the pair loses 1 point while it has one; the score never goes below 0.
+- A moving hole: the ball is lost (cause `mover`), as in a trap.
 
-**Spawn protection.** A ball that appears with its centre over an open hole is **protected from that hole only**: it does
+**Spawn protection.** A ball that appears with its centre over an open hole or a bomb is **protected from that one only**: it does
 not fall into it. Every other hole captures it as usual. The protection ends at the first of:
 
 - the ball's centre is no longer over that hole: from then on it is an ordinary ball;
@@ -207,12 +224,16 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests; units 
 | `BOTTOM_ZONE`      | 120 px      | Both ends at or below it count as "down"         |
 | `SPAWN_DELAY_MS`   | 500 ms      |                                                  |
 | `SPAWN_GRACE_MS`   | 3000 ms     | Spawn protection                                 |
+| `BARRIER_HALF`     | 8 px        | Half the width of a barrier                      |
+| `BARRIER_RESTITUTION` | 0.4      |                                                  |
+| `MOVER_SPEED`      | 150 px/s    | How fast a moving hole slides, at `speed` 1      |
 
-`speed` (§9) multiplies `G` and `BAR_SPEED`: above 1 the whole game is faster and harder.
+`speed` (§9) multiplies `G`, `BAR_SPEED` and `MOVER_SPEED`: above 1 the whole game is faster and harder.
 
 ## 6. Panel model
 
-**Panel.** A panel is a list of holes with one radius for all of them, and the order in which targets light up:
+**Panel.** A panel is a list of holes with one radius for all of them, the order in which targets light up, and its
+obstacles:
 
 ```json
 {
@@ -225,7 +246,10 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests; units 
     [820, 760],
     [500, 900]
   ],
-  "targets": [1, 3, 5]
+  "targets": [1, 3, 5],
+  "bombs": [[800, 1000]],
+  "barriers": [[350, 760, 900]],
+  "movers": [[1100, 200, 700]]
 }
 ```
 
@@ -233,6 +257,19 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests; units 
 - `holeRadius`: the radius of every hole.
 - `targets`: indices into `holes` (0-based), in the order they light up. Every other hole is a trap. Targets do not
   have to rise; the presets rise.
+- `bombs`, `barriers`, `movers` (optional): the obstacles below.
+
+**Obstacles.** A match plays a panel's obstacles only when the room turns `obstacles` on (§9); off, the panel is its
+holes and targets alone. The checkbox applies to every panel, the custom one included, so the same panel can be played
+with and without them.
+
+| Obstacle    | Written as                 | In play                                                                          |
+| ----------- | -------------------------- | -------------------------------------------------------------------------------- |
+| Bomb        | `[x, y]`                   | A hole that takes the ball and 1 point (never below 0); radius `holeRadius`      |
+| Barrier     | `[x, bottom y, top y]`     | A vertical rail the ball bounces off (§5); the ball goes over or under it        |
+| Moving hole | `[y, left x, right x]`     | A trap that slides along its track at `MOVER_SPEED × speed`, starting at the left end, in match time (it stands still in the lobby and while paused) |
+
+Bombs and moving holes have no number on the panel: players name them by what they are.
 
 **Validation** (thresholds in `PANEL_LIMITS`, `src/rules/panel.ts`; refused at room creation with
 `INVALID_CONFIGURATION`, from a `superRefine` that `src/index.ts` adds to the configuration schema):
@@ -242,24 +279,55 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests; units 
 - every hole entirely inside the panel horizontally (`holeRadius ≤ x ≤ 1000 − holeRadius`) and reachable
   (`y ≤ BAR_MAX`, `y + holeRadius ≤ 1200`);
 - every hole entirely above the **bottom band** (`y − holeRadius ≥ 240`), where the ball appears after a loss;
-- the edges of any two holes at least 20 px apart (no overlapping holes).
+- the edges of any two holes at least 20 px apart (no overlapping holes);
+- at most 20 bombs, 12 barriers and 6 moving holes. Bombs follow the rules of holes. A barrier is 60–480 long, at
+  least 80 from each side of the panel and above the bottom band. A moving hole's track is at least 120 long and
+  inside the panel, reachable and above the band at every point;
+- the edges of holes, bombs and moving holes' tracks (as swept by the hole) at least 20 apart; a barrier at least 50
+  from the edge of any of them, and two barriers at least 60 apart, so the ball always fits between pieces.
+
+Obstacles are validated even when `obstacles` is off.
 
 Each issue has a stable `code` and an English `message`, a diagnostic for developers. The platform answers an invalid
 configuration with the field path only.
 
-**Presets.** Three built-in panels in `rules/panels/`, each validated by tests. Targets rise in all three:
+**Presets.** Six built-in panels in `rules/panels/`, from the fewest targets to the most, each validated by tests with
+and without its obstacles. Targets rise in all six. The form lists them by number and name; there are no difficulty
+labels.
 
-| Preset              | Character                                                                  | Holes | Radius | Targets |
-| ------------------- | -------------------------------------------------------------------------- | ----- | ------ | ------- |
-| `easy`              | Few, widely spaced traps; targets alternate sides                          | ~12   | 34     | 5       |
-| `classic` (default) | A mix of traps between targets, as in the mockup                           | ~24   | 30     | 8       |
-| `hard`              | Dense traps, often right above the previous target; targets zig-zag across | ~36   | 28     | 10      |
+| Preset             | Form label (pt-BR / en-GB)        | Holes | Radius | Targets | Bombs | Barriers | Moving holes |
+| ------------------ | --------------------------------- | ----- | ------ | ------- | ----- | -------- | ------------ |
+| `warmup`           | 1 · Aquecimento / Warm-up         | 7     | 36     | 4       | 1     | 1        | 0            |
+| `stroll`           | 2 · Passeio / Stroll              | 12    | 34     | 5       | 2     | 1        | 1            |
+| `zigzag` (default) | 3 · Zigue-zague / Zigzag          | 18    | 32     | 7       | 2     | 2        | 1            |
+| `climb`            | 4 · Escalada / Climb              | 29    | 30     | 9       | 3     | 2        | 1            |
+| `maze`             | 5 · Labirinto / Maze              | 34    | 28     | 11      | 4     | 2        | 2            |
+| `finale`           | 6 · Grande final / Grand finale   | 50    | 26     | 13      | 5     | 3        | 1            |
 
-The exact coordinates are designed during implementation and reviewed in the playtest (O2).
+The coordinates are reviewed in the playtest (O2).
 
-**Custom panels.** With `panelPreset: 'custom'`, the `panel` field is required and is filled as JSON in the
-room-creation form (the visual editor comes in phase 2). `panel` with any preset other than `custom` is refused, so a
-pasted panel is never silently ignored.
+**Custom panels.** With `panelPreset: 'custom'`, the `panel` field must hold a panel. A panel with any preset other
+than `custom` is refused, so a pasted panel is never silently ignored; with a preset, `panel` is `null` (a missing
+`panel` reads as `null`). The form marks it required, so its title shows without "(optional)", and the editor writes
+`null` when nothing is drawn.
+
+**Panel editor** (`ui/panel-editor.ts`, the `panel` editor of the `editors` entrypoint, ADR-0017). The room-creation
+form shows it in place of the `panel` field's JSON (the form's toggle still shows the JSON):
+
+- With a preset selected, only the field's title ("Panel preview") and a read-only preview of the preset, with its
+  obstacles when `obstacles` is on.
+- With Custom, the editing controls, their help and the empty panel. The creator picks what to place (Target, Hole, Bomb, Barrier, Moving hole) and clicks
+  the panel; positions snap to a 10 px grid and are kept where the piece may be. A barrier or a track is drawn by
+  dragging from where it is pressed (a click gives the default size, 160 and 300). Dragging a piece moves it; dragging
+  an end of a barrier or of a track stretches it. With Target, a click on a hole makes it the next target; with Hole,
+  a click on a target turns it back into a hole. Right-click or Erase removes. A slider sets the hole size; "Start
+  from a ready-made panel" copies a preset to edit; Clear empties it.
+- Targets are ringed and numbered in the order they light up. Every change runs `validatePanel`: the issues are listed
+  in the form's language and ringed on the board. Counts of every piece are shown.
+- A note says when the drawn obstacles stay out of the match because `obstacles` is off, and another, with a Discard
+  button, when the field holds a drawing while the preset is not Custom.
+
+The editor only helps to fill the field: the server validates the configuration.
 
 ## 7. Screens
 
@@ -268,7 +336,8 @@ pasted panel is never silently ignored.
 Layout after the mockup:
 
 - **Top bar**: both side icons and "Left nickname & Right nickname · cooperative mode" on the left; "Pair's score"
-  and the score in the middle; the clock (`m:ss`) and a "Speed ×1.0" badge on the right.
+  and the score in the middle; the stage ("Stage 3 · Zigzag", not in a custom room), a "Speed ×1.0" badge and the
+  clock (`m:ss`) on the right.
 - **Side columns**: for each side, a card with the icon and the nickname ("Left end free" / "Right end free" while
   the seat is empty). A disconnected player's card is dimmed.
 - **Gauges**: on each side of the panel, a vertical gauge with a marker at that end's current height. It spans the
@@ -278,26 +347,33 @@ Layout after the mockup:
   panel: the holes, drawn with depth (a raised rim and a dark well), each with its number centred in it (1, 2, 3… in
   the panel's order: bottom row first, left to right in the presets) so players can tell each other which hole they
   mean; the lit target with a pulsing ring and a "Target"
-  label; scored targets closed, green with a check; the bar with a triangle handle at each end (warning colour at the
-  tilt limit); the ball. A protected ball (§5) blinks, with a ring around it that closes as its protection runs out.
+  label; scored targets closed, green with a check; the obstacles (§6): bombs as a hot, orange-rimmed hole with a
+  bomb and a lit fuse in it, barriers as metal rails, moving holes as pink-rimmed holes sliding along a dashed track;
+  the bar with a triangle handle at each end (warning colour at the tilt limit); the ball. A protected ball (§5)
+  blinks, with a ring around it that closes as its protection runs out.
 - **Effects** (from the events, drawn as late as the interpolated panel): a point pops a green ring out of the scored
-  hole and a "+1" that rises and fades, and the pair's score in the top bar pops; a ball lost in a trap slides into
-  it and shrinks away while a red ring bursts out of it, and the trap keeps a red ring until a new ball is in play; a
-  ball lost off a side drops out past it.
+  hole and a "+1" that rises and fades, and the pair's score in the top bar pops; a ball lost in a trap, a bomb or a
+  moving hole slides into it and shrinks away while a red ring bursts out of it, and what took it keeps a red ring
+  until a new ball is in play; a bomb also goes off with a yellow flash and an orange ring, and the point it took
+  rises as a red "−1"; a ball lost off a side drops out past it.
 - **Sound**: the big screen is the only screen with sound, synthesised with Web Audio (no audio files): a music-box
   waltz in the lobby and a light marimba groove (bossa bass, woodblock clave) during play (silence during countdowns,
   pauses and results); a beep for each of 3, 2, 1 and a higher one for "Go!", at the start and on resuming; a cheerful
-  rising arpeggio for a point; a falling whistle and a thud for a lost ball; a fanfare when the pair scores every
+  rising arpeggio for a point; a falling whistle and a thud for a lost ball; a fuse hiss and a deep boom for a bomb; a
+  fanfare when the pair scores every
   target. Browsers start audio only after a gesture, so a button in the right column says "Click to turn the sound on"
   until then; afterwards it mutes and unmutes. Any click or key on the page also turns a blocked sound on, but never
   undoes a mute.
-- **Overlays**: countdown 3-2-1-go; "Hole N was not the target! Lower the bar" (or "The ball fell off the end!
-  Lower the bar") in the bottom band while a lost ball waits; "Waiting for partner" while paused; results.
-- **Lobby**: the join QR Code large (from `context.join` with `createJoinQr`), the two seats (empty, joined, ready)
+- **Overlays**: countdown 3-2-1-go; "Hole N was not the target! Lower the bar" (or "The ball fell off the end!",
+  "Boom! A bomb took the ball." or "The moving hole took the ball!", each followed by "Lower the bar") in the bottom
+  band while a lost ball waits; "Waiting for partner" while paused; results (with "Bombs: N · Points: P" when a bomb
+  went off).
+- **Lobby**: the join QR Code large (from `context.join` with `createJoinQr`), the two seats (empty, joined, ready),
+  a hint (scan the QR Code; press Ready on both phones; with both ready, "waiting for the host to start the match")
   and the room leaderboard (§8). During a match the QR Code is small in a corner.
 - Interpolates the published states about 45 ms in the past for smooth motion (as Super Autorama and Stackles do).
-- The panel geometry is not sent in the state: the big screen resolves it from the configuration
-  (`context.configuration`) with the same `rules/` code as the server.
+- The panel geometry is not sent in the state: the state names the panel played now (`panel`), and the big screen
+  resolves it from the configuration (`context.configuration`) with the same `rules/` code as the server.
 
 ### Phone (`ui/controller.ts`)
 
@@ -310,12 +386,13 @@ The background is the player's side colour, with the side icon. It shows:
 | Countdown          | The countdown over the whole phone; the slider is already live (stored until "go")                                                                                    |
 | Playing            | The slider (§4), score and clock                                                                                                                                      |
 | Paused             | A grey overlay over the whole phone with a clock icon and "Waiting for your partner", then the resume countdown; the slider stays live under it (stored until resume) |
-| Results            | Score, targets total and remaining time, until the lobby returns                                                                                                      |
+| Results            | Targets scored of the total, and the remaining time (or the bombs and points when a bomb went off), until the lobby returns                                           |
 
-- **Ready toggle**: white before it is pressed; green with a check once the player is ready. Under a mouse pointer
-  or keyboard focus it turns grey and reads "Not yet", and a tap undoes Ready.
-- **Overlays** (countdowns, waiting for a partner) and the warning to lower the bar ("Not the target! Lower the bar"
-  or "The ball fell off the end! Lower the bar") float over the phone: they never take room from the slider, and
+- **Ready toggle**: white before it is pressed; green with a check once the player is ready, reading "Waiting for
+  the host" once both are. Under a mouse pointer or keyboard focus it turns grey and reads "Not yet", and a tap undoes
+  Ready.
+- **Overlays** (countdowns, waiting for a partner) and the warning to lower the bar ("Not the target!", "The ball fell
+  off the end!", "Boom! A bomb!" or "The moving hole got it!", each followed by "Lower the bar") float over the phone: they never take room from the slider, and
   touches go through them to it.
 - **Slider**: a fixed margin from the header and the bottom edge; the thumb travels inside the track, never past
   its ends.
@@ -324,34 +401,38 @@ Every string goes through `context.t()`.
 
 ## 8. Results and leaderboard
 
-- **Match result**: score, targets total, whether the panel was completed, the remaining time when it was, and the
-  time of the last point.
+- **Match result**: points (targets scored minus the points bombs took), targets scored and total, bombs, whether the
+  panel was completed, the remaining time when it was, and the time of the last point.
 - **Room leaderboard**, for the room session, shown on the big screen in the lobby and on the results. One entry
   per finished match: a pair that plays again gets a new entry each time. Order:
-  1. matches that scored every target first, by more remaining time;
-  2. then the others by more points;
-  3. equal points: the earlier last point first.
+  1. the higher stage first (§3, "Stages"): the pair that climbed further;
+  2. on the same stage, matches that scored every target first, by more points (bombs take points), then by more
+     remaining time;
+  3. then the others by more points;
+  4. equal points: the earlier last point first.
 
-  Each entry shows both nicknames, the score and the remaining time when completed. When a player of the pair leaves
+  Each entry shows its stage (not in a custom room), both nicknames, the score and the remaining time when completed. When a player of the pair leaves
   the room, the pair's entries keep their numbers but lose the nicknames and ids (ADR-0012: a departed player is
   removed from the public state); the screens show "Pair N" instead, numbered in the order pairs first appeared, so
-  every entry of the same pair shows the same N. It resets when the room restarts. The configuration is fixed for
-  the room, so every entry is on the same panel and speed. The big screen shows the top 10.
+  every entry of the same pair shows the same N. It resets when the room restarts. The speed is fixed for the room,
+  so the entries differ only by their stage. The big screen shows the top 10.
 
 ## 9. Configuration
 
-One flat `configurationSchema` (strict Zod object) in `src/contracts.ts`, so the room-creation form can render it.
-Empty fields take the defaults. Each field's label and help (`.meta({ title, description })`) and each option's label
-(`x-vuoo-option-labels`) are keys of the game catalogs, `bandeja.config.<field>.title`, `.description` and
-`.option.<value>` (ADR-0018); the conformance test checks that every one exists in both locales.
+One flat `configurationSchema` (strict Zod object) in `src/contracts.ts`, so the room-creation form can render it. The
+form shows the fields in this order. Empty fields take the defaults. Each field's label and help
+(`.meta({ title, description })`) and each option's label (`x-vuoo-option-labels`) are keys of the game catalogs,
+`bandeja.config.<field>.title`, `.description` and `.option.<value>` (ADR-0018); `panel` has a title only, since its
+editor shows its own help. The conformance test checks that every key exists in both locales.
 
 | Field         | Form input               | Default   | Range / values                                          |
 | ------------- | ------------------------ | --------- | ------------------------------------------------------- |
-| `panelPreset` | enum                     | `classic` | `easy`, `classic`, `hard`, `custom`                     |
-| `panel`       | JSON (editor in phase 2) | —         | §6; required if, and only if, `panelPreset` is `custom` |
+| `panelPreset` | enum                     | `zigzag`  | the six presets of §6, `custom`                         |
+| `panel`       | panel editor (§6)        | `null`    | §6; a panel if, and only if, `panelPreset` is `custom`  |
+| `obstacles`   | boolean                  | `false`   | Plays the panel's bombs, barriers and moving holes (§6) |
+| `openSides`   | boolean                  | `false`   | The ball is lost when it rolls off an end of the bar    |
 | `durationSec` | integer                  | 90        | 30–300                                                  |
 | `speed`       | number                   | 1.0       | 0.5–2.0; multiplies ball gravity and bar speed          |
-| `openSides`   | boolean                  | `false`   | The ball is lost when it rolls off an end of the bar    |
 
 Difficulty levels are combinations of these fields; there is no separate difficulty field.
 
@@ -363,20 +444,25 @@ Difficulty levels are combinations of these fields; there is no separate difficu
 | `bandeja.ready.set`       | command               | participant | `{ ready: boolean }`                                                                    |
 | `bandeja.match.start`     | command (host action) | host        | `{}`                                                                                    |
 | `bandeja.match.end`       | command (host action) | host        | `{}`                                                                                    |
+| `bandeja.panel.previous`  | command (host action) | host        | `{}`                                                                                    |
+| `bandeja.panel.next`      | command (host action) | host        | `{}`                                                                                    |
 | `bandeja.match.started`   | event                 | —           | `{ matchId, left: participantId, right: participantId }`                                |
 | `bandeja.target.scored`   | event                 | —           | `{ matchId, target: int, hole: int, elapsedMs }`                                        |
-| `bandeja.ball.lost`       | event                 | —           | `{ matchId, cause: 'hole' \| 'side', hole: int \| null, elapsedMs }`                    |
-| `bandeja.match.finished`  | event                 | —           | `{ matchId, score, targetsTotal, completed, remainingMs \| null, lastScoreMs \| null }` |
+| `bandeja.ball.lost`       | event                 | —           | `{ matchId, cause: 'hole' \| 'side' \| 'bomb' \| 'mover', hole: int \| null, penalty: int, elapsedMs }` |
+| `bandeja.match.finished`  | event                 | —           | `{ matchId, score, targetsScored, targetsTotal, bombs, completed, remainingMs \| null, lastScoreMs \| null }` |
 | `bandeja.match.discarded` | event                 | —           | `{ matchId, reason: 'host' \| 'left' \| 'disconnected' }`                               |
 
 Rejections (`COMMAND_NOT_ALLOWED`): `end.set` from a player without a seat, or outside countdown, playing and paused;
 `ready.set` outside the lobby; `match.start` outside the lobby or without both seats filled and connected;
-`match.end` in the lobby or the results.
+`match.end` in the lobby or the results; `panel.previous` and `panel.next` during a match (countdown, playing,
+paused) and past the first or the last stage (always in a custom room).
 
 Events are for the screens (effects, vibration); the public state alone must be enough to draw the match.
 `match.started` is emitted when the countdown begins; "go" is the phase change to `playing`. In `target.scored`,
 `target` is the index of the scored target in the panel's `targets` (0 for the first) and `hole` its index in
-`holes`; screens show "Target N" as `target + 1`.
+`holes`; screens show "Target N" as `target + 1`. In `ball.lost`, `hole` is the index of what took the ball in the
+panel's `holes`, `bombs` or `movers`, by `cause` (`null` off a side), and `penalty` the points it took (1 for a bomb
+while the pair had a point, else 0).
 
 **No telemetry in this phase.** Research metrics will be defined by the researchers; there are no metrics events or
 input logs now. The rules keep the ends, the ball and the levels per step, so recording can be added later without
@@ -384,9 +470,10 @@ changing them.
 
 **State.** Public state, defined in `src/contracts.ts` (positions as integers): phase (`lobby`, `countdown`,
 `playing`, `paused`, `results`), match id, tick, the countdown and resume end ticks, the clock (remaining ms), the
-seats (participant id, nickname, online, ready, per side), `hL` and `hR`, whether the bar is at the tilt limit, the
+panel played now (`panel`: a preset name or `custom`), the seats (participant id, nickname, online, ready, per side), `hL` and `hR`, whether the bar is at the tilt limit, the
 ball (`x`, `y`, and the tick its protection ends, if protected) or `null` with the "lower the bar" flag and the trap that
-took it (`lostHole`, `null` when it went off a side), the lit target index, the score and targets total, the
+took it (`lostCause` and `lostHole`, `null` when it went off a side), the lit target index (also the number of
+targets scored), the points and targets total, the match time played in ticks (where the moving holes are), the
 result and the top 10 of the leaderboard. Private state per player: side, phase, match id and ready: enough for a
 reloaded phone to resume. The phone reads everything else, its end's real height and the result included, from the
 public state.
@@ -403,8 +490,8 @@ experiences/bandeja/src/
 ├── assets/                  # icon.svg (catalog)
 ├── rules/                   # pure: no timers, DOM or I/O
 │   ├── panel.ts             # panel model, PANEL_LIMITS, validatePanel
-│   ├── panels/              # the three presets, written as rows of holes (`rows.ts`)
-│   ├── physics.ts           # one 60 Hz step: ends, tilt limit, ball, walls, capture
+│   ├── panels/              # the six presets, written as rows of holes plus obstacles (`rows.ts`)
+│   ├── physics.ts           # one 60 Hz step: ends, tilt limit, ball, barriers, walls, capture; moving holes
 │   ├── match.ts             # lobby → countdown → playing ⇄ paused → results; seats, ready, end rules
 │   └── leaderboard.ts       # one entry per match, ranking, pair numbering
 ├── server/bandeja.ts        # Experience adapter: injected scheduler and clock, commands, publishing
@@ -416,6 +503,9 @@ experiences/bandeja/src/
 │   ├── scene.ts             # pure: (panel, state, effects, time) → Scene
 │   ├── renderer.ts          # Renderer interface
 │   ├── canvas2d-renderer.ts # the only Renderer for now
+│   ├── editors.ts           # `editors` entrypoint: the panel editor of the room-creation form
+│   ├── panel-editor.ts      # the panel editor: tools, board, preview, issues (§6)
+│   ├── panel-editor-model.ts # pure: place, move, stretch, erase, toggle targets, board → panel coordinates
 │   ├── controller.ts        # mount() of the phone
 │   ├── controller-model.ts  # pure: snapshot → phone screen (§7)
 │   ├── controller-view.ts   # the phone: slider, Ready, messages, vibration
@@ -432,7 +522,7 @@ experiences/bandeja/src/
   with bounded catch-up, and timers cleared in `stop()` and `dispose()`. Tests drive it with a fake clock.
 - Rendering seam as in Super Autorama §12: `ui/scene.ts` is pure and unit-tested; the canvas 2D renderer draws it.
   A rendering library would need an ADR.
-- Registration: `apps/server/src/experiences.ts`, `apps/web/src/experiences.ts` (controller and display),
+- Registration: `apps/server/src/experiences.ts`, `apps/web/src/experiences.ts` (controller, display and editors),
   `apps/web/src/experience-catalogs.ts`, `apps/display/src/experiences.ts`; and `@vuoo/bandeja` as a `workspace:*`
   dependency of `apps/server`, `apps/web`, `apps/e2e` and `apps/display`.
 
@@ -443,8 +533,7 @@ experiences/bandeja/src/
    server → phone → big screen → locales, `listed` in the menu and E2E. The game appears in the menu only in the
    last commit.
 
-**Phase 2** (after the MVP): a visual panel editor in the room-creation form (as Super Autorama's track editor),
-obstacles, a radius per hole, more presets, UI tuning with the team, and a **queue of pairs**: the next pair waits
+**Next**: a radius per hole, UI tuning with the team, and a **queue of pairs**: the next pair waits
 in the room while one plays, and takes the seats when it leaves. The queue needs its own design (`players.max`
 grows beyond 2, so seats and the waiting list become game rules), and it is the natural place to revisit keeping
 pairs' nicknames on the leaderboard after they leave, which ADR-0012 does not allow today. Each new optional field
@@ -462,11 +551,11 @@ platform feature).
 
 ### MVP
 
-- [ ] The creator opens a room; the big screen shows the `classic` panel, the QR Code and two empty seats.
+- [ ] The creator opens a room; the big screen shows the `zigzag` panel, the QR Code and two empty seats.
 - [ ] The first phone takes the left side (orange), the second the right (violet); a third cannot join; sides are kept
       across reconnection.
-- [ ] Both Ready → countdown → playing; Start match (host) starts without Ready; neither starts with one seat empty
-      or a player offline.
+- [ ] Only Start match (host) starts a match, with or without Ready, never with one seat empty or a player offline;
+      with both Ready the phones and the big screen wait for the host.
 - [ ] During the countdown the ends stay at the bottom; the slider moved during it applies from "go".
 - [ ] Each phone moves only its end, which chases the thumb at the bar's speed; the slider shows the thumb and the
       real end height.
@@ -487,7 +576,28 @@ platform feature).
       discards the match.
 - [ ] The leaderboard lists every finished match, orders them as in §8 and shows "Pair N" after a pair leaves.
 - [ ] In the lobby the bar stays at the bottom whatever the sliders do.
-- [ ] All three presets render; an invalid `custom` panel is refused at room creation.
+- [ ] All six presets render; an invalid `custom` panel is refused at room creation.
 - [ ] `durationSec`, `speed` and `openSides` change the match as specified.
 - [ ] Conformance suite (`runExperienceConformance`), `rules/` unit tests, server tests with a fake clock, and an
       E2E in both locales pass.
+
+### Panels and obstacles
+
+- [ ] The form lists six panels by number and name, from the fewest targets to the most, plus Custom.
+- [ ] With Obstacles on, every panel shows and plays its bombs, barriers and moving holes; off, none of them.
+- [ ] A bomb takes the ball and 1 point (never below 0), goes off with its sound and a red "−1"; the screens say it
+      was a bomb; results show the bombs and points.
+- [ ] The ball bounces off a barrier and passes over or under it; a moving hole slides along its track and takes the
+      ball like a trap; both screens say so.
+- [ ] The panel editor previews the selected preset; with Custom, the mouse places, moves, stretches and removes
+      targets, holes, bombs, barriers and moving holes, sets the target order and the hole size, starts from a preset,
+      and lists and rings what is wrong.
+- [ ] The editor shows only the "Panel preview" title and the preview with a preset; the form lists Panel, Panel
+      preview, Obstacles, Open sides, Match length and Speed.
+
+### Stages
+
+- [ ] A preset room starts on its preset; Next panel and Previous panel (host) move it one stage from the lobby or
+      the results, never during a match or past the ends; the big screen draws the new panel and names the stage.
+- [ ] A seated player leaving brings the room back to its preset; a custom room has no other stage.
+- [ ] The leaderboard ranks the higher stage first and shows each entry's stage.

@@ -1,15 +1,19 @@
-// The panel as shapes (GDD §7, "Big screen"): pure, so it is unit-tested without a canvas. It turns the panel, the
-// interpolated bar and ball, the match progress and the short effects (a point, a ball falling into a trap) into a
+// The panel as shapes (GDD §7, "Big screen"): pure, so it is unit-tested without a canvas. It turns the panel and its
+// obstacles, the interpolated bar and ball, the match progress and the short effects (a point, a ball falling into a
+// trap, a bomb going off) into a
 // `Scene`: the 1000 × 1200 panel space, flipped so `y` grows downwards as on a canvas, inside a frame whose sides are
 // the walls. A renderer only turns the shapes into pixels. Texts arrive already translated.
-import { PANEL_SPACE, type MatchPhase } from '../contracts.js';
+import { PANEL_SPACE, type LossCause, type MatchPhase } from '../contracts.js';
 import type { PanelSpec } from '../rules/panel.js';
 import {
   BALL_R,
   BAR_THICKNESS,
+  BARRIER_HALF,
   BOTTOM_ZONE,
+  moverAt,
   SPAWN_GRACE_TICKS,
   type Bar,
+  type Point,
 } from '../rules/physics.js';
 import { SIDE_COLORS } from './sides.js';
 
@@ -112,6 +116,16 @@ export const COLORS = {
   trap: '#ff5a5f',
   pop: '#5ce09a',
   popOutline: '#0b1020',
+  penalty: '#ff6b6b',
+  blast: '#ffb020',
+  bombBody: '#1a1d24',
+  bombShine: '#5b6170',
+  fuse: '#c8a165',
+  spark: '#ffcf3f',
+  barrier: '#a9b4cc',
+  barrierLight: '#e3e8f2',
+  barrierShade: '#58627c',
+  moverTrack: 'rgba(236,72,153,0.55)',
 } as const;
 
 /** The colours of a hole: its raised rim (lit from the top left), its dark depth, its lower inner wall and its number. */
@@ -145,6 +159,20 @@ export const WELLS = {
     deep: '#150306',
     wall: '#5a1820',
     number: '#ff8a8d',
+  },
+  bomb: {
+    rimLight: '#ffb47a',
+    rimDark: '#7a2410',
+    deep: '#0d0503',
+    wall: '#4a1a0c',
+    number: '#ffb47a',
+  },
+  mover: {
+    rimLight: '#f9a8d4',
+    rimDark: '#9d174d',
+    deep: '#0f0309',
+    wall: '#4c0f2c',
+    number: '#f9a8d4',
   },
 } as const satisfies Record<string, WellPalette>;
 
@@ -185,10 +213,14 @@ export interface SceneBall {
 /** A short effect started by an event at local time `startMs`; it is drawn from then until it ends. */
 export type SceneEffect =
   | {
-      /** The ball fell into a trap (`hole`) from where it was last seen, or off a side (`hole` null). */
+      /**
+       * The ball fell from where it was last seen into what took it, whose centre is `to` (a trap, a bomb or a moving
+       * hole), or off a side (`to` null). `blast`: it was a bomb, which goes off.
+       */
       readonly kind: 'fall';
-      readonly hole: number | null;
-      readonly from: { readonly x: number; readonly y: number };
+      readonly to: Point | null;
+      readonly from: Point;
+      readonly blast: boolean;
       readonly startMs: number;
     }
   | {
@@ -197,28 +229,40 @@ export type SceneEffect =
       readonly hole: number;
       readonly text: string;
       readonly startMs: number;
+    }
+  | {
+      /** A bomb took a point: its text rises from the bomb in red. */
+      readonly kind: 'penalty';
+      readonly at: Point;
+      readonly text: string;
+      readonly startMs: number;
     };
 
 /** How long an effect lasts. */
 export function effectMs(effect: SceneEffect): number {
-  if (effect.kind === 'score') return POP_MS;
-  return effect.hole === null ? DROP_MS : FALL_MS;
+  if (effect.kind === 'score' || effect.kind === 'penalty') return POP_MS;
+  return effect.to === null ? DROP_MS : FALL_MS;
 }
 
 export interface SceneInput {
+  /** The panel played: its obstacles only when the room turns them on. */
   readonly panel: PanelSpec;
   readonly openSides: boolean;
+  /** The room's speed: how fast the moving holes slide. */
+  readonly speed: number;
   readonly phase: MatchPhase;
   readonly bar: Bar;
   readonly atLimit: boolean;
   readonly ball: SceneBall | null;
   /** Simulation tick being drawn (fractional). */
   readonly tick: number;
-  /** Index of the lit target in `panel.targets`. */
+  /** Match time being drawn (fractional): where the moving holes are. */
+  readonly elapsedTicks: number;
+  /** Index of the lit target in `panel.targets`: also how many targets were scored. */
   readonly target: number;
-  readonly score: number;
   readonly lowerBar: boolean;
-  /** While `lowerBar`: the trap that took the ball, ringed in red. */
+  /** While `lowerBar`: what took the ball, and its index in the panel's `holes`, `bombs` or `movers`; ringed in red. */
+  readonly lostCause: LossCause | null;
   readonly lostHole: number | null;
   /** Effects in progress; one not started yet or already over is skipped. */
   readonly effects: readonly SceneEffect[];
@@ -233,21 +277,15 @@ export interface SceneInput {
 /** Canvas `y` of a panel height. */
 const flip = (y: number) => PANEL_SPACE.height - y;
 
-/** Holes already scored, in the order they were. */
-export function scoredHoles(panel: PanelSpec, phase: MatchPhase, score: number): number[] {
+/** Holes already scored, in the order they were; `target` is the lit target, so also how many were scored. */
+export function scoredHoles(panel: PanelSpec, phase: MatchPhase, target: number): number[] {
   if (phase === 'lobby' || phase === 'countdown') return [];
-  return panel.targets.slice(0, score).filter((hole) => hole < panel.holes.length);
+  return panel.targets.slice(0, target).filter((hole) => hole < panel.holes.length);
 }
 
 /** The hole of the lit target; `null` before "go", after the match and once every target is scored. */
-export function litHole(
-  panel: PanelSpec,
-  phase: MatchPhase,
-  target: number,
-  score: number,
-): number | null {
+export function litHole(panel: PanelSpec, phase: MatchPhase, target: number): number | null {
   if (phase !== 'playing' && phase !== 'paused') return null;
-  if (score >= panel.targets.length) return null;
   return panel.targets[target] ?? null;
 }
 
@@ -305,7 +343,11 @@ function openEdges(): Shape[] {
  */
 function well(panel: PanelSpec, index: number, palette: WellPalette, number: string): Shape[] {
   const [x, y] = panel.holes[index] ?? [0, 0];
-  const r = panel.holeRadius;
+  return wellAt(x, y, panel.holeRadius, palette, number);
+}
+
+/** A hole drawn at (x, y) in panel space. */
+function wellAt(x: number, y: number, r: number, palette: WellPalette, number: string): Shape[] {
   const cy = flip(y);
   return [
     {
@@ -352,19 +394,120 @@ function well(panel: PanelSpec, index: number, palette: WellPalette, number: str
   ];
 }
 
+/** The pulsing red ring around what took the lost ball, while the bar comes down. */
+function lostRing(x: number, y: number, r: number, timeMs: number): Shape {
+  const pulse = (Math.sin((timeMs / PULSE_MS) * Math.PI * 2) + 1) / 2;
+  return {
+    kind: 'circle',
+    x,
+    y: flip(y),
+    r: r + RIM + 8 + pulse * 5,
+    stroke: { color: COLORS.trap, width: 6 },
+  };
+}
+
 /** The trap that took the lost ball: red, with a pulsing red ring, while the bar comes down. */
 function trap(panel: PanelSpec, index: number, timeMs: number, number: string): Shape[] {
   const [x, y] = panel.holes[index] ?? [0, 0];
-  const pulse = (Math.sin((timeMs / PULSE_MS) * Math.PI * 2) + 1) / 2;
+  return [lostRing(x, y, panel.holeRadius, timeMs), ...well(panel, index, WELLS.trap, number)];
+}
+
+/** A bomb: a hole with a hot rim and a round bomb with a lit fuse in it (GDD §6, "Obstacles"). */
+function bomb(x: number, y: number, r: number, timeMs: number): Shape[] {
+  const cy = flip(y);
+  const body = r * 0.55;
+  const flicker = (Math.sin((timeMs / 90) * Math.PI) + 1) / 2;
+  const fuseEnd = { x: x + body * 0.95, y: cy - body * 1.25 };
   return [
+    ...wellAt(x, y, r, WELLS.bomb, ''),
+    { kind: 'circle', x, y: cy + body * 0.1, r: body, fill: COLORS.bombBody },
     {
       kind: 'circle',
-      x,
-      y: flip(y),
-      r: panel.holeRadius + RIM + 8 + pulse * 5,
-      stroke: { color: COLORS.trap, width: 6 },
+      x: x - body * 0.35,
+      y: cy - body * 0.25,
+      r: body * 0.28,
+      fill: COLORS.bombShine,
     },
-    ...well(panel, index, WELLS.trap, number),
+    {
+      kind: 'rect',
+      x: x + body * 0.35,
+      y: cy - body * 0.95,
+      w: body * 0.45,
+      h: body * 0.35,
+      fill: COLORS.bombShine,
+    },
+    {
+      kind: 'polyline',
+      points: [x + body * 0.6, cy - body * 0.85, x + body * 0.9, cy - body, fuseEnd.x, fuseEnd.y],
+      stroke: { color: COLORS.fuse, width: Math.max(2, r * 0.08) },
+    },
+    {
+      kind: 'circle',
+      x: fuseEnd.x,
+      y: fuseEnd.y,
+      r: r * (0.12 + flicker * 0.08),
+      fill: COLORS.spark,
+    },
+  ];
+}
+
+/** A barrier: a raised vertical rail the ball bounces off (GDD §6, "Obstacles"). */
+function barrier(x: number, bottom: number, top: number): Shape[] {
+  const w = BARRIER_HALF * 2;
+  const end = (y: number): Shape => ({
+    kind: 'circle',
+    x,
+    y: flip(y),
+    r: BARRIER_HALF,
+    fill: COLORS.barrier,
+  });
+  return [
+    {
+      kind: 'rect',
+      x: x - BARRIER_HALF + 3,
+      y: flip(top),
+      w,
+      h: top - bottom,
+      fill: 'rgba(0,0,0,0.35)',
+    },
+    end(bottom),
+    end(top),
+    { kind: 'rect', x: x - BARRIER_HALF, y: flip(top), w, h: top - bottom, fill: COLORS.barrier },
+    {
+      kind: 'rect',
+      x: x - BARRIER_HALF + 2,
+      y: flip(top),
+      w: 4,
+      h: top - bottom,
+      fill: COLORS.barrierLight,
+    },
+    {
+      kind: 'rect',
+      x: x + BARRIER_HALF - 4,
+      y: flip(top),
+      w: 3,
+      h: top - bottom,
+      fill: COLORS.barrierShade,
+    },
+  ];
+}
+
+/** A moving hole's track: a dashed line between its ends, with a stop at each end. */
+function moverTrack(y: number, left: number, right: number, r: number): Shape[] {
+  const cy = flip(y);
+  const stop = (x: number): Shape => ({
+    kind: 'polyline',
+    points: [x, cy - r * 0.8, x, cy + r * 0.8],
+    stroke: { color: COLORS.moverTrack, width: 6 },
+  });
+  return [
+    {
+      kind: 'polyline',
+      points: [left, cy, right, cy],
+      stroke: { color: COLORS.moverTrack, width: 6, dash: [18, 12] },
+    },
+    stop(left - r - RIM),
+    stop(right + r + RIM),
   ];
 }
 
@@ -495,22 +638,41 @@ function ballBody(x: number, cy: number, r: number): Shape[] {
  * drops out past the side it rolled off.
  */
 function fall(panel: PanelSpec, effect: SceneEffect & { kind: 'fall' }, t: number): Shape[] {
-  const { from } = effect;
-  if (effect.hole === null) {
+  const { from, to } = effect;
+  if (to === null) {
     const outward = from.x < PANEL_SPACE.width / 2 ? -1 : 1;
     const x = from.x + outward * 80 * t;
     const y = from.y - 500 * easeIn(t);
     return [{ kind: 'group', alpha: 1 - t, children: ballBody(x, flip(y), BALL_R) }];
   }
-  const [hx, hy] = panel.holes[effect.hole] ?? [from.x, from.y];
   const slide = easeOut(Math.min(1, t * 2));
-  const x = from.x + (hx - from.x) * slide;
-  const y = from.y + (hy - from.y) * slide;
+  const x = from.x + (to.x - from.x) * slide;
+  const y = from.y + (to.y - from.y) * slide;
   const r = BALL_R * (1 - easeIn(t) * 0.85);
-  return [
+  const shapes: Shape[] = [
     { kind: 'group', alpha: 1 - easeIn(t) * 0.7, children: ballBody(x, flip(y), r) },
-    burst(hx, hy, panel.holeRadius, t, COLORS.trap),
+    burst(to.x, to.y, panel.holeRadius, t, COLORS.trap),
   ];
+  if (effect.blast) {
+    // The bomb goes off: a flash and a wider, hotter ring.
+    shapes.push(
+      {
+        kind: 'group',
+        alpha: Math.max(0, 1 - t * 2.5),
+        children: [
+          {
+            kind: 'circle',
+            x: to.x,
+            y: flip(to.y),
+            r: panel.holeRadius * (1.2 + easeOut(t) * 1.5),
+            fill: COLORS.spark,
+          },
+        ],
+      },
+      burst(to.x, to.y, panel.holeRadius * 1.6, t, COLORS.blast),
+    );
+  }
+  return shapes;
 }
 
 /** A ring bursting out of a hole and fading, `t` from 0 to 1. */
@@ -530,13 +692,22 @@ function burst(x: number, y: number, r: number, t: number, color: string): Shape
   };
 }
 
-/** A point: a green ring bursting out of the scored hole, and the text rising and fading above it. */
-function pop(panel: PanelSpec, effect: SceneEffect & { kind: 'score' }, t: number): Shape[] {
-  const [x, y] = panel.holes[effect.hole] ?? [0, 0];
+/**
+ * A point: a green ring bursting out of the scored hole, and the text rising and fading above it; a point a bomb took:
+ * the text alone, in red.
+ */
+function pop(
+  panel: PanelSpec,
+  effect: SceneEffect & { kind: 'score' | 'penalty' },
+  t: number,
+): Shape[] {
+  const scored = effect.kind === 'score';
+  const [x, y] = scored ? (panel.holes[effect.hole] ?? [0, 0]) : [effect.at.x, effect.at.y];
   const r = panel.holeRadius;
+  const color = scored ? COLORS.pop : COLORS.penalty;
   const shapes: Shape[] = [];
   const ring = t / 0.45;
-  if (ring < 1) shapes.push(burst(x, y, r, ring, COLORS.pop));
+  if (scored && ring < 1) shapes.push(burst(x, y, r, ring, COLORS.pop));
   // It pops up quickly, then drifts and fades; near the top it goes down instead of off the panel.
   const rise = 70 + easeOut(t) * 90;
   const up = y + r + rise + POP_SIZE < PANEL_SPACE.height;
@@ -552,7 +723,7 @@ function pop(panel: PanelSpec, effect: SceneEffect & { kind: 'score' }, t: numbe
         y: flip(textY),
         text: effect.text,
         size: Math.round(POP_SIZE * (0.6 + 0.4 * easeOut(grow))),
-        color: COLORS.pop,
+        color,
         outline: { color: COLORS.popOutline, width: 12 },
       },
     ],
@@ -583,15 +754,29 @@ export function buildScene(input: SceneInput): Scene {
     );
   }
   if (input.openSides) shapes.push(...openEdges());
-  const done = new Set(scoredHoles(panel, input.phase, input.score));
-  const current = litHole(panel, input.phase, input.target, input.score);
-  const lost = input.lowerBar ? input.lostHole : null;
+  const done = new Set(scoredHoles(panel, input.phase, input.target));
+  const current = litHole(panel, input.phase, input.target);
+  const lostCause = input.lowerBar ? input.lostCause : null;
+  const lostAt = (cause: LossCause) => (lostCause === cause ? input.lostHole : null);
   const numberOf = (index: number) => input.holeNumbers[index] ?? '';
+  const r = panel.holeRadius;
+  for (const [y, left, right] of panel.movers ?? []) shapes.push(...moverTrack(y, left, right, r));
   panel.holes.forEach((_, index) => {
     if (done.has(index)) shapes.push(...scored(panel, index));
-    else if (index === lost) shapes.push(...trap(panel, index, input.timeMs, numberOf(index)));
-    else if (index !== current) shapes.push(...well(panel, index, WELLS.open, numberOf(index)));
+    else if (index === lostAt('hole')) {
+      shapes.push(...trap(panel, index, input.timeMs, numberOf(index)));
+    } else if (index !== current) shapes.push(...well(panel, index, WELLS.open, numberOf(index)));
   });
+  (panel.bombs ?? []).forEach(([x, y], index) => {
+    if (index === lostAt('bomb')) shapes.push(lostRing(x, y, r, input.timeMs));
+    shapes.push(...bomb(x, y, r, input.timeMs));
+  });
+  (panel.movers ?? []).forEach((mover, index) => {
+    const at = moverAt(mover, input.elapsedTicks, input.speed);
+    if (index === lostAt('mover')) shapes.push(lostRing(at.x, at.y, r, input.timeMs));
+    shapes.push(...wellAt(at.x, at.y, r, WELLS.mover, ''));
+  });
+  for (const [x, bottom, top] of panel.barriers ?? []) shapes.push(...barrier(x, bottom, top));
   if (current !== null) {
     shapes.push(...lit(panel, current, input.timeMs, input.targetLabel, numberOf(current)));
   }

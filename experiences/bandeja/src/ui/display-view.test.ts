@@ -32,7 +32,9 @@ function entry(overrides: Partial<LeaderboardEntryWire> = {}): LeaderboardEntryW
     pair: 1,
     left: 'Ana',
     right: 'Bia',
+    panel: 'zigzag',
     score: 8,
+    targetsScored: 8,
     targetsTotal: 8,
     completed: true,
     remainingMs: 31_200,
@@ -47,13 +49,16 @@ function publicState(overrides: Partial<BandejaPublicState> = {}): BandejaPublic
     tick: 10,
     phaseEndTick: null,
     remainingMs: 90_000,
+    panel: 'zigzag',
     seats: { left: ANA, right: BIA },
     bar: { left: BAR_MIN, right: BAR_MIN, atLimit: false },
     ball: null,
     lowerBar: false,
+    lostCause: null,
     lostHole: null,
     target: 0,
     score: 0,
+    elapsedTicks: 0,
     targetsTotal: 8,
     result: null,
     leaderboard: [],
@@ -219,7 +224,8 @@ describe('bandeja big screen', () => {
     expect(join?.querySelector('.bdj-url')?.textContent).toBe(JOIN.url);
     expect(q('bandeja-join-mini')?.querySelector('.bdj-url')?.textContent).toBe(JOIN.url);
     expect(visible(q('bandeja-join-mini'))).toBe(false);
-    expect(text('bandeja-lobby-hint')).toBe('Press Ready on both phones to start');
+    expect(text('bandeja-lobby-hint')).toBe('Press Ready on both phones');
+    expect(text('bandeja-stage')).toBe('Stage 3 · Zigzag');
     expect(visible(q('bandeja-leaderboard'))).toBe(true);
     expect(text('bandeja-leaderboard')).toContain('No matches yet');
     expect(visible(q('bandeja-gauge-left'))).toBe(false);
@@ -231,6 +237,37 @@ describe('bandeja big screen', () => {
     expect(text('bandeja-seat-right')).toContain('Right end free');
     expect(text('bandeja-seat-right')).toContain('Scan the QR Code to play');
     expect(text('bandeja-lobby-hint')).toBe('Two players: scan the QR Code with your phones');
+  });
+
+  it('lobby with both ready: waits for the host', () => {
+    const seats = { left: ANA, right: { ...BIA, ready: true } };
+    mount(document.body, harness(publicState({ seats })).context);
+    expect(text('bandeja-lobby-hint')).toBe('Ready! Waiting for the host to start the match');
+  });
+
+  it('draws the stage the host picks, with its name; a custom room has no stages', () => {
+    const view = fakeRenderer();
+    const game = harness(publicState());
+    mountBandejaDisplay(document.body, game.context, () => view.renderer);
+    const numbers = () => textsOf(view.scenes.at(-1)?.shapes ?? []);
+    vi.advanceTimersByTime(100);
+    expect(numbers()).toContain('18');
+    game.update(publicState({ panel: 'warmup', targetsTotal: 4 }));
+    vi.advanceTimersByTime(100);
+    expect(text('bandeja-stage')).toBe('Stage 1 · Warm-up');
+    expect(numbers()).toContain('7');
+    expect(numbers()).not.toContain('8');
+
+    document.body.replaceChildren();
+    const custom = {
+      panelPreset: 'custom',
+      panel: { holeRadius: 30, holes: [[500, 600]], targets: [0] },
+    };
+    mount(
+      document.body,
+      harness(publicState({ panel: 'custom' }), { configuration: custom }).context,
+    );
+    expect(visible(q('bandeja-stage'))).toBe(false);
   });
 
   it('countdown, then "Go!" in the first second of play', () => {
@@ -264,10 +301,10 @@ describe('bandeja big screen', () => {
     expect(gauge?.dataset.level).toBe('0.5');
     const scene = view.scenes.at(-1);
     const texts = scene ? textsOf(scene.shapes) : [];
-    // The third target of the classic panel is hole 9 (index 8): labelled "Target", numbered like every hole.
+    // The third target of the zigzag panel is hole 8 (index 7): labelled "Target", numbered like every hole.
     expect(texts).toContain('Target');
-    expect(texts).toContain('9');
-    expect(texts).toContain('24');
+    expect(texts).toContain('8');
+    expect(texts).toContain('18');
     expect(view.calls).toContain('mount');
   });
 
@@ -276,6 +313,7 @@ describe('bandeja big screen', () => {
       ...PLAYING,
       remainingMs: 9_000,
       lowerBar: true,
+      lostCause: 'hole',
       lostHole: 4,
       ball: null,
     });
@@ -309,6 +347,8 @@ describe('bandeja big screen', () => {
     const result = {
       matchId: 2,
       score: 8,
+      targetsScored: 8,
+      bombs: 0,
       targetsTotal: 8,
       completed: true,
       remainingMs: 31_200,
@@ -343,7 +383,7 @@ describe('bandeja big screen', () => {
     expect(text('bandeja-result')).toContain('0:32 left on the clock');
     expect(text('bandeja-result')).toContain('Back to the lobby in 10 seconds');
     const rows = [...document.querySelectorAll('[data-testid="bandeja-leaderboard"] tbody tr')];
-    expect(rows.map((row) => row.textContent)).toEqual(['1Ana & Bia8/80:32', '2Pair 23/8–']);
+    expect(rows.map((row) => row.textContent)).toEqual(['13Ana & Bia8/80:32', '23Pair 23/8–']);
     expect(rows.map((row) => (row as HTMLElement).dataset.current)).toEqual(['true', 'false']);
   });
 
@@ -351,6 +391,8 @@ describe('bandeja big screen', () => {
     const result = {
       matchId: 2,
       score: 1,
+      targetsScored: 1,
+      bombs: 0,
       targetsTotal: 8,
       completed: false,
       remainingMs: null,
@@ -398,8 +440,21 @@ describe('bandeja big screen', () => {
       const { view } = mountWith(game, sound);
       game.emit(BANDEJA_EVENTS.ballLost, { matchId: 2, cause: 'nope' });
       expect(sound.played).toEqual([]);
-      game.update({ ...PLAYING, tick: 902, ball: null, lowerBar: true, lostHole: 4 });
-      game.emit(BANDEJA_EVENTS.ballLost, { matchId: 2, cause: 'hole', hole: 4, elapsedMs: 9000 });
+      game.update({
+        ...PLAYING,
+        tick: 902,
+        ball: null,
+        lowerBar: true,
+        lostCause: 'hole',
+        lostHole: 4,
+      });
+      game.emit(BANDEJA_EVENTS.ballLost, {
+        matchId: 2,
+        cause: 'hole',
+        hole: 4,
+        penalty: 0,
+        elapsedMs: 9000,
+      });
       expect(sound.played).toEqual(['lost']);
       // The ball shrinks into the trap, then is gone until a new one appears.
       const balls = (shapes: readonly Shape[]): number[] =>
@@ -415,6 +470,32 @@ describe('bandeja big screen', () => {
       expect(radius).toBeLessThan(BALL_R / 1.5);
       vi.advanceTimersByTime(400);
       expect(balls(lastScene(view))).toEqual([]);
+    });
+
+    it('a bomb goes off with its own sound, says so, and pops the point it took', () => {
+      const sound = fakeSound('on');
+      const game = harness(PLAYING, { configuration: { panelPreset: 'zigzag', obstacles: true } });
+      const { view } = mountWith(game, sound);
+      game.update({
+        ...PLAYING,
+        tick: 902,
+        ball: null,
+        lowerBar: true,
+        lostCause: 'bomb',
+        lostHole: 0,
+        score: 1,
+      });
+      game.emit(BANDEJA_EVENTS.ballLost, {
+        matchId: 2,
+        cause: 'bomb',
+        hole: 0,
+        penalty: 1,
+        elapsedMs: 9000,
+      });
+      expect(sound.played).toEqual(['bomb']);
+      expect(text('bandeja-lower')).toBe('Boom! A bomb took the ball. Lower the bar');
+      vi.advanceTimersByTime(200);
+      expect(textsOf(lastScene(view))).toContain('−1');
     });
 
     it('beeps 3, 2, 1 and "Go!", plays the music of the phase and a fanfare for a completed panel', () => {
@@ -433,6 +514,8 @@ describe('bandeja big screen', () => {
       game.emit(BANDEJA_EVENTS.matchFinished, {
         matchId: 1,
         score: 8,
+        targetsScored: 8,
+        bombs: 0,
         targetsTotal: 8,
         completed: true,
         remainingMs: 30_000,
@@ -441,6 +524,8 @@ describe('bandeja big screen', () => {
       game.emit(BANDEJA_EVENTS.matchFinished, {
         matchId: 2,
         score: 3,
+        targetsScored: 3,
+        bombs: 0,
         targetsTotal: 8,
         completed: false,
         remainingMs: null,

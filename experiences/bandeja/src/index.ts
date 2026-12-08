@@ -38,7 +38,7 @@ export function defineBandeja(options: BandejaOptions = {}) {
     manifest: {
       key: 'vuoo.bandeja',
       name: 'Bandeja Cooperativa',
-      version: '0.2.0',
+      version: '0.4.0',
       sdkVersion: SDK_VERSION,
       locales: ['pt-BR', 'en-GB'],
       catalog: {
@@ -56,6 +56,8 @@ export function defineBandeja(options: BandejaOptions = {}) {
       presentation: { display: 'required', creator: 'display' },
       hostActions: [
         { command: BANDEJA_COMMANDS.matchStart, label: 'bandeja.admin.startMatch' },
+        { command: BANDEJA_COMMANDS.panelPrevious, label: 'bandeja.admin.previousPanel' },
+        { command: BANDEJA_COMMANDS.panelNext, label: 'bandeja.admin.nextPanel' },
         {
           command: BANDEJA_COMMANDS.matchEnd,
           label: 'bandeja.admin.endMatch',
@@ -76,6 +78,8 @@ export function defineBandeja(options: BandejaOptions = {}) {
       [BANDEJA_COMMANDS.readySet]: { actors: ['participant'], payload: readySetPayloadSchema },
       [BANDEJA_COMMANDS.matchStart]: { actors: ['host'], payload: emptyPayloadSchema },
       [BANDEJA_COMMANDS.matchEnd]: { actors: ['host'], payload: emptyPayloadSchema },
+      [BANDEJA_COMMANDS.panelPrevious]: { actors: ['host'], payload: emptyPayloadSchema },
+      [BANDEJA_COMMANDS.panelNext]: { actors: ['host'], payload: emptyPayloadSchema },
     },
     events: {
       [BANDEJA_EVENTS.matchStarted]: { payload: matchStartedPayloadSchema },

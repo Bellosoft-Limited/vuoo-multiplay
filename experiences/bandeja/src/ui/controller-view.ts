@@ -350,6 +350,12 @@ export function mountBandejaController(element: HTMLElement, context: Context): 
         );
         ready.hidden = false;
         ready.disabled = toggling;
+        // Both set: only the host starts the match (GDD §3).
+        readyLabel.textContent = t(
+          view.ready && partner?.ready === true
+            ? 'bandeja.controller.waitingHost'
+            : 'bandeja.controller.ready',
+        );
         ready.dataset.ready = String(view.ready);
         ready.setAttribute('aria-pressed', String(view.ready));
         break;
@@ -360,12 +366,17 @@ export function mountBandejaController(element: HTMLElement, context: Context): 
           result?.completed ? 'bandeja.controller.completed' : 'bandeja.controller.timeUp',
         );
         big.textContent = t('bandeja.controller.targets', {
-          score: number(result?.score ?? view.score),
+          score: number(result?.targetsScored ?? view.score),
           count: result?.targetsTotal ?? view.targetsTotal,
           total: number(result?.targetsTotal ?? view.targetsTotal),
         });
         if (result?.remainingMs !== null && result?.remainingMs !== undefined) {
           body.textContent = t('bandeja.controller.remaining', { time: clock(result.remainingMs) });
+        } else if (result && result.bombs > 0) {
+          body.textContent = t('bandeja.controller.bombs', {
+            bombs: number(result.bombs),
+            points: number(result.score),
+          });
         }
         break;
       }

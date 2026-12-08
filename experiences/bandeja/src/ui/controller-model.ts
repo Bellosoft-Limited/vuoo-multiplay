@@ -6,6 +6,7 @@ import {
   TICKS_PER_SECOND,
   type BandejaPrivateState,
   type BandejaPublicState,
+  type LossCause,
   type MatchPhase,
   type ResultWire,
   type Side,
@@ -55,8 +56,8 @@ export interface PhoneView {
   readonly remainingMs: number;
   /** A lost ball waits for both ends to come down. */
   readonly lowerBar: boolean;
-  /** Why: it fell into a trap, or off a side. */
-  readonly lostIn: 'hole' | 'side';
+  /** Why: it fell into a trap, a bomb or a moving hole, or off a side. */
+  readonly lostIn: LossCause;
   readonly result: ResultWire | null;
   readonly reconnecting: boolean;
 }
@@ -98,7 +99,7 @@ export function phoneViewOf(snapshot: Snapshot, isHost: boolean): PhoneView {
     targetsTotal: shared?.targetsTotal ?? 0,
     remainingMs: shared?.remainingMs ?? 0,
     lowerBar: shared?.lowerBar ?? false,
-    lostIn: typeof shared?.lostHole === 'number' ? 'hole' : 'side',
+    lostIn: shared?.lostCause ?? 'side',
     result: screen === 'results' ? (shared?.result ?? null) : null,
     reconnecting: snapshot.connection === 'reconnecting',
   };

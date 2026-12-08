@@ -1,7 +1,14 @@
-// The match state machine (GDD §2, §3, §5, §8): seats and sides, ready, lobby → countdown → playing ⇄ paused →
-// results → lobby, scoring, lost balls, the end rules and the room leaderboard. Pure: time is the integer step counter
+// The match state machine (GDD §2, §3, §5, §8): seats and sides, ready, the stage (panel) the host picks, lobby →
+// countdown → playing ⇄ paused → results → lobby, scoring, lost balls, the end rules and the room leaderboard. Pure: time is the integer step counter
 // `tick` (60 per second), advanced only by `stepMatch`; the server adapter owns the clock, publishing and errors.
-import { LEVEL_MAX, TICKS_PER_SECOND, type MatchPhase, type Side } from '../contracts.js';
+import {
+  LEVEL_MAX,
+  TICKS_PER_SECOND,
+  type LossCause,
+  type MatchPhase,
+  type PanelName,
+  type Side,
+} from '../contracts.js';
 import {
   createLeaderboard,
   forgetParticipant,
@@ -31,9 +38,18 @@ export const RESULTS_TICKS = 10 * TICKS_PER_SECOND;
 export type { MatchPhase, Side };
 export const SIDES: readonly Side[] = ['left', 'right'];
 
+/** One stage of the room: a panel, without obstacles unless the room turns them on (`playedPanel`). */
+export interface MatchStage {
+  name: PanelName;
+  panel: PanelSpec;
+}
+
 /** The part of the room configuration the match needs. */
 export interface MatchSettings {
-  panel: PanelSpec;
+  /** The stages the host moves through, in order (`stagesOf`); at least one. */
+  stages: readonly MatchStage[];
+  /** Index in `stages` of the room's own panel: where the room, and every new pair, starts. */
+  start: number;
   durationSec: number;
   speed: number;
   openSides: boolean;
@@ -54,7 +70,9 @@ export interface Seat {
 export interface MatchResult {
   matchId: number;
   score: number;
+  targetsScored: number;
   targetsTotal: number;
+  bombs: number;
   completed: boolean;
   remainingTicks: number | null;
   lastScoreTicks: number | null;
@@ -62,6 +80,8 @@ export interface MatchResult {
 
 export interface Match {
   readonly settings: MatchSettings;
+  /** Index in `settings.stages` of the panel played now. */
+  stage: number;
   phase: MatchPhase;
   /** Increases with every countdown; the first match is 1. */
   matchId: number;
@@ -77,11 +97,19 @@ export interface Match {
   ball: Ball | null;
   /** Steps both ends have been down while a lost ball waits; `null` when no ball is lost. */
   lostDownTicks: number | null;
-  /** The trap that took the lost ball, while it waits; `null` when it went off a side or no ball is lost. */
+  /** What took the lost ball, while it waits; `null` when no ball is lost. */
+  lostCause: LossCause | null;
+  /**
+   * The index of what took the lost ball in the panel's `holes`, `bombs` or `movers` (by `lostCause`), while it
+   * waits; `null` when it went off a side or no ball is lost.
+   */
   lostHole: number | null;
-  /** Index into the panel's `targets` of the lit target. */
+  /** Index into the panel's `targets` of the lit target: also how many targets the pair scored. */
   target: number;
+  /** Points: targets scored minus the points bombs took (GDD §6, "Obstacles"). */
   score: number;
+  /** Bombs the ball fell into this match. */
+  bombs: number;
   /** Match time: steps played since "go", paused time excluded. */
   elapsedTicks: number;
   lastScoreTicks: number | null;
@@ -91,7 +119,7 @@ export interface Match {
 }
 
 export type DiscardReason = 'host' | 'left' | 'disconnected';
-export type LossCause = 'hole' | 'side';
+export type { LossCause };
 
 /** What the screens are told about; the adapter publishes each as an experience event (GDD §10). */
 export type MatchEvent =
@@ -102,13 +130,16 @@ export type MatchEvent =
       matchId: number;
       cause: LossCause;
       hole: number | null;
+      penalty: number;
       elapsedMs: number;
     }
   | {
       kind: 'matchFinished';
       matchId: number;
       score: number;
+      targetsScored: number;
       targetsTotal: number;
+      bombs: number;
       completed: boolean;
       remainingMs: number | null;
       lastScoreMs: number | null;
@@ -131,6 +162,7 @@ export function ticksToMs(ticks: number): number {
 export function createMatch(settings: MatchSettings): Match {
   return {
     settings,
+    stage: settings.start,
     phase: 'lobby',
     matchId: 0,
     tick: 0,
@@ -140,14 +172,28 @@ export function createMatch(settings: MatchSettings): Match {
     atLimit: false,
     ball: null,
     lostDownTicks: null,
+    lostCause: null,
     lostHole: null,
     target: 0,
     score: 0,
+    bombs: 0,
     elapsedTicks: 0,
     lastScoreTicks: null,
     result: null,
     leaderboard: createLeaderboard(),
   };
+}
+
+/** The stage played now. */
+export function currentStage(match: Match): MatchStage {
+  const stage = match.settings.stages[match.stage];
+  if (!stage) throw new Error('match without a stage');
+  return stage;
+}
+
+/** The panel played now. */
+export function currentPanel(match: Match): PanelSpec {
+  return currentStage(match).panel;
 }
 
 export function durationTicks(match: Match): number {
@@ -183,6 +229,7 @@ function toLobby(match: Match): void {
   match.atLimit = false;
   match.ball = null;
   match.lostDownTicks = null;
+  match.lostCause = null;
   match.lostHole = null;
   match.result = null;
   for (const side of SIDES) {
@@ -201,9 +248,11 @@ function beginCountdown(match: Match): MatchEvent[] {
   match.atLimit = false;
   match.ball = null;
   match.lostDownTicks = null;
+  match.lostCause = null;
   match.lostHole = null;
   match.target = 0;
   match.score = 0;
+  match.bombs = 0;
   match.elapsedTicks = 0;
   match.lastScoreTicks = null;
   match.result = null;
@@ -228,18 +277,9 @@ function discard(match: Match, reason: DiscardReason): MatchEvent[] {
   return [{ kind: 'matchDiscarded', matchId, reason }];
 }
 
-/** Both seated players connected and ready, in the lobby: the countdown starts. */
-function bothReady(match: Match): boolean {
-  return (
-    match.phase === 'lobby' &&
-    pairPresent(match) &&
-    SIDES.every((side) => match.seats[side]?.ready === true)
-  );
-}
-
 /**
- * A participant joined or came back: the same side as before, or the free side (left first). A player back in the
- * lobby with both ready starts the countdown; back during a pause, the resume countdown.
+ * A participant joined or came back: the same side as before, or the free side (left first). A player back during a
+ * pause starts the resume countdown.
  */
 export function connectParticipant(
   match: Match,
@@ -255,7 +295,7 @@ export function connectParticipant(
     if (match.phase === 'paused' && pairPresent(match)) {
       match.phaseEndTick = match.tick + RESUME_TICKS;
     }
-    return bothReady(match) ? beginCountdown(match) : [];
+    return [];
   }
   const free = SIDES.find((candidate) => match.seats[candidate] === null);
   if (!free) return [];
@@ -293,16 +333,20 @@ export function disconnectParticipant(match: Match, participantId: string): Matc
   }
 }
 
-/** A participant left the room: the seat frees, a match in progress is discarded, the leaderboard forgets them. */
+/**
+ * A participant left the room: the seat frees, a match in progress is discarded, the leaderboard forgets them. The
+ * pair is broken, so the room goes back to its own panel: the next pair starts from there (GDD §3, "Stages").
+ */
 export function removeParticipant(match: Match, participantId: string): MatchEvent[] {
   const side = sideOf(match, participantId);
   forgetParticipant(match.leaderboard, participantId);
   if (!side) return [];
   match.seats[side] = null;
+  match.stage = match.settings.start;
   return inProgress(match) ? discard(match, 'left') : [];
 }
 
-/** Ready toggle of a phone, in the lobby; the countdown starts when both connected players are ready. */
+/** Ready toggle of a phone, in the lobby: it tells the host the player is set; only the host starts a match. */
 export function setReady(
   match: Match,
   participantId: string,
@@ -313,10 +357,10 @@ export function setReady(
   if (!seat) return { refused: 'no seat' };
   if (match.phase !== 'lobby') return { refused: 'not in the lobby' };
   seat.ready = ready;
-  return bothReady(match) ? beginCountdown(match) : [];
+  return [];
 }
 
-/** Host action Start match: from the lobby, without waiting for Ready, with both players seated and connected. */
+/** Host action Start match: from the lobby, with both players seated and connected (Ready is not required). */
 export function startMatch(match: Match): MatchEvent[] | MatchRefusal {
   if (match.phase !== 'lobby') return { refused: 'not in the lobby' };
   if (!pairPresent(match)) return { refused: 'both players must be seated and connected' };
@@ -327,6 +371,21 @@ export function startMatch(match: Match): MatchEvent[] | MatchRefusal {
 export function endMatch(match: Match): MatchEvent[] | MatchRefusal {
   if (!inProgress(match)) return { refused: 'no match in progress' };
   return discard(match, 'host');
+}
+
+/**
+ * Host actions Previous panel and Next panel (GDD §3, "Stages"): in the lobby or over the results, which they close.
+ * Refused during a match and past the first or the last stage.
+ */
+export function changeStage(match: Match, step: -1 | 1): MatchEvent[] | MatchRefusal {
+  if (inProgress(match)) return { refused: 'a match is in progress' };
+  const stage = match.stage + step;
+  if (stage < 0 || stage >= match.settings.stages.length) {
+    return { refused: step < 0 ? 'no previous panel' : 'no next panel' };
+  }
+  match.stage = stage;
+  if (match.phase === 'results') toLobby(match);
+  return [];
 }
 
 /**
@@ -354,7 +413,9 @@ function finish(match: Match, completed: boolean): MatchEvent[] {
   const result: MatchResult = {
     matchId: match.matchId,
     score: match.score,
-    targetsTotal: match.settings.panel.targets.length,
+    targetsScored: match.target,
+    targetsTotal: currentPanel(match).targets.length,
+    bombs: match.bombs,
     completed,
     remainingTicks: completed ? remainingTicks(match) : null,
     lastScoreTicks: match.lastScoreTicks,
@@ -362,6 +423,7 @@ function finish(match: Match, completed: boolean): MatchEvent[] {
   if (seats) {
     recordMatch(match.leaderboard, {
       ...result,
+      panel: currentStage(match).name,
       left: { participantId: seats.left.participantId, nickname: seats.left.nickname },
       right: { participantId: seats.right.participantId, nickname: seats.right.nickname },
     });
@@ -371,13 +433,16 @@ function finish(match: Match, completed: boolean): MatchEvent[] {
   match.phaseEndTick = match.tick + RESULTS_TICKS;
   match.ball = null;
   match.lostDownTicks = null;
+  match.lostCause = null;
   match.lostHole = null;
   return [
     {
       kind: 'matchFinished',
       matchId: result.matchId,
       score: result.score,
+      targetsScored: result.targetsScored,
       targetsTotal: result.targetsTotal,
+      bombs: result.bombs,
       completed,
       remainingMs: result.remainingTicks === null ? null : ticksToMs(result.remainingTicks),
       lastScoreMs: result.lastScoreTicks === null ? null : ticksToMs(result.lastScoreTicks),
@@ -387,24 +452,31 @@ function finish(match: Match, completed: boolean): MatchEvent[] {
 
 /** The targets already scored: closed, so the ball rolls over them (GDD §5). */
 export function closedHoles(match: Match): number[] {
-  return match.settings.panel.targets.slice(0, match.target);
+  return currentPanel(match).targets.slice(0, match.target);
 }
 
+/** The ball is lost; a bomb also takes a point while the pair has one (GDD §6, "Obstacles"). */
 function loseBall(match: Match, cause: LossCause, hole: number | null): MatchEvent {
+  const penalty = cause === 'bomb' && match.score > 0 ? 1 : 0;
+  if (cause === 'bomb') match.bombs += 1;
+  match.score -= penalty;
   match.ball = null;
   match.lostDownTicks = 0;
+  match.lostCause = cause;
   match.lostHole = hole;
   return {
     kind: 'ballLost',
     matchId: match.matchId,
     cause,
     hole,
+    penalty,
     elapsedMs: ticksToMs(match.elapsedTicks),
   };
 }
 
 function stepPlaying(match: Match): MatchEvent[] {
-  const { panel, speed, openSides } = match.settings;
+  const { speed, openSides } = match.settings;
+  const panel = currentPanel(match);
   const events: MatchEvent[] = [];
   match.elapsedTicks += 1;
 
@@ -423,32 +495,39 @@ function stepPlaying(match: Match): MatchEvent[] {
       speed,
       openSides,
       closed: closedHoles(match),
+      elapsedTicks: match.elapsedTicks,
     });
     if (outcome.kind === 'offSide') {
       events.push(loseBall(match, 'side', null));
-    } else if (outcome.kind === 'fell' && outcome.hole === panel.targets[match.target]) {
+    } else if (
+      outcome.kind === 'fell' &&
+      outcome.pit.kind === 'hole' &&
+      outcome.pit.index === panel.targets[match.target]
+    ) {
+      const hole = outcome.pit.index;
       match.score += 1;
       match.lastScoreTicks = match.elapsedTicks;
       events.push({
         kind: 'targetScored',
         matchId: match.matchId,
         target: match.target,
-        hole: outcome.hole,
+        hole,
         elapsedMs: ticksToMs(match.elapsedTicks),
       });
       match.target += 1;
       if (match.target >= panel.targets.length) return [...events, ...finish(match, true)];
       // The new ball appears on the bar under the hole just scored, which is now closed.
-      const [holeX] = panel.holes[outcome.hole] ?? [];
+      const [holeX] = panel.holes[hole] ?? [];
       match.ball = spawnBall(panel, match.bar, holeX, closedHoles(match));
     } else if (outcome.kind === 'fell') {
-      events.push(loseBall(match, 'hole', outcome.hole));
+      events.push(loseBall(match, outcome.pit.kind, outcome.pit.index));
     }
   } else if (isBarDown(match.bar)) {
     match.lostDownTicks = (match.lostDownTicks ?? 0) + 1;
     if (match.lostDownTicks >= SPAWN_DELAY_TICKS) {
       match.ball = spawnBall(panel, match.bar);
       match.lostDownTicks = null;
+      match.lostCause = null;
       match.lostHole = null;
     }
   } else {
@@ -468,7 +547,7 @@ export function stepMatch(match: Match): MatchEvent[] {
       if (match.phaseEndTick !== null && match.tick >= match.phaseEndTick) {
         match.phase = 'playing';
         match.phaseEndTick = null;
-        match.ball = spawnBall(match.settings.panel, match.bar);
+        match.ball = spawnBall(currentPanel(match), match.bar);
       }
       return [];
     case 'paused':

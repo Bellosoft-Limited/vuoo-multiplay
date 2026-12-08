@@ -20,7 +20,9 @@ function played(
     matchId,
     left: { participantId: left, nickname: left.toUpperCase() },
     right: { participantId: right, nickname: right.toUpperCase() },
+    panel: 'zigzag',
     score: 0,
+    targetsScored: 0,
     targetsTotal: 8,
     completed: false,
     remainingTicks: null,
@@ -31,6 +33,7 @@ function played(
 
 const completed = (remainingTicks: number) => ({
   score: 8,
+  targetsScored: 8,
   completed: true,
   remainingTicks,
   lastScoreTicks: 5400 - remainingTicks,
@@ -70,6 +73,22 @@ describe('leaderboard', () => {
       none,
       noneLater,
     ]);
+  });
+
+  it('ranks a completed match that lost points to bombs after the completed ones that did not', () => {
+    const board = createLeaderboard();
+    const bombed = recordMatch(board, played('a', 'b', { ...completed(1500), score: 7 }));
+    const clean = recordMatch(board, played('c', 'd', completed(300)));
+    const unfinished = recordMatch(board, played('e', 'f', { score: 7, lastScoreTicks: 100 }));
+    expect(rankedEntries(board)).toEqual([clean, bombed, unfinished]);
+  });
+
+  it('ranks the higher stage first: a pair that climbed further beats a completed lower stage', () => {
+    const board = createLeaderboard();
+    const lowDone = recordMatch(board, played('a', 'b', { ...completed(3000), panel: 'warmup' }));
+    const highFew = recordMatch(board, played('a', 'b', { score: 1, panel: 'maze' }));
+    const midDone = recordMatch(board, played('c', 'd', { ...completed(100), panel: 'zigzag' }));
+    expect(rankedEntries(board)).toEqual([highFew, midDone, lowDone]);
   });
 
   it('forgets who played when a player leaves, keeping the numbers and the pair number', () => {

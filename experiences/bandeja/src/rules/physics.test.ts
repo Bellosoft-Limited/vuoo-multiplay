@@ -6,11 +6,14 @@ import {
   BAR_MAX,
   BAR_MIN,
   BAR_SPEED,
+  BARRIER_HALF,
   ballCentre,
   heightForLevel,
   isBarDown,
   levelForHeight,
   MAX_TILT,
+  MOVER_SPEED,
+  moverAt,
   segmentEntry,
   SPAWN_GRACE_TICKS,
   spawnBall,
@@ -28,12 +31,13 @@ const LIFT = 24;
 const STEP = BAR_SPEED * STEP_DT;
 
 const noHoles: PanelSpec = { holeRadius: 30, holes: [], targets: [] };
-const ball = (x: number, v = 0): Ball => ({ x, v, protectedHole: null, graceTicks: 0 });
+const ball = (x: number, v = 0): Ball => ({ x, v, protectedPit: null, graceTicks: 0 });
 const settings = (panel: PanelSpec = noHoles, openSides = false, closed: number[] = []) => ({
   panel,
   speed: 1,
   openSides,
   closed,
+  elapsedTicks: 0,
 });
 
 describe('levels and heights', () => {
@@ -144,14 +148,14 @@ describe('stepBall: capture', () => {
     for (let i = 0; i < 10 && outcome.kind === 'rolling'; i += 1) {
       outcome = stepBall(b, flat(300), flat(300), settings(panel));
     }
-    expect(outcome).toEqual({ kind: 'fell', hole: 0 });
+    expect(outcome).toEqual({ kind: 'fell', pit: { kind: 'hole', index: 0 } });
   });
 
   it('falls into a hole the bar carries it into', () => {
     const panel = oneHole(500, 300 + LIFT + 36);
     expect(stepBall(ball(500), flat(300), flat(307), settings(panel))).toEqual({
       kind: 'fell',
-      hole: 0,
+      pit: { kind: 'hole', index: 0 },
     });
     expect(stepBall(ball(600), flat(300), flat(307), settings(panel))).toEqual({ kind: 'rolling' });
   });
@@ -188,7 +192,10 @@ describe('stepBall: capture', () => {
       targets: [0],
     };
     const b = ball(530, 900);
-    expect(stepBall(b, flat(300), flat(300), settings(panel))).toEqual({ kind: 'fell', hole: 1 });
+    expect(stepBall(b, flat(300), flat(300), settings(panel))).toEqual({
+      kind: 'fell',
+      pit: { kind: 'hole', index: 1 },
+    });
     expect(b.x).toBeGreaterThan(543);
   });
 });
@@ -210,17 +217,20 @@ describe('spawn protection', () => {
     expect(spawnBall(panel, bar)).toEqual({
       x: 500,
       v: 0,
-      protectedHole: 0,
+      protectedPit: { kind: 'hole', index: 0 },
       graceTicks: SPAWN_GRACE_TICKS,
     });
   });
 
   it('appears where it is asked, and is not protected from a closed hole', () => {
-    expect(spawnBall(panel, bar, 640)).toMatchObject({ x: 640, protectedHole: 1 });
+    expect(spawnBall(panel, bar, 640)).toMatchObject({
+      x: 640,
+      protectedPit: { kind: 'hole', index: 1 },
+    });
     expect(spawnBall(panel, bar, 500, [0])).toEqual({
       x: 500,
       v: 0,
-      protectedHole: null,
+      protectedPit: null,
       graceTicks: 0,
     });
   });
@@ -229,7 +239,7 @@ describe('spawn protection', () => {
     expect(spawnBall(panel, flat(300))).toEqual({
       x: 500,
       v: 0,
-      protectedHole: null,
+      protectedPit: null,
       graceTicks: 0,
     });
   });
@@ -239,22 +249,28 @@ describe('spawn protection', () => {
     for (let i = 1; i < SPAWN_GRACE_TICKS; i += 1) {
       expect(stepBall(b, bar, bar, settings(panel))).toEqual({ kind: 'rolling' });
     }
-    expect(stepBall(b, bar, bar, settings(panel))).toEqual({ kind: 'fell', hole: 0 });
+    expect(stepBall(b, bar, bar, settings(panel))).toEqual({
+      kind: 'fell',
+      pit: { kind: 'hole', index: 0 },
+    });
   });
 
   it('ends once the ball leaves the hole: the ball is ordinary again', () => {
     const b = spawnBall(panel, bar);
     b.v = -900;
     let steps = 0;
-    while (b.protectedHole !== null && steps < 10) {
+    while (b.protectedPit !== null && steps < 10) {
       expect(stepBall(b, bar, bar, settings(panel))).toEqual({ kind: 'rolling' });
       steps += 1;
     }
-    expect(b.protectedHole).toBeNull();
+    expect(b.protectedPit).toBeNull();
     expect(b.graceTicks).toBe(0);
     // Rolling back over the hole now drops it in.
     b.v = 900;
-    expect(stepBall(b, bar, bar, settings(panel))).toEqual({ kind: 'fell', hole: 0 });
+    expect(stepBall(b, bar, bar, settings(panel))).toEqual({
+      kind: 'fell',
+      pit: { kind: 'hole', index: 0 },
+    });
   });
 
   it('does not protect from the other holes', () => {
@@ -264,6 +280,70 @@ describe('spawn protection', () => {
     for (let i = 0; i < 10 && outcome.kind === 'rolling'; i += 1) {
       outcome = stepBall(b, bar, bar, settings(panel));
     }
-    expect(outcome).toEqual({ kind: 'fell', hole: 1 });
+    expect(outcome).toEqual({ kind: 'fell', pit: { kind: 'hole', index: 1 } });
+  });
+});
+
+describe('barriers', () => {
+  const REACH = BALL_R + BARRIER_HALF;
+  // A barrier at x 600 from 250 to 450; the ball's centre on a flat bar at 300 is at height 324.
+  const walled: PanelSpec = { holeRadius: 30, holes: [], targets: [], barriers: [[600, 250, 450]] };
+
+  it('bounces a ball rolling into it back to the side it came from', () => {
+    const b = ball(600 - REACH - 2, 300);
+    stepBall(b, flat(300), flat(300), settings(walled));
+    expect(b.x).toBeCloseTo(600 - REACH);
+    expect(b.v).toBeLessThan(0);
+  });
+
+  it('lets a ball pass above or below it', () => {
+    const b = ball(600 - REACH - 2, 300);
+    expect(stepBall(b, flat(700), flat(700), settings(walled))).toEqual({ kind: 'rolling' });
+    expect(b.v).toBeGreaterThan(0);
+    expect(b.x).toBeGreaterThan(600 - REACH);
+  });
+
+  it('pushes a ball the bar carries into its end out to the nearer side', () => {
+    // From below the barrier's bottom end, the bar lifts the ball into it, a little right of its centre line.
+    const b = ball(606);
+    stepBall(b, flat(250 - LIFT - REACH), flat(250 - LIFT), settings(walled));
+    expect(ballCentre(flat(250 - LIFT), b.x).x).toBeCloseTo(600 + REACH);
+  });
+});
+
+describe('moving holes', () => {
+  it('slide from the left end of the track to the right and back, at the speed of the game', () => {
+    const mover = [600, 300, 600] as const;
+    const ticksFor = (distance: number, speed = 1) =>
+      Math.round(distance / (MOVER_SPEED * speed * STEP_DT));
+    expect(moverAt(mover, 0, 1)).toEqual({ x: 300, y: 600 });
+    expect(moverAt(mover, ticksFor(150), 1).x).toBeCloseTo(450);
+    expect(moverAt(mover, ticksFor(300), 1).x).toBeCloseTo(600);
+    expect(moverAt(mover, ticksFor(450), 1).x).toBeCloseTo(450);
+    expect(moverAt(mover, ticksFor(600), 1).x).toBeCloseTo(300);
+    expect(moverAt(mover, ticksFor(150, 2), 2).x).toBeCloseTo(450);
+  });
+
+  it('take a ball whose centre they pass under', () => {
+    const panel: PanelSpec = { holeRadius: 30, holes: [], targets: [], movers: [[324, 300, 700]] };
+    const b = ball(500);
+    const at = (elapsedTicks: number) =>
+      stepBall(b, flat(300), flat(300), { ...settings(panel), elapsedTicks });
+    expect(at(0)).toEqual({ kind: 'rolling' });
+    expect(at(Math.round(200 / (MOVER_SPEED * STEP_DT)))).toEqual({
+      kind: 'fell',
+      pit: { kind: 'mover', index: 0 },
+    });
+  });
+});
+
+describe('bombs', () => {
+  it('take the ball like a hole, and protect a ball that appears over one', () => {
+    const panel: PanelSpec = { holeRadius: 30, holes: [], targets: [], bombs: [[500, 324]] };
+    expect(spawnBall(panel, flat(300))).toMatchObject({ protectedPit: { kind: 'bomb', index: 0 } });
+    expect(stepBall(ball(470), flat(300), flat(300), settings(panel))).toEqual({
+      kind: 'fell',
+      pit: { kind: 'bomb', index: 0 },
+    });
   });
 });
