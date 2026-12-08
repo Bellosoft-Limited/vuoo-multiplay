@@ -17,6 +17,8 @@ import {
   type GamePublicState,
   type MoveMadePayload,
 } from '../contracts.js';
+import { chooseBotMove, pickBotName, type BotMove } from '../rules/bot.js';
+import { vanishingCell, type GameKind } from '../rules/ghost.js';
 import { emptyBoard, type PushStyle, type Team } from '../rules/board.js';
 import {
   champion,
@@ -31,6 +33,8 @@ import {
 } from '../rules/series.js';
 import {
   applyMove,
+  applyPlace,
+  clampMoveLimit,
   BOARD_SIZE,
   type BoardSize,
   isFastTurnSeconds,
@@ -44,11 +48,16 @@ import {
   type Seat,
 } from '../rules/match.js';
 
+/** Most players of a side (GDD 2.1: one against one or two against two). */
+const MAX_PER_SIDE = 2;
+
 interface Player {
   nickname: string;
   online: boolean;
   /** The side picked in the lobby. */
   side: Team | null;
+  /** Played by the server: never sends commands, never gets a private state. */
+  bot: boolean;
 }
 
 /** Runs `run` once after `ms` milliseconds unless the returned function is called first. */
@@ -64,6 +73,9 @@ export interface GameOptions {
   /** Server clock in integer ms; tests pass a fake. Default: `Date.now`. */
   now?: () => number;
 }
+
+/** The most of a move a bot spends thinking, so fast turns stay playable. */
+const BOT_MAX_SHARE = 0.4;
 
 const defaultScheduler: Scheduler = {
   after(ms, run) {
@@ -102,6 +114,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   let boardSize: BoardSize = BOARD_SIZE;
   /** How marks enter the board, picked in the lobby by the game host. */
   let pushStyle: PushStyle = 'classic';
+  /** The game picked in the lobby by the game host: pushing the line or the Ghost game. */
+  let game: GameKind = 'push';
   /** Moves each team may make, picked in the lobby by the game host; `null` without a limit. */
   let moveLimit: number | null = null;
   /** Seconds per move of the fast mode, picked in the lobby by the game host; `null` for normal turns. */
@@ -113,6 +127,9 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   /** Server clock instant the player of the turn must move by; `null` outside a match. */
   let deadline: number | null = null;
   let cancelTimer: (() => void) | null = null;
+  /** The pause before a bot plays; cancelled with the turn timer. */
+  let cancelBot: (() => void) | null = null;
+  let botCount = 0;
   /** Identifies the timer in force, so one that already fired or was cancelled does nothing. */
   let timerId = 0;
 
@@ -128,7 +145,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       known.online = true;
       return known;
     }
-    const player: Player = { nickname: participant.nickname, online: true, side: null };
+    const player: Player = { nickname: participant.nickname, online: true, side: null, bot: false };
     players.set(participant.participantId, player);
     return player;
   }
@@ -141,9 +158,10 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     return command.actor.participantId;
   }
 
-  /** The game host is the first seat; when they leave the next seat takes over. */
+  /** The game host is the first person seated (bots never host); when they leave the next person takes over. */
   function isGameHost(participantId: string): boolean {
-    return players.keys().next().value === participantId;
+    for (const [id, player] of players) if (!player.bot) return id === participantId;
+    return false;
   }
 
   /** Match control belongs to the game host (a participant) or to the room host of the settings (ADR-0008). */
@@ -162,17 +180,24 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     return [...players].flatMap(([id, player]) => (player.side ? [{ id, team: player.side }] : []));
   }
 
+  /** Seated people with a side, not counting bots. */
+  function humanSeats(): number {
+    return [...players.values()].filter((player) => player.side && !player.bot).length;
+  }
+
   function publicState(): GamePublicState {
     const playerIds = ids();
     const mover = match?.status === 'playing' ? match.order[match.turn] : undefined;
     const sides = [...players.values()].flatMap((player) => (player.side ? [player.side] : []));
+    const humanSides = [...players.values()].filter((player) => player.side && !player.bot).length;
     return {
       phase: !match ? 'lobby' : match.status === 'playing' ? 'playing' : 'finished',
       size: (match?.size ?? boardSize) as BoardSize,
-      players: [...players.values()].map(({ nickname, side, online }) => ({
+      players: [...players.values()].map(({ nickname, side, online, bot }) => ({
         nickname,
         side,
         online,
+        bot,
       })),
       board: match ? [...match.board] : [...emptyBoard(boardSize)],
       turn: mover ? playerIds.indexOf(mover.id) : null,
@@ -188,12 +213,17 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           }
         : null,
       turnSeconds,
+      game: match?.game ?? game,
+      vanishing:
+        match?.status === 'playing' && match.game === 'ghost' && mover
+          ? vanishingCell(match.marks, mover.team, match.size)
+          : null,
       moveLimit,
       movesLeft: match?.movesLeft ? { ...match.movesLeft } : null,
       draw: match?.draw ?? false,
       endedBy: match?.status === 'finished' ? match.endedBy : null,
       lastMove,
-      startRefusal: match ? null : startRefusal(sides),
+      startRefusal: match ? null : startRefusal(sides, humanSides),
       notice,
       turnEndsInMs: deadline === null ? null : Math.max(0, deadline - now()),
     };
@@ -202,6 +232,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   function disarmTimer(): void {
     cancelTimer?.();
     cancelTimer = null;
+    cancelBot?.();
+    cancelBot = null;
     deadline = null;
     timerId += 1;
   }
@@ -254,6 +286,24 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       // A failed publication must not become an unhandled rejection; the state is already consistent.
       void turnTimedOut(id).catch(() => undefined);
     });
+    armBot(id, turnMs);
+  }
+
+  /** When a bot has the turn, it plays after a pause of 1 to 2 s (at most 40% of a fast move) so people can follow. */
+  function armBot(id: number, turnMs: number): void {
+    const mover = match?.status === 'playing' ? match.order[match.turn] : undefined;
+    if (!mover || !players.get(mover.id)?.bot) return;
+    const pause = Math.min(1_000 + random() * 1_000, turnMs * BOT_MAX_SHARE);
+    cancelBot = scheduler.after(pause, () => {
+      void botMoves(id).catch(() => undefined);
+    });
+  }
+
+  async function botMoves(id: number): Promise<void> {
+    if (id !== timerId || !running || match?.status !== 'playing') return;
+    const mover = match.order[match.turn];
+    if (!mover || !players.get(mover.id)?.bot) return;
+    await commitMove(mover.id, chooseBotMove(match, mover.id, random));
   }
 
   /** The player of the turn lost it; after `MAX_MISSED_TURNS` in a row the match ends (GDD 2.2). */
@@ -280,7 +330,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   async function publishPrivate(participantId: string): Promise<void> {
     const player = players.get(participantId);
-    if (!running || !player) return;
+    if (!running || !player || player.bot) return;
     const state: GamePrivateState = {
       index: ids().indexOf(participantId),
       side: player.side,
@@ -308,7 +358,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** Starts the match: a single one draws who opens; a series draws it for the first match only. */
   async function beginMatch(first: Team): Promise<void> {
-    match = startMatch(lobbySeats(), first, boardSize, pushStyle, moveLimit);
+    match = startMatch(lobbySeats(), first, boardSize, pushStyle, moveLimit, game);
     lastMove = null;
     notice = null;
     armTimer();
@@ -318,7 +368,10 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** Draws who opens and starts a match or a new series with the sides picked; the caller has checked the phase. */
   async function beginFresh(): Promise<void> {
-    const refusal = startRefusal(lobbySeats().map((seatOf) => seatOf.team));
+    const refusal = startRefusal(
+      lobbySeats().map((seatOf) => seatOf.team),
+      humanSeats(),
+    );
     if (refusal) throw new ExperienceError('COMMAND_NOT_ALLOWED', refusal);
     const first: Team = random() < 0.5 ? 'X' : 'O';
     series = mode === 'bestOf3' ? startSeries(first) : null;
@@ -366,12 +419,21 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await publishAll();
   }
 
+  async function setGame(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the game is picked in the lobby');
+    game = (command.payload as { game: GameKind }).game;
+    // The Ghost game allows longer limits than pushing: a limit out of the new range is brought into it.
+    if (moveLimit !== null) moveLimit = clampMoveLimit(moveLimit, game);
+    await publishAll();
+  }
+
   async function setMoveLimit(command: ExperienceCommand): Promise<void> {
     requireMatchControl(command);
     if (match)
       throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the move limit is picked in the lobby');
     const { limit } = command.payload as { limit: number | null };
-    if (limit !== null && !isValidMoveLimit(limit)) {
+    if (limit !== null && !isValidMoveLimit(limit, game)) {
       throw new ExperienceError('COMMAND_NOT_ALLOWED', 'invalid move limit');
     }
     moveLimit = limit;
@@ -386,6 +448,38 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       throw new ExperienceError('COMMAND_NOT_ALLOWED', 'invalid turn time');
     }
     turnSeconds = seconds;
+    await publishAll();
+  }
+
+  /** Seats on `side`, people and bots. */
+  function seatsOn(side: Team): number {
+    return [...players.values()].filter((player) => player.side === side).length;
+  }
+
+  async function addBot(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'bots are added in the lobby');
+    const { side } = command.payload as { side: Team };
+    if (seatsOn(side) >= MAX_PER_SIDE)
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'side full');
+    const taken = new Set([...players.values()].map((player) => player.nickname));
+    botCount += 1;
+    players.set(`bot-${String(botCount)}`, {
+      nickname: pickBotName(current().locale, taken, random),
+      online: true,
+      side,
+      bot: true,
+    });
+    await publishAll();
+  }
+
+  async function removeBot(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'bots are removed in the lobby');
+    const { side } = command.payload as { side: Team };
+    const last = [...players].filter(([, player]) => player.bot && player.side === side).at(-1);
+    if (!last) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'no bot on that side');
+    players.delete(last[0]);
     await publishAll();
   }
 
@@ -404,18 +498,50 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     if (entry.index >= match.size) {
       throw new ExperienceError('COMMAND_NOT_ALLOWED', 'entry outside the board');
     }
-    const result = applyMove(match, participantId, entry);
-    if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
+    await commitMove(participantId, { kind: 'push', entry });
+  }
+
+  async function placeMarkCommand(command: ExperienceCommand): Promise<void> {
+    const participantId = requireParticipant(command);
+    if (!match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'no match running');
+    const { cell } = command.payload as { cell: number };
+    if (cell >= match.size * match.size) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'cell outside the board');
+    }
+    await commitMove(participantId, { kind: 'place', cell });
+  }
+
+  /** Applies the move of `participantId` (a person or a bot), records the series and publishes. */
+  async function commitMove(participantId: string, move: BotMove): Promise<void> {
+    if (!match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'no match running');
     const team = match.order[match.turn]?.team as Team;
-    match = result.match;
-    lastMove = {
-      team,
-      edge: entry.edge,
-      index: entry.index,
-      fallen: result.fallen,
-      shifted: result.shifted,
-      landedAt: result.landedAt,
-    };
+    if (move.kind === 'push') {
+      const result = applyMove(match, participantId, move.entry);
+      if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
+      match = result.match;
+      lastMove = {
+        team,
+        edge: move.entry.edge,
+        index: move.entry.index,
+        fallen: result.fallen,
+        shifted: result.shifted,
+        landedAt: result.landedAt,
+        vanished: null,
+      };
+    } else {
+      const result = applyPlace(match, participantId, move.cell);
+      if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
+      match = result.match;
+      lastMove = {
+        team,
+        edge: null,
+        index: null,
+        fallen: null,
+        shifted: false,
+        landedAt: move.cell,
+        vanished: result.vanished,
+      };
+    }
     if (match.status === 'playing') {
       armTimer();
     } else {
@@ -473,6 +599,14 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return setPushStyle(command);
         case GAME_COMMANDS.setMoveLimit:
           return setMoveLimit(command);
+        case GAME_COMMANDS.setGame:
+          return setGame(command);
+        case GAME_COMMANDS.place:
+          return placeMarkCommand(command);
+        case GAME_COMMANDS.addBot:
+          return addBot(command);
+        case GAME_COMMANDS.removeBot:
+          return removeBot(command);
         case GAME_COMMANDS.setTurnTime:
           return setTurnTime(command);
         case GAME_COMMANDS.setSize:

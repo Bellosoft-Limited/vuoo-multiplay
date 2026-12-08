@@ -34,6 +34,12 @@ describe('startRefusal', () => {
     expect(startRefusal(['O', 'O'])).toBe('NOT_ENOUGH_PLAYERS');
   });
 
+  it('refuses a match with only bots', () => {
+    expect(startRefusal(['X', 'O'], 0)).toBe('NO_HUMAN_PLAYER');
+    expect(startRefusal(['X', 'O'], 1)).toBeNull();
+    expect(startRefusal(['X'], 0)).toBe('NOT_ENOUGH_PLAYERS');
+  });
+
   it('refuses unbalanced sides', () => {
     expect(startRefusal(['X', 'X', 'O'])).toBe('UNBALANCED_SIDES');
     expect(startRefusal(['X', 'O', 'O', 'O'])).toBe('UNBALANCED_SIDES');
@@ -216,8 +222,8 @@ describe('limit of moves', () => {
   };
 
   it('accepts only even limits from 6 to 30, 10 by default', () => {
-    expect([6, 10, 30].every(isValidMoveLimit)).toBe(true);
-    expect([0, 4, 5, 7, 8.5, 32, -6].some(isValidMoveLimit)).toBe(false);
+    expect([6, 10, 30].every((value) => isValidMoveLimit(value))).toBe(true);
+    expect([0, 4, 5, 7, 8.5, 32, -6].some((value) => isValidMoveLimit(value))).toBe(false);
     expect(isValidMoveLimit(DEFAULT_MOVE_LIMIT)).toBe(true);
     expect(DEFAULT_MOVE_LIMIT).toBe(10);
   });

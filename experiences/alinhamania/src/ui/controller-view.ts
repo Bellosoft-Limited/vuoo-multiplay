@@ -12,10 +12,12 @@ import {
   type GamePublicState,
 } from '../contracts.js';
 import { confirmDialog } from './components/confirm-dialog.js';
-import type { Board } from './components/board.js';
+import type { BoardLike } from './screens/match.js';
 import type { Timer } from './components/timer.js';
 import { el } from './dom.js';
-import { previewPreference } from './preferences.js';
+import { effectsFor } from './controller-model.js';
+import { previewPreference, soundPreference } from './preferences.js';
+import { createSound } from './sound.js';
 import { renderLobby } from './screens/lobby.js';
 import { renderMatch } from './screens/match.js';
 import { CSS } from './styles.js';
@@ -39,8 +41,20 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     chooseSide: (side) => {
       void context.sendCommand(GAME_COMMANDS.chooseSide, { side });
     },
+    addBot: (side) => {
+      void context.sendCommand(GAME_COMMANDS.addBot, { side });
+    },
+    removeBot: (side) => {
+      void context.sendCommand(GAME_COMMANDS.removeBot, { side });
+    },
     push: (edge: Edge, index: number) => {
       void context.sendCommand(GAME_COMMANDS.push, { edge, index });
+    },
+    place: (cell) => {
+      void context.sendCommand(GAME_COMMANDS.place, { cell });
+    },
+    chooseGame: (game) => {
+      void context.sendCommand(GAME_COMMANDS.setGame, { game });
     },
     startMatch: () => {
       void context.sendCommand(GAME_COMMANDS.start, {});
@@ -84,12 +98,16 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   // The preview is a choice of this player only: kept in this browser, never sent to the server.
   const previewSetting = previewPreference(doc);
   let previewOn = previewSetting.get();
+  // Sound is also this player's own choice: the effects play here and nowhere else.
+  const soundSetting = soundPreference(doc);
+  let soundOn = soundSetting.get();
+  const sound = createSound(doc);
 
   // The server publishes the time left at the moment of each state; the screen counts down from when it received it.
   let anchorState: GamePublicState | null = null;
   let anchorAt = 0;
   let timer: Timer | null = null;
-  let board: Board | null = null;
+  let board: BoardLike | null = null;
   // The last move already drawn: a move slides its line once, not again on every later state or on the first render.
   let drawnMove: string | null | undefined;
 
@@ -127,6 +145,8 @@ export function mountGameController(element: HTMLElement, context: Context): () 
         const moveKey = state.lastMove ? JSON.stringify(state.lastMove) : null;
         const animate = drawnMove !== undefined && moveKey !== drawnMove;
         drawnMove = moveKey;
+        // A move that just arrived is heard once, not again on later states or when the screen first opens.
+        if (animate && soundOn) sound.play(effectsFor(state));
         const match = renderMatch(doc, {
           state,
           myIndex,
@@ -140,6 +160,13 @@ export function mountGameController(element: HTMLElement, context: Context): () 
               previewOn = enabled;
               previewSetting.set(enabled);
               board?.setPreview(enabled);
+            },
+          },
+          sound: {
+            enabled: soundOn,
+            onChange: (enabled) => {
+              soundOn = enabled;
+              soundSetting.set(enabled);
             },
           },
           t,

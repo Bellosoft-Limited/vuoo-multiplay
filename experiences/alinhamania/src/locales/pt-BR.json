@@ -85,5 +85,17 @@
   "alinhamania.lobby.time.fast.description": "Cada jogada tem {seconds} segundos. A vez que acaba é perdida, e três perdidas seguidas encerram a partida.",
   "alinhamania.lobby.time.seconds.label": "Segundos por jogada",
   "alinhamania.lobby.time.seconds.option": "{seconds} s",
-  "alinhamania.lobby.time.summary": "{seconds} s por jogada"
+  "alinhamania.lobby.time.summary": "{seconds} s por jogada",
+  "alinhamania.lobby.bot.add": "Adicionar robô",
+  "alinhamania.lobby.bot.remove": "Remover robô",
+  "alinhamania.lobby.bot.label": "(robô)",
+  "alinhamania.lobby.NO_HUMAN_PLAYER": "Pelo menos uma pessoa precisa jogar.",
+  "alinhamania.game.sound": "Efeitos sonoros",
+  "alinhamania.lobby.game.label": "Jogo",
+  "alinhamania.lobby.game.push": "Empurra-Empurra",
+  "alinhamania.lobby.game.ghost": "Fantasma",
+  "alinhamania.lobby.game.push.description": "Cada marca entra pela borda e empurra a linha; a marca que cai do outro lado sai do jogo.",
+  "alinhamania.lobby.game.ghost.description": "Coloque marcas em casas vazias. Cada time mantém só as marcas da linha que precisa: ao colocar mais uma, a mais antiga some.",
+  "alinhamania.game.keeps": "Cada time mantém {count} marcas; a mais antiga some.",
+  "alinhamania.game.vanishing": "(some com a próxima marca)"
 }

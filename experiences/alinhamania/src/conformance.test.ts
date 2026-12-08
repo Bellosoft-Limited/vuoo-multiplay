@@ -19,6 +19,10 @@ const options: ConformanceOptions = {
     { type: 'alinhamania.push.set', actor: 'participant', payload: { style: 'sliding' } },
     { type: 'alinhamania.limit.set', actor: 'participant', payload: { limit: 10 } },
     { type: 'alinhamania.time.set', actor: 'participant', payload: { seconds: 5 } },
+    { type: 'alinhamania.game.set', actor: 'participant', payload: { game: 'ghost' } },
+    { type: 'alinhamania.mark.place', actor: 'participant', payload: { cell: 4 } },
+    { type: 'alinhamania.bot.add', actor: 'participant', payload: { side: 'X' } },
+    { type: 'alinhamania.bot.remove', actor: 'participant', payload: { side: 'O' } },
   ],
   invalidCommands: [
     // The client never says who it is, which team moves or the result: only the intention.
@@ -43,6 +47,10 @@ const options: ConformanceOptions = {
     { type: 'alinhamania.push.set', actor: 'participant', payload: { style: 'fast' } },
     { type: 'alinhamania.limit.set', actor: 'participant', payload: { limit: 7 } },
     { type: 'alinhamania.time.set', actor: 'participant', payload: { seconds: 4 } },
+    { type: 'alinhamania.game.set', actor: 'participant', payload: { game: 'chess' } },
+    { type: 'alinhamania.mark.place', actor: 'participant', payload: { cell: 25 } },
+    { type: 'alinhamania.bot.add', actor: 'participant', payload: { side: 'Z' } },
+    { type: 'alinhamania.bot.remove', actor: 'participant', payload: {} },
   ],
 };
 

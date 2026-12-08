@@ -5,21 +5,23 @@ import { button } from '../components/button.js';
 import { createChoiceGroup } from '../components/choice-group.js';
 import { createPanel } from '../components/panel.js';
 import { el } from '../dom.js';
-import type { PushStyle, SeriesMode } from '../../contracts.js';
+import type { GameKind, PushStyle, SeriesMode } from '../../contracts.js';
 import { winLengthFor } from '../../rules/board.js';
 import {
   BOARD_SIZES,
   DEFAULT_FAST_TURN_SECONDS,
   DEFAULT_MOVE_LIMIT,
   FAST_TURN_SECONDS,
-  MOVE_LIMIT_MAX,
-  MOVE_LIMIT_MIN,
   MOVE_LIMIT_STEP,
+  moveLimitRange,
 } from '../../rules/match.js';
+import { GAME_KINDS } from '../../rules/ghost.js';
 import { createStepper } from '../components/stepper.js';
 import type { Actions, Translate } from '../types.js';
 
 const TEAMS: readonly Team[] = ['X', 'O'];
+/** Most players of a side: one against one or two against two. */
+const MAX_PER_SIDE = 2;
 
 export const LOBBY_CSS = `
 .vm-lobby { display: flex; flex-direction: column; align-items: center; gap: 1.5rem; width: min(100%, 60rem);
@@ -54,13 +56,16 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
   const { state, myIndex, t } = options;
   const card = el(doc, 'section', `vm-side vm-side-${team}`);
   card.append(el(doc, 'h3', '', t(`alinhamania.lobby.side${team}`)));
+  // The game host is the first person seated: a bot never is.
+  const hostIndex = state.players.findIndex((player) => !player.bot);
   const list = el(doc, 'ul', 'vm-players');
   state.players.forEach((player, index) => {
     if (player.side !== team) return;
     const label = [
       player.nickname,
       index === myIndex ? t('alinhamania.lobby.you') : '',
-      index === 0 ? t('alinhamania.lobby.host') : '',
+      index === hostIndex ? t('alinhamania.lobby.host') : '',
+      player.bot ? t('alinhamania.lobby.bot.label') : '',
       player.online ? '' : t('alinhamania.lobby.offline'),
     ]
       .filter(Boolean)
@@ -75,6 +80,25 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
         disabled: state.players[myIndex]?.side === team,
         onClick: () => {
           options.actions.chooseSide(team);
+        },
+      }),
+    );
+  }
+  if (options.isHost) {
+    const onSide = state.players.filter((player) => player.side === team);
+    card.append(
+      button(doc, {
+        label: t('alinhamania.lobby.bot.add'),
+        disabled: onSide.length >= MAX_PER_SIDE,
+        onClick: () => {
+          options.actions.addBot(team);
+        },
+      }),
+      button(doc, {
+        label: t('alinhamania.lobby.bot.remove'),
+        disabled: !onSide.some((player) => player.bot),
+        onClick: () => {
+          options.actions.removeBot(team);
         },
       }),
     );
@@ -158,8 +182,7 @@ function limitSetting(doc: Document, options: LobbyOptions): HTMLElement[] {
   if (!options.isHost || limit === null) return [group];
   const stepper = createStepper(doc, {
     value: limit,
-    min: MOVE_LIMIT_MIN,
-    max: MOVE_LIMIT_MAX,
+    ...moveLimitRange(state.game),
     step: MOVE_LIMIT_STEP,
     format: (value) => t('alinhamania.lobby.limit.value', { limit: value }),
     decreaseLabel: t('alinhamania.lobby.limit.decrease'),
@@ -173,6 +196,17 @@ function limitSetting(doc: Document, options: LobbyOptions): HTMLElement[] {
 function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
   const { state, t } = options;
   return [
+    createChoiceGroup<GameKind>(doc, {
+      label: t('alinhamania.lobby.game.label'),
+      options: GAME_KINDS.map((game) => ({
+        value: game,
+        label: t(`alinhamania.lobby.game.${game}`),
+        description: t(`alinhamania.lobby.game.${game}.description`),
+      })),
+      selected: state.game,
+      editable: options.isHost,
+      onPick: options.actions.chooseGame,
+    }),
     createChoiceGroup(doc, {
       label: t('alinhamania.lobby.mode.label'),
       options: MODES.map((mode) => ({
@@ -195,17 +229,22 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
       editable: options.isHost,
       onPick: options.actions.chooseSize,
     }),
-    createChoiceGroup(doc, {
-      label: t('alinhamania.lobby.push.label'),
-      options: PUSH_STYLES.map((style) => ({
-        value: style,
-        label: t(`alinhamania.lobby.push.${style}`),
-        description: t(`alinhamania.lobby.push.${style}.description`),
-      })),
-      selected: state.pushStyle,
-      editable: options.isHost,
-      onPick: options.actions.choosePushStyle,
-    }),
+    // How marks enter only matters when pushing.
+    ...(state.game === 'push'
+      ? [
+          createChoiceGroup(doc, {
+            label: t('alinhamania.lobby.push.label'),
+            options: PUSH_STYLES.map((style) => ({
+              value: style,
+              label: t(`alinhamania.lobby.push.${style}`),
+              description: t(`alinhamania.lobby.push.${style}.description`),
+            })),
+            selected: state.pushStyle,
+            editable: options.isHost,
+            onPick: options.actions.choosePushStyle,
+          }),
+        ]
+      : []),
     ...timeSetting(doc, options),
     ...limitSetting(doc, options),
   ];
@@ -215,9 +254,10 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
 function summary(doc: Document, options: LobbyOptions): HTMLElement {
   const { state, t } = options;
   const parts = [
+    t(`alinhamania.lobby.game.${state.game}`),
     t(`alinhamania.lobby.mode.${state.mode}`),
     t('alinhamania.lobby.size.option', { size: state.size }),
-    t(`alinhamania.lobby.push.${state.pushStyle}`),
+    ...(state.game === 'push' ? [t(`alinhamania.lobby.push.${state.pushStyle}`)] : []),
     ...(state.turnSeconds === null
       ? []
       : [t('alinhamania.lobby.time.summary', { seconds: state.turnSeconds })]),

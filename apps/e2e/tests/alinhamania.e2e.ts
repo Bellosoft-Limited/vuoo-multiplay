@@ -518,3 +518,217 @@ test('fast turns: the host picks 5 seconds, everyone sees it and the countdown f
     await expect(screen.getByRole('timer')).toHaveText(new RegExp(`\\b[1-5]\\b`));
   }
 });
+
+test('bot: one person adds a bot to the other side, starts alone and the bot answers a move', async ({
+  page,
+  t,
+  rt,
+}) => {
+  const name = `Alinha Mania E2E bot ${t.locale}`;
+  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY);
+  const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
+  const ana = await page.context().newPage();
+  await joinAs(ana, `${WEB_URL}/?code=${code}`, 'Ana', copy);
+  await ana
+    .getByRole('button', { name: rt('alinhamania.lobby.join') })
+    .first()
+    .click();
+  await expect(ana.getByText(rt('alinhamania.lobby.NOT_ENOUGH_PLAYERS'))).toBeVisible();
+
+  await ana
+    .getByRole('button', { name: rt('alinhamania.lobby.bot.add') })
+    .nth(1)
+    .click();
+  await expect(ana.getByText(rt('alinhamania.lobby.bot.label'))).toBeVisible();
+  await expect(ana.getByText(rt('alinhamania.lobby.ready'))).toBeVisible();
+  await hostStart(page, name, t);
+
+  // The bot thinks for 1 to 2 seconds, so Ana's turn comes back on its own after she pushes.
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  const edge = rt('alinhamania.game.edge.left', { number: 1 });
+  await expect(ana.getByText(yourTurn)).toBeVisible({ timeout: 10_000 });
+  await ana.getByRole('button', { name: edge }).click();
+  await expect(ana.getByText(yourTurn)).toBeHidden();
+  await expect(ana.getByText(yourTurn)).toBeVisible({ timeout: 10_000 });
+  await expect
+    .poll(async () => await ana.locator('[data-cell]:not(:empty)').count())
+    .toBeGreaterThanOrEqual(2);
+});
+
+test('three lost turns in a row end the match and send everyone back to the lobby with a notice', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  test.setTimeout(90_000);
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'abandon');
+  // Fast turns of 3 seconds make the three losses take about ten seconds instead of a minute.
+  await ana.getByRole('button', { name: rt('alinhamania.lobby.time.fast'), exact: true }).click();
+  await ana
+    .getByRole('button', { name: rt('alinhamania.lobby.time.seconds.option', { seconds: 3 }) })
+    .click();
+  await hostStart(page, name, t);
+  await expect(ana.getByRole('timer')).toBeVisible();
+
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByText(rt('alinhamania.lobby.notice.INACTIVITY'))).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(screen.locator('[data-cell]')).toHaveCount(0);
+  }
+  await expect(ana.getByRole('button', { name: rt('alinhamania.lobby.start') })).toBeVisible();
+});
+
+test('the result screen goes back to the lobby by itself after 30 seconds', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  test.setTimeout(120_000);
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'return');
+  await ana.getByRole('button', { name: '3 × 3' }).click();
+  await hostStart(page, name, t);
+
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  await expect
+    .poll(
+      async () =>
+        (await ana.getByText(yourTurn).isVisible()) || (await bia.getByText(yourTurn).isVisible()),
+    )
+    .toBe(true);
+  const opener = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
+  const other = opener === ana ? bia : ana;
+  const edge = (side: string, number: number) => rt(`alinhamania.game.edge.${side}`, { number });
+  // Three in a row on 3 x 3: the opener fills row 1, the other player pushes into row 3 and never lines up.
+  const plays: [Page, string, number][] = [
+    [opener, 'left', 1],
+    [other, 'left', 3],
+    [opener, 'left', 1],
+    [other, 'right', 3],
+    [opener, 'left', 1],
+  ];
+  for (const [screen, side, number] of plays) {
+    await expect(screen.getByText(yourTurn)).toBeVisible();
+    await screen.getByRole('button', { name: edge(side, number) }).click();
+  }
+  const team = opener === ana ? 'X' : 'O';
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByText(rt('alinhamania.game.win', { team }))).toBeVisible();
+  }
+
+  // Nobody touches anything: the server leaves the result by itself after 30 seconds and the sides are kept.
+  // The start button is matched exactly: "Restart match" on the result screen contains the same words.
+  const start = rt('alinhamania.lobby.start');
+  await expect(ana.getByRole('button', { name: start, exact: true })).toBeVisible({
+    timeout: 45_000,
+  });
+  await expect(bia.getByText(rt('alinhamania.lobby.ready'))).toBeVisible();
+  await expect(ana.locator('[data-cell]')).toHaveCount(0);
+});
+
+test('sound effects: a move is heard on both screens and muting silences only that screen', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, mover, other, yourTurn } = await startMatch(
+    { page, newContext, t, rt },
+    'sound',
+  );
+  // Count the notes each screen asks the browser to play, without needing to hear them.
+  const spy = () => {
+    const Original = window.AudioContext;
+    const counted = window as unknown as { tones: number };
+    counted.tones = 0;
+    window.AudioContext = class extends Original {
+      override createOscillator() {
+        counted.tones += 1;
+        return super.createOscillator();
+      }
+    };
+  };
+  const tones = async (screen: Page) =>
+    await screen.evaluate(() => (window as unknown as { tones: number }).tones);
+  await ana.evaluate(spy);
+  await bia.evaluate(spy);
+
+  const edge = rt('alinhamania.game.edge.left', { number: 1 });
+  await mover.getByRole('button', { name: edge }).click();
+  await expect.poll(async () => await tones(ana)).toBeGreaterThan(0);
+  await expect.poll(async () => await tones(bia)).toBeGreaterThan(0);
+
+  // The other player mutes their screen and moves: the first screen hears it, the muted one does not.
+  await other.getByRole('switch', { name: rt('alinhamania.game.sound') }).click();
+  await expect(other.getByRole('switch', { name: rt('alinhamania.game.sound') })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
+  await expect(other.getByText(yourTurn)).toBeVisible();
+  const before = { mover: await tones(mover), other: await tones(other) };
+  await other
+    .getByRole('button', { name: rt('alinhamania.game.edge.left', { number: 2 }) })
+    .click();
+  await expect.poll(async () => await tones(mover)).toBeGreaterThan(before.mover);
+  expect(await tones(other)).toBe(before.other);
+});
+
+test('ghost: the host picks it, marks go into cells, the oldest vanishes and a line wins', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'ghost');
+  await ana.getByRole('button', { name: rt('alinhamania.lobby.game.ghost'), exact: true }).click();
+  await ana.getByRole('button', { name: '3 × 3' }).click();
+  await expect(bia.locator('.vm-summary')).toContainText(rt('alinhamania.lobby.game.ghost'));
+  // Pushing options make no sense here: the push style is not offered.
+  await expect(ana.getByRole('button', { name: rt('alinhamania.lobby.push.sliding') })).toHaveCount(
+    0,
+  );
+  await hostStart(page, name, t);
+
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  await expect
+    .poll(
+      async () =>
+        (await ana.getByText(yourTurn).isVisible()) || (await bia.getByText(yourTurn).isVisible()),
+    )
+    .toBe(true);
+  const opener = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
+  const other = opener === ana ? bia : ana;
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell]')).toHaveCount(9);
+    await expect(screen.getByText(rt('alinhamania.game.keeps', { count: 3 }))).toBeVisible();
+  }
+
+  // The opener places 0, 2 and 7, the other player 4, 6 and 3 (no line for either).
+  const plays: [Page, number][] = [
+    [opener, 0],
+    [other, 4],
+    [opener, 2],
+    [other, 6],
+    [opener, 7],
+    [other, 3],
+  ];
+  for (const [screen, cell] of plays) {
+    await expect(screen.getByText(yourTurn)).toBeVisible();
+    await screen.locator(`[data-cell="${String(cell)}"]`).click();
+  }
+  // The opener holds three marks: the oldest (cell 0) is translucent on both screens, before the next mark.
+  await expect(opener.getByText(yourTurn)).toBeVisible();
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell="0"]')).toHaveClass(/vm-vanishing/);
+  }
+  await opener.locator('[data-cell="8"]').click();
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell="8"]')).toHaveText(/^[XO]$/);
+    await expect(screen.locator('[data-cell="0"]')).toHaveText('');
+    // Now the other team holds three marks too: its oldest (cell 4) is the one marked to vanish.
+    await expect(screen.locator('.vm-vanishing')).toHaveCount(1);
+    await expect(screen.locator('[data-cell="4"]')).toHaveClass(/vm-vanishing/);
+  }
+});

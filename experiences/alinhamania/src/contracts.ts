@@ -5,12 +5,13 @@ import { z } from 'zod';
 import { type Cell, type Edge, type PushStyle, type Team } from './rules/board.js';
 import {
   MAX_BOARD_SIZE,
-  MOVE_LIMIT_MAX,
-  MOVE_LIMIT_MIN,
+  GHOST_MOVE_LIMIT_MAX,
+  GHOST_MOVE_LIMIT_MIN,
   MOVE_LIMIT_STEP,
   type BoardSize,
   type StartRefusal,
 } from './rules/match.js';
+import type { GameKind } from './rules/ghost.js';
 import type { SeriesMode } from './rules/series.js';
 
 /** Experience configuration, flat so the room form can render it. The MVP has no options (4 x 4 board). */
@@ -40,6 +41,14 @@ export const GAME_COMMANDS = {
   setMoveLimit: 'alinhamania.limit.set',
   /** Pick normal turns (20 s) or fast turns of 3, 5 or 8 s in the lobby: the game host. */
   setTurnTime: 'alinhamania.time.set',
+  /** Add a bot to a side in the lobby: the game host. */
+  /** Pick the game, Push-Push or Ghost, in the lobby: the game host. */
+  setGame: 'alinhamania.game.set',
+  /** Ghost: the player of the turn places their mark in an empty cell. */
+  place: 'alinhamania.mark.place',
+  addBot: 'alinhamania.bot.add',
+  /** Remove the last bot added to a side in the lobby: the game host. */
+  removeBot: 'alinhamania.bot.remove',
 } as const;
 
 export const GAME_EVENTS = {
@@ -64,12 +73,15 @@ export const setSizePayloadSchema = z.strictObject({
 /** `alinhamania.push.set`: classic or sliding push. */
 export const setPushStylePayloadSchema = z.strictObject({ style: z.enum(['classic', 'sliding']) });
 
-/** `alinhamania.limit.set`: no limit, or an even number of moves per team from 6 to 30. */
+/**
+ * `alinhamania.limit.set`: no limit, or an even number of moves per team. The schema takes the widest range (the Ghost
+ * game's, 2 to 100); the server checks the range of the game that is picked (6 to 30 when pushing).
+ */
 export const setMoveLimitPayloadSchema = z.strictObject({
   limit: z
     .int()
-    .min(MOVE_LIMIT_MIN)
-    .max(MOVE_LIMIT_MAX)
+    .min(GHOST_MOVE_LIMIT_MIN)
+    .max(GHOST_MOVE_LIMIT_MAX)
     .refine((value) => value % MOVE_LIMIT_STEP === 0)
     .nullable(),
 });
@@ -78,6 +90,20 @@ export const setMoveLimitPayloadSchema = z.strictObject({
 export const setTurnTimePayloadSchema = z.strictObject({
   seconds: z.union([z.literal(3), z.literal(5), z.literal(8)]).nullable(),
 });
+
+/** `alinhamania.game.set`: pushing the line or the Ghost game. */
+export const setGamePayloadSchema = z.strictObject({ game: z.enum(['push', 'ghost']) });
+
+/** `alinhamania.mark.place`: only the intention, an empty cell. The server decides what vanishes. */
+export const placePayloadSchema = z.strictObject({
+  cell: z
+    .int()
+    .min(0)
+    .max(MAX_BOARD_SIZE * MAX_BOARD_SIZE - 1),
+});
+
+/** `alinhamania.bot.add` and `alinhamania.bot.remove`: the side the bot sits on. */
+export const botPayloadSchema = z.strictObject({ side: sideSchema });
 
 /** `alinhamania.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
@@ -98,11 +124,13 @@ export const matchStartedPayloadSchema = z.strictObject({ first: sideSchema });
 /** `alinhamania.move.made` event: the move that was applied, so screens can animate it. */
 export const moveMadePayloadSchema = z.strictObject({
   team: sideSchema,
-  edge: edgeSchema,
+  /** The edge and the row or column of a push; `null` when a mark was placed in a cell (Ghost). */
+  edge: edgeSchema.nullable(),
   index: z
     .int()
     .min(0)
-    .max(MAX_BOARD_SIZE - 1),
+    .max(MAX_BOARD_SIZE - 1)
+    .nullable(),
   fallen: sideSchema.nullable(),
   /** Whether marks already on the line moved (false when the new mark slid over empty cells). */
   shifted: z.boolean(),
@@ -111,6 +139,12 @@ export const moveMadePayloadSchema = z.strictObject({
     .int()
     .min(0)
     .max(MAX_BOARD_SIZE * MAX_BOARD_SIZE - 1),
+  /** Ghost: the cell whose mark vanished with this move, or `null`. */
+  vanished: z
+    .int()
+    .min(0)
+    .max(MAX_BOARD_SIZE * MAX_BOARD_SIZE - 1)
+    .nullable(),
 });
 export type MoveMadePayload = z.infer<typeof moveMadePayloadSchema>;
 
@@ -120,6 +154,8 @@ export interface PublicPlayer {
   /** The side picked in the lobby; `null` for someone who has not picked one or joined during a match. */
   side: Team | null;
   online: boolean;
+  /** A bot played by the server; shown with a discreet label. */
+  bot: boolean;
 }
 
 export type Phase = 'lobby' | 'playing' | 'finished';
@@ -156,7 +192,11 @@ export interface GamePublicState {
   draw: boolean;
   /** How the match ended; `null` while it runs and in the lobby. */
   endedBy: 'line' | 'limit' | null;
-  /** How marks enter the board, picked in the lobby. */
+  /** The game picked in the lobby: pushing the line or the Ghost game. */
+  game: GameKind;
+  /** Ghost: the cell whose mark vanishes if the team of the turn places another one; `null` otherwise. */
+  vanishing: number | null;
+  /** How marks enter the board, picked in the lobby (Push-Push). */
   pushStyle: PushStyle;
   /** The last move applied in the current match. */
   lastMove: MoveMadePayload | null;
@@ -176,4 +216,4 @@ export interface GamePrivateState {
   host: boolean;
 }
 
-export type { BoardSize, Cell, Edge, PushStyle, SeriesMode, Team, StartRefusal };
+export type { BoardSize, Cell, Edge, GameKind, PushStyle, SeriesMode, Team, StartRefusal };

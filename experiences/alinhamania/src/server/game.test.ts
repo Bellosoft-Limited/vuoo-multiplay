@@ -3,6 +3,7 @@ import { createTestContext } from '@vuoo/experience-sdk/testing';
 import { describe, expect, it } from 'vitest';
 
 import type { GamePrivateState, GamePublicState } from '../contracts.js';
+import { BOT_NAMES } from '../rules/bot.js';
 import { createGame } from './game.js';
 
 const ANA = { participantId: 'p-ana', nickname: 'Ana' };
@@ -54,6 +55,24 @@ const setTurnTime = (participantId: string, seconds: 3 | 5 | 8 | 4 | null): Expe
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { seconds },
+});
+const botCommand = (participantId: string, type: 'add' | 'remove', side: 'X' | 'O') => ({
+  type: `alinhamania.bot.${type}`,
+  commandId: id(),
+  actor: { role: 'participant' as const, participantId },
+  payload: { side },
+});
+const setGame = (participantId: string, game: 'push' | 'ghost'): ExperienceCommand => ({
+  type: 'alinhamania.game.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { game },
+});
+const place = (participantId: string, cell: number): ExperienceCommand => ({
+  type: 'alinhamania.mark.place',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { cell },
 });
 const setSize = (participantId: string, size: 3 | 4 | 5): ExperienceCommand => ({
   type: 'alinhamania.size.set',
@@ -244,10 +263,19 @@ describe('moves', () => {
       fallen: null,
       shifted: false,
       landedAt: 0,
+      vanished: null,
     });
     expect(recorded.events.at(-1)).toEqual({
       type: 'alinhamania.move.made',
-      payload: { team: 'X', edge: 'left', index: 0, fallen: null, shifted: false, landedAt: 0 },
+      payload: {
+        team: 'X',
+        edge: 'left',
+        index: 0,
+        fallen: null,
+        shifted: false,
+        landedAt: 0,
+        vanished: null,
+      },
     });
   });
 
@@ -1100,5 +1128,281 @@ describe('fast turns', () => {
     await room.game.handleCommand(setMoveLimit(ANA.participantId, 6));
     await room.game.handleCommand(start());
     expect(room.pub()).toMatchObject({ turnEndsInMs: 8_000, movesLeft: { X: 6, O: 6 } });
+  });
+});
+
+describe('bots', () => {
+  /** Ana alone on X; the game host adds a bot to O. */
+  async function withBot(draw = 0) {
+    const room = await opened(draw, [ANA]);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    return room;
+  }
+
+  it('lets only the game host add a bot, drawn from the names and labelled as a bot', async () => {
+    const room = await opened(0, [ANA, BIA]);
+    await expect(
+      room.game.handleCommand(botCommand(BIA.participantId, 'add', 'O')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    const bot = room.pub().players.at(-1);
+    expect(bot).toMatchObject({ side: 'O', online: true, bot: true });
+    expect(BOT_NAMES['en-GB']).toContain(bot?.nickname);
+    expect(
+      room
+        .pub()
+        .players.slice(0, 2)
+        .every((player) => !player.bot),
+    ).toBe(true);
+  });
+
+  it('gives every bot a different name and fills at most two seats per side', async () => {
+    const room = await opened(0, [ANA]);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'X'));
+    await expect(
+      room.game.handleCommand(botCommand(ANA.participantId, 'add', 'X')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    const names = room.pub().players.map((player) => player.nickname);
+    expect(new Set(names).size).toBe(names.length);
+    expect(room.pub().startRefusal).toBeNull();
+  });
+
+  it('removes the last bot of a side and refuses when there is none', async () => {
+    const room = await withBot();
+    await room.game.handleCommand(botCommand(ANA.participantId, 'remove', 'O'));
+    expect(room.pub().players).toHaveLength(1);
+    await expect(
+      room.game.handleCommand(botCommand(ANA.participantId, 'remove', 'O')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+  });
+
+  it('changes bots only in the lobby', async () => {
+    const room = await withBot();
+    await room.game.handleCommand(start());
+    await expect(
+      room.game.handleCommand(botCommand(ANA.participantId, 'add', 'X')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await expect(
+      room.game.handleCommand(botCommand(ANA.participantId, 'remove', 'O')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+  });
+
+  it('needs at least one person on a side, and a bot is never the game host', async () => {
+    const room = await opened(0, [ANA]);
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'X'));
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    expect(room.pub().startRefusal).toBe('NO_HUMAN_PLAYER');
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    expect(room.pub().startRefusal).toBe('UNBALANCED_SIDES');
+    expect(room.priv(ANA.participantId)?.host).toBe(true);
+    expect(room.recorded.participantStates.get('bot-1')).toBeUndefined();
+  });
+
+  it('plays after a pause of 1 to 2 seconds and passes the turn back', async () => {
+    const room = await withBot();
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.pub().turn).toBe(1);
+    expect(room.timers.active().at(-1)?.ms).toBe(1_000);
+    await room.timers.fire();
+    expect(room.pub().board.filter((cell) => cell === 'O')).toHaveLength(1);
+    expect(room.pub().turn).toBe(0);
+    expect(room.pub().turnEndsInMs).toBe(20_000);
+  });
+
+  it('can open the match', async () => {
+    const room = await withBot(0.99);
+    await room.game.handleCommand(start());
+    expect(room.pub().turn).toBe(1);
+    expect(room.timers.active().at(-1)?.ms).toBeGreaterThanOrEqual(1_000);
+    expect(room.timers.active().at(-1)?.ms).toBeLessThan(2_000);
+    await room.timers.fire();
+    expect(room.pub().board.filter((cell) => cell === 'O')).toHaveLength(1);
+    expect(room.pub().turn).toBe(0);
+  });
+
+  it('thinks for at most 40% of a fast move', async () => {
+    const room = await opened(0.99, [ANA]);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    await room.game.handleCommand(setTurnTime(ANA.participantId, 3));
+    await room.game.handleCommand(start());
+    expect(room.timers.active().at(-1)?.ms).toBeCloseTo(1_200, 5);
+  });
+
+  it('never loses its turn: the pause timer is cancelled when the match ends', async () => {
+    const room = await withBot();
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(backToLobby());
+    expect(room.timers.active()).toHaveLength(0);
+  });
+});
+
+describe('ghost game', () => {
+  /** Ana (X) and Bia (O) on a 3 x 3 board, Ghost picked, and Ana opens. */
+  async function ghostRoom(draw = 0, participants = [ANA, BIA]) {
+    const room = await opened(draw, participants);
+    await room.game.handleCommand(setGame(ANA.participantId, 'ghost'));
+    await room.game.handleCommand(setSize(ANA.participantId, 3));
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(start());
+    return room;
+  }
+
+  it('defaults to Push-Push and lets only the game host pick the game in the lobby', async () => {
+    const { game, pub } = await opened();
+    expect(pub()).toMatchObject({ game: 'push', vanishing: null });
+    await game.handleCommand(setGame(ANA.participantId, 'ghost'));
+    expect(pub().game).toBe('ghost');
+    await expect(game.handleCommand(setGame(BIA.participantId, 'push'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(choose(ANA.participantId, 'X'));
+    await game.handleCommand(choose(BIA.participantId, 'O'));
+    await game.handleCommand(start());
+    await expect(game.handleCommand(setGame(ANA.participantId, 'push'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('keeps the game for the series and after going back to the lobby', async () => {
+    const room = await ghostRoom();
+    await room.game.handleCommand(backToLobby());
+    expect(room.pub()).toMatchObject({ phase: 'lobby', game: 'ghost' });
+  });
+
+  it('places a mark in an empty cell, passes the turn and emits the move without an edge', async () => {
+    const room = await ghostRoom();
+    await room.game.handleCommand(place(ANA.participantId, 4));
+    expect(room.pub().board[4]).toBe('X');
+    expect(room.pub().turn).toBe(1);
+    expect(room.pub().lastMove).toEqual({
+      team: 'X',
+      edge: null,
+      index: null,
+      fallen: null,
+      shifted: false,
+      landedAt: 4,
+      vanished: null,
+    });
+    expect(room.recorded.events.at(-1)).toMatchObject({ type: 'alinhamania.move.made' });
+  });
+
+  it('refuses a taken cell, a move out of turn, a cell outside the board and a push', async () => {
+    const room = await ghostRoom();
+    await room.game.handleCommand(place(ANA.participantId, 4));
+    await expect(room.game.handleCommand(place(BIA.participantId, 4))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await expect(room.game.handleCommand(place(ANA.participantId, 0))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await expect(room.game.handleCommand(place(BIA.participantId, 9))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await expect(room.game.handleCommand(push(BIA.participantId, 'left', 0))).rejects.toMatchObject(
+      { code: 'COMMAND_NOT_ALLOWED' },
+    );
+  });
+
+  it('refuses a placement in the push game', async () => {
+    const room = await playing();
+    await expect(room.game.handleCommand(place(ANA.participantId, 0))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('shows which mark vanishes once the team of the turn holds all its marks, and makes it vanish', async () => {
+    const room = await ghostRoom();
+    for (const [id, cell] of [
+      [ANA.participantId, 0],
+      [BIA.participantId, 4],
+      [ANA.participantId, 2],
+      [BIA.participantId, 6],
+      [ANA.participantId, 7],
+    ] as const) {
+      expect(room.pub().vanishing).toBeNull();
+      await room.game.handleCommand(place(id, cell));
+    }
+    // Bia has 2 marks: nothing vanishes for her yet.
+    expect(room.pub().vanishing).toBeNull();
+    await room.game.handleCommand(place(BIA.participantId, 3));
+    // Ana holds 0, 2 and 7: her next mark makes 0 vanish.
+    expect(room.pub()).toMatchObject({ turn: 0, vanishing: 0 });
+    await room.game.handleCommand(place(ANA.participantId, 8));
+    expect(room.pub().board[0]).toBeNull();
+    expect(room.pub().board[8]).toBe('X');
+    expect(room.pub().lastMove).toMatchObject({ landedAt: 8, vanished: 0 });
+    expect(room.pub().vanishing).toBe(4);
+  });
+
+  it('wins with a line of marks', async () => {
+    const room = await ghostRoom();
+    for (const [id, cell] of [
+      [ANA.participantId, 0],
+      [BIA.participantId, 3],
+      [ANA.participantId, 1],
+      [BIA.participantId, 4],
+      [ANA.participantId, 2],
+    ] as const) {
+      await room.game.handleCommand(place(id, cell));
+    }
+    expect(room.pub()).toMatchObject({
+      phase: 'finished',
+      winner: { team: 'X', cells: [0, 1, 2] },
+    });
+  });
+
+  it('a bot plays the Ghost game by placing marks', async () => {
+    const room = await opened(0, [ANA]);
+    await room.game.handleCommand(setGame(ANA.participantId, 'ghost'));
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(place(ANA.participantId, 0));
+    await room.timers.fire();
+    expect(room.pub().board.filter((cell) => cell === 'O')).toHaveLength(1);
+    expect(room.pub().lastMove).toMatchObject({ edge: null, team: 'O' });
+    expect(room.pub().turn).toBe(0);
+  });
+
+  it('takes a limit of 2 to 100 in the Ghost game and brings it back to 30 when pushing again', async () => {
+    const room = await opened();
+    await room.game.handleCommand(setGame(ANA.participantId, 'ghost'));
+    await room.game.handleCommand(setMoveLimit(ANA.participantId, 80));
+    expect(room.pub().moveLimit).toBe(80);
+    await room.game.handleCommand(setMoveLimit(ANA.participantId, 2));
+    expect(room.pub().moveLimit).toBe(2);
+    await room.game.handleCommand(setMoveLimit(ANA.participantId, 80));
+    await room.game.handleCommand(setGame(ANA.participantId, 'push'));
+    expect(room.pub().moveLimit).toBe(30);
+    await expect(room.game.handleCommand(setMoveLimit(ANA.participantId, 2))).rejects.toMatchObject(
+      { code: 'COMMAND_NOT_ALLOWED' },
+    );
+  });
+
+  it('ends a Ghost match by the limit in a draw when both teams hold as many marks', async () => {
+    const room = await opened();
+    await room.game.handleCommand(setGame(ANA.participantId, 'ghost'));
+    await room.game.handleCommand(setSize(ANA.participantId, 3));
+    await room.game.handleCommand(setMoveLimit(ANA.participantId, 2));
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(start());
+    for (const [id, cell] of [
+      [ANA.participantId, 0],
+      [BIA.participantId, 4],
+      [ANA.participantId, 8],
+      [BIA.participantId, 2],
+    ] as const) {
+      await room.game.handleCommand(place(id, cell));
+    }
+    expect(room.pub()).toMatchObject({ phase: 'finished', endedBy: 'limit', draw: true });
   });
 });

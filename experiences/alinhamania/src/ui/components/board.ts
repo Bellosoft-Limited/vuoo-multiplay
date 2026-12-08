@@ -73,8 +73,18 @@ export interface Board {
   handleKey(event: KeyboardEvent): boolean;
 }
 
+/** A move that pushed a line: the edge and the row or column are known. */
+type PushMove = Omit<NonNullable<GamePublicState['lastMove']>, 'edge' | 'index'> & {
+  edge: Edge;
+  index: number;
+};
+
+function asPush(move: GamePublicState['lastMove']): PushMove | null {
+  return move && move.edge !== null && move.index !== null ? (move as PushMove) : null;
+}
+
 /** How many cells the new mark travelled from the entry cell to where it landed (1 for a classic push). */
-function travelledCells(move: NonNullable<GamePublicState['lastMove']>, size: number): number {
+function travelledCells(move: PushMove, size: number): number {
   const line = lineCells(move, size);
   const entryAt = move.edge === 'left' || move.edge === 'top' ? 0 : size - 1;
   return Math.max(1, Math.abs(line.indexOf(move.landedAt) - entryAt));
@@ -148,7 +158,7 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
   }
 
   const winning = new Set(state.winner?.cells ?? []);
-  const move = state.lastMove;
+  const move = asPush(state.lastMove);
   const drawing = move !== null && options.animate;
   // A mark that slid over empty cells moves alone, from the edge to where it landed; otherwise the whole line moves.
   const traveller = drawing && !move.shifted ? move.landedAt : -1;

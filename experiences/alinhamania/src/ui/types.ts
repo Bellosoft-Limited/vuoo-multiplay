@@ -1,14 +1,19 @@
 // Shared types of the player screen's building blocks.
 import type { ExperienceUiContext } from '@vuoo/experience-sdk/client';
 
-import type { BoardSize, Edge, PushStyle, SeriesMode, Team } from '../contracts.js';
+import type { BoardSize, Edge, GameKind, PushStyle, SeriesMode, Team } from '../contracts.js';
 
 export type Translate = ExperienceUiContext['t'];
 
 /** What a screen can ask for. The view maps each one to a command (or to a confirmation first). */
 export interface Actions {
   chooseSide: (side: Team) => void;
+  addBot: (side: Team) => void;
+  removeBot: (side: Team) => void;
   push: (edge: Edge, index: number) => void;
+  /** Ghost: places the mark of this player in an empty cell. */
+  place: (cell: number) => void;
+  chooseGame: (game: GameKind) => void;
   startMatch: () => void;
   chooseMode: (mode: SeriesMode) => void;
   chooseSize: (size: BoardSize) => void;
