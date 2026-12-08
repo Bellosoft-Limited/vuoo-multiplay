@@ -98,18 +98,22 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
   let selection = canMove ? options.selection : null;
   let preview = options.preview;
   const entries = new Map<string, HTMLButtonElement>();
+  /** Entries the team already used twice in a row: they cannot be pushed, selected or previewed. */
+  const blocked = new Set(state.blockedEntries.map(({ edge, index }) => entryKey(edge, index)));
+  const isBlocked = (pick: Selection) => blocked.has(entryKey(pick.edge, pick.index));
   const cells: HTMLElement[] = [];
 
   function paintSelection(): void {
-    const lit = new Set(selection && canMove && preview ? lineCells(selection, size) : []);
+    const previewing = selection && canMove && preview && !isBlocked(selection) ? selection : null;
+    const lit = new Set(previewing ? lineCells(previewing, size) : []);
     // The preview is the rule itself applied to the board: every cell the push changes shows its new mark faded.
     const after =
-      selection && canMove && preview && mySide
-        ? push(state.board, size, mySide, selection, state.pushStyle).board
+      previewing && mySide
+        ? push(state.board, size, mySide, previewing, state.pushStyle).board
         : null;
     const selectedKey = selection ? entryKey(selection.edge, selection.index) : null;
     for (const [key, entry] of entries) {
-      const on = canMove && key === selectedKey;
+      const on = canMove && key === selectedKey && !blocked.has(key);
       entry.classList.toggle('vm-selected', on);
       entry.classList.toggle('vm-ghost-X', on && mySide === 'X');
       entry.classList.toggle('vm-ghost-O', on && mySide === 'O');
@@ -136,14 +140,21 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     const node = button(doc, {
       label: ARROW[edge],
       variant: 'edge',
-      disabled: !canMove,
+      disabled: !canMove || blocked.has(entryKey(edge, index)),
       onClick: () => {
         options.onPush(edge, index);
       },
     });
     node.dataset.edge = edge;
     node.dataset.index = String(index);
-    node.setAttribute('aria-label', t(`alinhamania.game.edge.${edge}`, { number: index + 1 }));
+    const label = t(`alinhamania.game.edge.${edge}`, { number: index + 1 });
+    const repeated = blocked.has(entryKey(edge, index));
+    node.classList.toggle('vm-blocked', repeated);
+    node.setAttribute(
+      'aria-label',
+      repeated && canMove ? `${label} (${t('alinhamania.game.edge.blocked')})` : label,
+    );
+    if (repeated && canMove) node.title = t('alinhamania.game.edge.blocked');
     node.addEventListener('pointerenter', () => {
       select({ edge, index });
     });
@@ -220,6 +231,7 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
       if (event.key === 'Enter' || event.key === ' ') {
         if (!selection) return false;
         event.preventDefault();
+        if (isBlocked(selection)) return true;
         options.onPush(selection.edge, selection.index);
         return true;
       }

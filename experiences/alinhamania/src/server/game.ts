@@ -40,6 +40,7 @@ import {
 import {
   applyMove,
   applyPlace,
+  blockedEntries,
   clampMoveLimit,
   BOARD_SIZE,
   type BoardSize,
@@ -233,6 +234,10 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
         match?.status === 'playing' && match.game === 'ghost' && mover
           ? vanishingCell(match.marks, mover.team, match.size)
           : null,
+      blockedEntries:
+        match?.status === 'playing' && match.game === 'push' && mover
+          ? blockedEntries(match, mover.team)
+          : [],
       moveLimit,
       movesLeft: match?.movesLeft ? { ...match.movesLeft } : null,
       draw: match?.draw ?? false,

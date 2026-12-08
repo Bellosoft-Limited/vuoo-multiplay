@@ -25,6 +25,7 @@ const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   mode: 'single',
   game: 'push',
   vanishing: null,
+  blockedEntries: [],
   pushStyle: 'classic',
   series: null,
   turnSeconds: null,
@@ -1768,5 +1769,35 @@ describe('ghost game', () => {
     );
     mountGameController(document.body, context);
     expect(document.querySelectorAll('.vm-win')).toHaveLength(3);
+  });
+});
+
+describe('an entry used twice in a row', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const blocked = { edge: 'left' as const, index: 0 };
+  const entry = () =>
+    document.querySelector<HTMLButtonElement>('[data-edge="left"][data-index="0"]');
+
+  it('is disabled with an explanation for the team of the turn, and the others stay usable', () => {
+    const { context, sendCommand } = harness(
+      player,
+      playing({ blockedEntries: [blocked] }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(entry()?.disabled).toBe(true);
+    expect(entry()?.getAttribute('aria-label')).toContain('already used twice in a row');
+    entry()?.click();
+    expect(sendCommand).not.toHaveBeenCalled();
+    const other = document.querySelector<HTMLButtonElement>('[data-edge="left"][data-index="1"]');
+    expect(other?.disabled).toBe(false);
+    other?.click();
+    expect(sendCommand).toHaveBeenCalledWith('alinhamania.move.push', { edge: 'left', index: 1 });
+  });
+
+  it('stays enabled when nothing is blocked', () => {
+    const { context } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(entry()?.disabled).toBe(false);
   });
 });

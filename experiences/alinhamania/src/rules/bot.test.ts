@@ -199,3 +199,17 @@ describe('bot levels', () => {
     }
   });
 });
+
+describe('bot and the repeated entry rule', () => {
+  it('never pushes the entry its team already used twice in a row', () => {
+    const base = botTurn(rows('. . . .', '. . . .', '. . . .', '. . . .'));
+    const entry = { edge: 'left' as const, index: 0 };
+    const match: Match = { ...base, streak: { ...base.streak, O: { entry, count: 2 } } };
+    for (const level of BOT_LEVELS) {
+      for (let draw = 0; draw < 20; draw += 1) {
+        const move = chooseBotMove(match, 'bot', () => draw / 20, level);
+        expect(move).not.toEqual({ kind: 'push', entry });
+      }
+    }
+  });
+});

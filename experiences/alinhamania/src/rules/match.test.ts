@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { emptyBoard, type Board, type Cell, type Team } from './board.js';
+import { emptyBoard, type Board, type Cell, type Entry, type Team } from './board.js';
 import {
   applyMove,
+  blockedEntries,
   BOARD_SIZE,
   DEFAULT_FAST_TURN_SECONDS,
   DEFAULT_MOVE_LIMIT,
@@ -13,6 +14,7 @@ import {
   startMatch,
   startRefusal,
   turnOrder,
+  type Match,
   type Seat,
 } from './match.js';
 
@@ -113,22 +115,22 @@ describe('applyMove', () => {
 
   it('finishes the match with the winner and the winning cells', () => {
     let match = startMatch([ANA, BIA], 'X');
-    // X fills row 0 from the left while O fills row 1.
-    const moves: [string, number][] = [
-      ['ana', 0],
-      ['bia', 1],
-      ['ana', 0],
-      ['bia', 1],
-      ['ana', 0],
-      ['bia', 1],
+    // X fills row 0 while O fills row 1, both alternating left and right (no third push in a row on one entry).
+    const moves: [string, 'left' | 'right', number][] = [
+      ['ana', 'left', 0],
+      ['bia', 'left', 1],
+      ['ana', 'right', 0],
+      ['bia', 'right', 1],
+      ['ana', 'left', 0],
+      ['bia', 'left', 1],
     ];
-    for (const [id, row] of moves) {
-      const result = applyMove(match, id, { edge: 'left', index: row });
+    for (const [id, edge, row] of moves) {
+      const result = applyMove(match, id, { edge, index: row });
       if (!result.ok) throw new Error(`refused ${id}`);
       match = result.match;
       expect(match.status).toBe('playing');
     }
-    const last = applyMove(match, 'ana', { edge: 'left', index: 0 });
+    const last = applyMove(match, 'ana', { edge: 'right', index: 0 });
     if (!last.ok) throw new Error('expected the last move to be accepted');
     expect(last.match.status).toBe('finished');
     expect(last.match.winner).toEqual({ winner: 'X', cells: [0, 1, 2, 3] });
@@ -327,5 +329,60 @@ describe('fast turns', () => {
     expect([3, 5, 8].every(isFastTurnSeconds)).toBe(true);
     expect([0, 1, 2, 4, 10, 20].some(isFastTurnSeconds)).toBe(false);
     expect(DEFAULT_FAST_TURN_SECONDS).toBe(8);
+  });
+});
+
+describe('no third move in a row on the same entry (push game)', () => {
+  const left0 = { edge: 'left' as const, index: 0 };
+  const top1 = { edge: 'top' as const, index: 1 };
+  const play = (match: Match, id: string, entry: Entry): Match => {
+    const result = applyMove(match, id, entry);
+    if (!result.ok) throw new Error(result.reason);
+    return result.match;
+  };
+
+  it('refuses the third move of a team on the same entry, even with the rival moving in between', () => {
+    let match = startMatch([ANA, BIA], 'X', 5);
+    match = play(match, ANA.id, left0);
+    match = play(match, BIA.id, { edge: 'right', index: 4 });
+    match = play(match, ANA.id, left0);
+    match = play(match, BIA.id, { edge: 'right', index: 3 });
+    expect(blockedEntries(match, 'X')).toEqual([left0]);
+    expect(blockedEntries(match, 'O')).toEqual([]);
+    expect(applyMove(match, ANA.id, left0)).toEqual({ ok: false, reason: 'REPEATED_ENTRY' });
+  });
+
+  it('lets the other team use that same entry', () => {
+    let match = startMatch([ANA, BIA], 'X', 5);
+    match = play(match, ANA.id, left0);
+    match = play(match, BIA.id, left0);
+    match = play(match, ANA.id, left0);
+    match = play(match, BIA.id, left0);
+    expect(blockedEntries(match, 'X')).toEqual([left0]);
+    expect(blockedEntries(match, 'O')).toEqual([left0]);
+    expect(applyMove(match, ANA.id, left0).ok).toBe(false);
+  });
+
+  it('counts again from one after another entry, and partners share the team count', () => {
+    let match = startMatch([ANA, CAIO, BIA, DUDA], 'X', 5);
+    // Order: Ana (X), Bia (O), Caio (X), Dan (O).
+    match = play(match, ANA.id, left0);
+    match = play(match, BIA.id, top1);
+    match = play(match, CAIO.id, left0);
+    expect(blockedEntries(match, 'X')).toEqual([left0]);
+    match = play(match, DUDA.id, top1);
+    expect(applyMove(match, ANA.id, left0)).toEqual({ ok: false, reason: 'REPEATED_ENTRY' });
+    match = play(match, ANA.id, top1);
+    expect(blockedEntries(match, 'X')).toEqual([]);
+    expect(match.streak.X).toEqual({ entry: top1, count: 1 });
+  });
+
+  it('is not changed by a lost turn', () => {
+    let match = startMatch([ANA, BIA], 'X', 5);
+    match = play(match, ANA.id, left0);
+    match = play(match, BIA.id, top1);
+    match = play(match, ANA.id, left0);
+    match = skipTurn(skipTurn(match).match).match;
+    expect(blockedEntries(match, 'X')).toEqual([left0]);
   });
 });

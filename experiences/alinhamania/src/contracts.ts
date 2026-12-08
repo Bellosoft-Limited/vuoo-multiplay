@@ -211,6 +211,8 @@ export interface GamePublicState {
   game: GameKind;
   /** Ghost: the cell whose mark vanishes if the team of the turn places another one; `null` otherwise. */
   vanishing: number | null;
+  /** Push game: the entries the team of the turn may not use (it used one twice in a row); empty otherwise. */
+  blockedEntries: { edge: Edge; index: number }[];
   /** How marks enter the board, picked in the lobby (Push-Push). */
   pushStyle: PushStyle;
   /** The last move applied in the current match. */

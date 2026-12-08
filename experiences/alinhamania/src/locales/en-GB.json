@@ -28,6 +28,7 @@
   "alinhamania.game.edge.right": "from the right, row {number}",
   "alinhamania.game.edge.top": "from the top, column {number}",
   "alinhamania.game.edge.bottom": "from the bottom, column {number}",
+  "alinhamania.game.edge.blocked": "already used twice in a row",
   "alinhamania.game.hostOnly": "You are hosting. Join as a player with the link or QR Code in the room settings.",
   "alinhamania.game.timeLeft": "{seconds} s",
   "alinhamania.lobby.notice.INACTIVITY": "The match ended: three turns in a row ran out of time.",

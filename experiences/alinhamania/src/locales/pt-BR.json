@@ -28,6 +28,7 @@
   "alinhamania.game.edge.right": "pela direita, linha {number}",
   "alinhamania.game.edge.top": "por cima, coluna {number}",
   "alinhamania.game.edge.bottom": "por baixo, coluna {number}",
+  "alinhamania.game.edge.blocked": "já usada 2 vezes seguidas",
   "alinhamania.game.hostOnly": "Você é o anfitrião. Entre como jogador pelo link ou QR Code nas configurações da sala.",
   "alinhamania.game.timeLeft": "{seconds} s",
   "alinhamania.lobby.notice.INACTIVITY": "A partida terminou: três vezes seguidas o tempo acabou.",

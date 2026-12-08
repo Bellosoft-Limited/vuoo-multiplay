@@ -308,10 +308,10 @@ describe('moves', () => {
   it('ends the match with the winner and refuses further moves', async () => {
     const { game, pub } = await playing();
     for (let round = 0; round < 3; round += 1) {
-      await game.handleCommand(push(ANA.participantId, 'left', 0));
-      await game.handleCommand(push(BIA.participantId, 'left', 1));
+      await game.handleCommand(push(ANA.participantId, round % 2 ? 'right' : 'left', 0));
+      await game.handleCommand(push(BIA.participantId, round % 2 ? 'right' : 'left', 1));
     }
-    await game.handleCommand(push(ANA.participantId, 'left', 0));
+    await game.handleCommand(push(ANA.participantId, 'right', 0));
     expect(pub()).toMatchObject({
       phase: 'finished',
       turn: null,
@@ -465,10 +465,10 @@ describe('turn timer (20 s per move)', () => {
   it('stops counting when the match is won, left, stopped or disposed', async () => {
     const won = await playing();
     for (let round = 0; round < 3; round += 1) {
-      await won.game.handleCommand(push(ANA.participantId, 'left', 0));
-      await won.game.handleCommand(push(BIA.participantId, 'left', 1));
+      await won.game.handleCommand(push(ANA.participantId, round % 2 ? 'right' : 'left', 0));
+      await won.game.handleCommand(push(BIA.participantId, round % 2 ? 'right' : 'left', 1));
     }
-    await won.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await won.game.handleCommand(push(ANA.participantId, 'right', 0));
     expect(won.pub()).toMatchObject({ phase: 'finished', turnEndsInMs: null });
     // Only the result screen timer is left, not a turn timer.
     expect(won.timers.active().map((task) => task.ms)).toEqual([30_000]);
@@ -495,10 +495,10 @@ describe('result screen (30 s)', () => {
   async function finished() {
     const room = await playing();
     for (let round = 0; round < 3; round += 1) {
-      await room.game.handleCommand(push(ANA.participantId, 'left', 0));
-      await room.game.handleCommand(push(BIA.participantId, 'left', 1));
+      await room.game.handleCommand(push(ANA.participantId, round % 2 ? 'right' : 'left', 0));
+      await room.game.handleCommand(push(BIA.participantId, round % 2 ? 'right' : 'left', 1));
     }
-    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(push(ANA.participantId, 'right', 0));
     return room;
   }
 
@@ -601,10 +601,10 @@ describe('restarting the match', () => {
   it('works from the final screen too, cancelling the result timer', async () => {
     const room = await playing();
     for (let round = 0; round < 3; round += 1) {
-      await room.game.handleCommand(push(ANA.participantId, 'left', 0));
-      await room.game.handleCommand(push(BIA.participantId, 'left', 1));
+      await room.game.handleCommand(push(ANA.participantId, round % 2 ? 'right' : 'left', 0));
+      await room.game.handleCommand(push(BIA.participantId, round % 2 ? 'right' : 'left', 1));
     }
-    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(push(ANA.participantId, 'right', 0));
     expect(room.pub().phase).toBe('finished');
     await room.game.handleCommand(restart());
     expect(room.pub()).toMatchObject({ phase: 'playing', winner: null });
@@ -661,7 +661,7 @@ describe('best of 3', () => {
     let winnerTurn = winnerOpens;
     while (won < 4) {
       if (winnerTurn) {
-        await room.game.handleCommand(push(winner, 'left', 0));
+        await room.game.handleCommand(push(winner, won % 2 ? 'right' : 'left', 0));
         won += 1;
       } else {
         const [edge, index] = losing[lost] as (typeof losing)[number];
@@ -858,8 +858,8 @@ describe('board size', () => {
     for (const [mover, edge, index] of [
       [ANA, 'left', 0],
       [BIA, 'left', 2],
-      [ANA, 'left', 0],
-      [BIA, 'left', 2],
+      [ANA, 'right', 0],
+      [BIA, 'right', 2],
       [ANA, 'left', 0],
     ] as const) {
       await room.game.handleCommand(push(mover.participantId, edge, index));
@@ -879,13 +879,13 @@ describe('board size', () => {
       ['bottom', 1],
       ['right', 3],
     ] as const;
-    for (const [edge, index] of answers) {
-      await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    for (const [at, [edge, index]] of answers.entries()) {
+      await room.game.handleCommand(push(ANA.participantId, at % 2 ? 'right' : 'left', 0));
       await room.game.handleCommand(push(BIA.participantId, edge, index));
     }
     // Row 1 holds four X: the match goes on.
     expect(room.pub().phase).toBe('playing');
-    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(push(ANA.participantId, 'right', 0));
     expect(room.pub()).toMatchObject({
       phase: 'finished',
       winner: { team: 'X', cells: [0, 1, 2, 3, 4] },
@@ -984,11 +984,14 @@ describe('move limit', () => {
     return room;
   }
 
-  /** Six pushes each into row 1: X from the left and O from the right leave the row at X X O O, never aligned. */
-  async function playSixEach(room: Room, first: string, second: string, lastRow = 0) {
+  /**
+   * Six pushes each, alternating rows 0 and 1 so no team uses an entry three times in a row: X pushes from the left and
+   * O from the right, leaving each row at X X O O, never aligned. `lastRow` sends the last push of `second` elsewhere.
+   */
+  async function playSixEach(room: Room, first: string, second: string, lastRow?: number) {
     for (let at = 0; at < 6; at += 1) {
-      await room.game.handleCommand(push(first, 'left', 0));
-      const row = at === 5 ? lastRow : 0;
+      await room.game.handleCommand(push(first, 'left', at % 2));
+      const row = at === 5 && lastRow !== undefined ? lastRow : at % 2;
       await room.game.handleCommand(push(second, 'right', row));
     }
   }
@@ -1032,7 +1035,7 @@ describe('move limit', () => {
 
   it('ends by the limit: more marks win, with no line to show', async () => {
     const room = await limited(6);
-    await playSixEach(room, ANA.participantId, BIA.participantId, 1);
+    await playSixEach(room, ANA.participantId, BIA.participantId, 2);
     expect(room.pub()).toMatchObject({
       phase: 'finished',
       endedBy: 'limit',
@@ -1436,5 +1439,28 @@ describe('ghost game', () => {
       await room.game.handleCommand(place(id, cell));
     }
     expect(room.pub()).toMatchObject({ phase: 'finished', endedBy: 'limit', draw: true });
+  });
+});
+
+describe('no third move in a row on the same entry', () => {
+  it('refuses a team the third push on one entry, publishes it as blocked and frees it after another entry', async () => {
+    const { game, pub } = await playing();
+    await game.handleCommand(push(ANA.participantId, 'left', 0));
+    await game.handleCommand(push(BIA.participantId, 'right', 1));
+    await game.handleCommand(push(ANA.participantId, 'left', 0));
+    await game.handleCommand(push(BIA.participantId, 'right', 1));
+    expect(pub().blockedEntries).toEqual([{ edge: 'left', index: 0 }]);
+    await expect(game.handleCommand(push(ANA.participantId, 'left', 0))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    expect(pub().turn).toBe(0);
+    await game.handleCommand(push(ANA.participantId, 'left', 1));
+    // Now it is O's turn: O pushed right 1 twice, so that one is blocked for O, not left 0.
+    expect(pub().blockedEntries).toEqual([{ edge: 'right', index: 1 }]);
+  });
+
+  it('publishes no blocked entry in the lobby', async () => {
+    const { pub } = await opened();
+    expect(pub().blockedEntries).toEqual([]);
   });
 });

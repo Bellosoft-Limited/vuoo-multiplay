@@ -126,6 +126,23 @@ export interface Match {
   game: GameKind;
   /** Ghost only: the cells of each team in placement order, the oldest first. */
   marks: Marks;
+  /** Push game: the entry each team used last and how many of its own moves in a row used it (GDD decision 49). */
+  streak: Record<Team, { entry: Entry; count: number } | null>;
+}
+
+/** The most moves in a row a team may make on the same entry. */
+export const MAX_SAME_ENTRY = 2;
+
+const sameEntry = (a: Entry, b: Entry) => a.edge === b.edge && a.index === b.index;
+
+/** The entries `team` may not use now: the one it already used `MAX_SAME_ENTRY` moves in a row. */
+export function blockedEntries(match: Match, team: Team): Entry[] {
+  const last = match.streak[team];
+  return last && last.count >= MAX_SAME_ENTRY ? [last.entry] : [];
+}
+
+function nextStreak(last: Match['streak'][Team], entry: Entry): { entry: Entry; count: number } {
+  return { entry, count: last && sameEntry(last.entry, entry) ? last.count + 1 : 1 };
 }
 
 /** A new match on an empty board. Throws if the sides cannot start: the caller checks `startRefusal` first. */
@@ -154,6 +171,7 @@ export function startMatch(
     draw: false,
     game,
     marks: noMarks(),
+    streak: { X: null, O: null },
   };
 }
 
@@ -176,7 +194,9 @@ export type MoveRefusal =
   | 'NOT_YOUR_TURN'
   /** A push in the Ghost game, or a placement in the push game. */
   | 'WRONG_GAME'
-  | 'CELL_TAKEN';
+  | 'CELL_TAKEN'
+  /** Push game: the team already used this entry twice in a row. */
+  | 'REPEATED_ENTRY';
 
 export type MoveResult =
   | { ok: true; match: Match; fallen: Team | null; shifted: boolean; landedAt: number }
@@ -230,6 +250,9 @@ export function applyMove(match: Match, actorId: string, entry: Entry): MoveResu
   const player = match.order[match.turn];
   if (!player || player.id !== actorId) return { ok: false, reason: 'NOT_YOUR_TURN' };
   if (match.game !== 'push') return { ok: false, reason: 'WRONG_GAME' };
+  if (blockedEntries(match, player.team).some((blocked) => sameEntry(blocked, entry))) {
+    return { ok: false, reason: 'REPEATED_ENTRY' };
+  }
   const { board, fallen, shifted, landedAt } = push(
     match.board,
     match.size,
@@ -242,7 +265,10 @@ export function applyMove(match: Match, actorId: string, entry: Entry): MoveResu
     fallen,
     shifted,
     landedAt,
-    match: finishMove(match, player.team, board, match.marks),
+    match: {
+      ...finishMove(match, player.team, board, match.marks),
+      streak: { ...match.streak, [player.team]: nextStreak(match.streak[player.team], entry) },
+    },
   };
 }
 

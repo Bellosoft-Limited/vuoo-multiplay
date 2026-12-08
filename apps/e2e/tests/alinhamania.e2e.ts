@@ -295,7 +295,8 @@ test('best of 3: the host picks the mode, the other team opens each next match a
   async function winAsOpener(opener: Page, other: Page) {
     await expect(opener.getByText(yourTurn)).toBeVisible();
     for (let at = 0; at < 4; at += 1) {
-      await opener.getByRole('button', { name: edge('left', 1) }).click();
+      // No team may push the same entry three times in a row, so the opener alternates the sides of row 1.
+      await opener.getByRole('button', { name: edge(at % 2 ? 'right' : 'left', 1) }).click();
       // The fourth push wins the match: nobody answers it.
       const answer = losing[at];
       if (!answer || at === 3) break;
@@ -377,7 +378,7 @@ test('board size: the host picks 3 x 3, everyone sees it and three in a row win'
   await expect(other.getByText(yourTurn)).toBeVisible();
   await other.getByRole('button', { name: edge('left', 3) }).click();
   await expect(opener.getByText(yourTurn)).toBeVisible();
-  await opener.getByRole('button', { name: edge('left', 1) }).click();
+  await opener.getByRole('button', { name: edge('right', 1) }).click();
   await expect(other.getByText(yourTurn)).toBeVisible();
   await other.getByRole('button', { name: edge('right', 3) }).click();
   await expect(opener.getByText(yourTurn)).toBeVisible();
@@ -485,12 +486,13 @@ test('move limit: the host sets 6 moves, the counter runs down and equal marks e
   );
 
   // Each team pushes six times into row 1 from opposite sides: the row ends two against two, never four in line.
-  const edge = (side: string) => rt(`alinhamania.game.edge.${side}`, { number: 1 });
+  // Rows 1 and 2 alternate, so no team pushes the same entry three times in a row.
+  const edge = (side: string, number: number) => rt(`alinhamania.game.edge.${side}`, { number });
   for (let round = 0; round < 6; round += 1) {
     await expect(opener.getByText(yourTurn)).toBeVisible();
-    await opener.getByRole('button', { name: edge('left') }).click();
+    await opener.getByRole('button', { name: edge('left', (round % 2) + 1) }).click();
     await expect(other.getByText(yourTurn)).toBeVisible();
-    await other.getByRole('button', { name: edge('right') }).click();
+    await other.getByRole('button', { name: edge('right', (round % 2) + 1) }).click();
   }
   for (const screen of [ana, bia]) {
     await expect(screen.getByText(rt('alinhamania.game.draw'))).toBeVisible();
@@ -614,7 +616,7 @@ test('the result screen goes back to the lobby by itself after 30 seconds', asyn
   const plays: [Page, string, number][] = [
     [opener, 'left', 1],
     [other, 'left', 3],
-    [opener, 'left', 1],
+    [opener, 'right', 1],
     [other, 'right', 3],
     [opener, 'left', 1],
   ];
@@ -740,4 +742,51 @@ test('ghost: the host picks it, marks go into cells, the oldest vanishes and a l
     await expect(screen.locator('.vm-vanishing')).toHaveCount(1);
     await expect(screen.locator('[data-cell="4"]')).toHaveClass(/vm-vanishing/);
   }
+});
+
+test('repeated entry: a team cannot push the same entry three times in a row', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'repeat');
+  await hostStart(page, name, t);
+  const yourTurn = rt('alinhamania.game.yourTurn');
+  await expect
+    .poll(
+      async () =>
+        (await ana.getByText(yourTurn).isVisible()) || (await bia.getByText(yourTurn).isVisible()),
+    )
+    .toBe(true);
+  const opener = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
+  const other = opener === ana ? bia : ana;
+  const edge = (side: string, number: number) => rt(`alinhamania.game.edge.${side}`, { number });
+  const entry = (screen: Page, side: string, number: number) =>
+    screen.getByRole('button', { name: edge(side, number) });
+
+  // Each team pushes the same entry twice; the rival's move in between does not reset the count.
+  await entry(opener, 'left', 1).click();
+  await expect(other.getByText(yourTurn)).toBeVisible();
+  await entry(other, 'right', 3).click();
+  await expect(opener.getByText(yourTurn)).toBeVisible();
+  await entry(opener, 'left', 1).click();
+  await expect(other.getByText(yourTurn)).toBeVisible();
+  await entry(other, 'right', 3).click();
+  await expect(opener.getByText(yourTurn)).toBeVisible();
+
+  // The opener's entry now reads as used twice and is disabled; any other entry still works.
+  const blocked = opener.locator('[data-edge="left"][data-index="0"]');
+  await expect(blocked).toBeDisabled();
+  await expect(blocked).toHaveAttribute(
+    'aria-label',
+    new RegExp(rt('alinhamania.game.edge.blocked')),
+  );
+  await expect(entry(opener, 'left', 2)).toBeEnabled();
+  await entry(opener, 'left', 2).click();
+
+  // The other team has the same restriction on its own entry, and the opener's entry is free for it.
+  await expect(other.getByText(yourTurn)).toBeVisible();
+  await expect(other.locator('[data-edge="right"][data-index="2"]')).toBeDisabled();
+  await expect(other.locator('[data-edge="left"][data-index="0"]')).toBeEnabled();
 });
