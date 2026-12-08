@@ -1,6 +1,7 @@
 // Pure model of the big screen: a short buffer of published states, placed on a timeline by their simulation `tick`
 // and sampled about 45 ms behind the newest one, so the 30 Hz stream draws as smooth movement (as in Super
-// Autorama). Only the bar and the ball move between states; everything else is read from a state as is.
+// Autorama). Only the bar, the ball and the match time (the moving holes) move between states; everything else is
+// read from a state as is.
 import { TICKS_PER_SECOND, type BandejaPublicState } from '../contracts.js';
 import type { Bar } from '../rules/physics.js';
 import type { SceneBall } from './scene.js';
@@ -22,6 +23,8 @@ export interface Frame {
   readonly state: BandejaPublicState;
   /** Simulation tick being drawn (fractional). */
   readonly tick: number;
+  /** Match time being drawn (fractional): where the moving holes are. */
+  readonly elapsedTicks: number;
   readonly bar: Bar;
   readonly ball: SceneBall | null;
 }
@@ -58,7 +61,7 @@ function blend(a: BandejaPublicState, b: BandejaPublicState, t: number, tick: nu
     a.ball &&
     b.ball &&
     a.matchId === b.matchId &&
-    a.score === b.score &&
+    a.target === b.target &&
     Math.hypot(b.ball.x - a.ball.x, b.ball.y - a.ball.y) < BALL_JUMP
   ) {
     ball = {
@@ -67,7 +70,8 @@ function blend(a: BandejaPublicState, b: BandejaPublicState, t: number, tick: nu
       graceEndTick: near.ball?.graceEndTick ?? null,
     };
   }
-  return { state: a, tick, bar, ball };
+  const elapsedTicks = lerp(a.elapsedTicks, b.elapsedTicks, t);
+  return { state: a, tick, elapsedTicks, bar, ball };
 }
 
 export function createDisplayModel(delayMs = RENDER_DELAY_MS): DisplayModel {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PANEL_SPACE } from '../contracts.js';
 import type { PanelSpec } from '../rules/panel.js';
-import { BALL_R, BAR_MIN, SPAWN_GRACE_TICKS } from '../rules/physics.js';
+import { BALL_R, BAR_MIN, MOVER_SPEED, SPAWN_GRACE_TICKS, STEP_DT } from '../rules/physics.js';
 import {
   buildScene,
   COLORS,
@@ -42,9 +42,11 @@ function input(overrides: Partial<SceneInput> = {}): SceneInput {
     atLimit: false,
     ball: null,
     tick: 100,
+    speed: 1,
+    elapsedTicks: 0,
     target: 0,
-    score: 0,
     lowerBar: false,
+    lostCause: null,
     lostHole: null,
     effects: [],
     timeMs: 0,
@@ -99,7 +101,7 @@ describe('bandeja scene', () => {
   });
 
   it('lights only the current target, with its label, and checks the scored ones', () => {
-    const scene = buildScene(input({ target: 1, score: 1 }));
+    const scene = buildScene(input({ target: 1 }));
     expect(filledWith(scene, 200, PANEL_SPACE.height - 400, COLORS.scored)).toBe(true);
     expect(filledWith(scene, 800, PANEL_SPACE.height - 500, WELLS.lit.deep)).toBe(true);
     const label = flat(scene).find((shape) => shape.kind === 'text' && shape.text === 'Target');
@@ -109,17 +111,17 @@ describe('bandeja scene', () => {
   });
 
   it('puts the label under a target near the top', () => {
-    const scene = buildScene(input({ target: 2, score: 2 }));
+    const scene = buildScene(input({ target: 2 }));
     const label = flat(scene).find((shape) => shape.kind === 'text' && shape.text === 'Target');
     expect(label?.kind === 'text' && label.y > PANEL_SPACE.height - 1150).toBe(true);
   });
 
   it('lights nothing before "go", after the match or once every target is scored', () => {
-    expect(litHole(PANEL, 'countdown', 0, 0)).toBeNull();
-    expect(litHole(PANEL, 'lobby', 0, 0)).toBeNull();
-    expect(litHole(PANEL, 'results', 1, 1)).toBeNull();
-    expect(litHole(PANEL, 'playing', 2, 3)).toBeNull();
-    expect(litHole(PANEL, 'paused', 1, 1)).toBe(1);
+    expect(litHole(PANEL, 'countdown', 0)).toBeNull();
+    expect(litHole(PANEL, 'lobby', 0)).toBeNull();
+    expect(litHole(PANEL, 'results', 1)).toBeNull();
+    expect(litHole(PANEL, 'playing', 3)).toBeNull();
+    expect(litHole(PANEL, 'paused', 1)).toBe(1);
     expect(scoredHoles(PANEL, 'results', 2)).toEqual([0, 1]);
     expect(scoredHoles(PANEL, 'countdown', 2)).toEqual([]);
     const scene = buildScene(input({ phase: 'lobby' }));
@@ -142,7 +144,7 @@ describe('bandeja scene', () => {
       { text: '4', x: 300, y: PANEL_SPACE.height - 800 },
     ]);
     // Hole 0 scored: no number; hole 1 is lit and keeps its number.
-    expect(numbers(buildScene(input({ target: 1, score: 1 }))).map((entry) => entry.text)).toEqual([
+    expect(numbers(buildScene(input({ target: 1 }))).map((entry) => entry.text)).toEqual([
       '3',
       '4',
       '2',
@@ -207,17 +209,25 @@ describe('bandeja scene', () => {
       circlesAt(scene, 300, PANEL_SPACE.height - 800).filter(
         (shape) => shape.kind === 'circle' && shape.stroke?.color === COLORS.trap,
       );
-    const lost = buildScene(input({ lowerBar: true, lostHole: 3 }));
+    const lost = buildScene(input({ lowerBar: true, lostCause: 'hole', lostHole: 3 }));
     expect(trapRings(lost)).toHaveLength(1);
     expect(filledWith(lost, 300, PANEL_SPACE.height - 800, WELLS.trap.deep)).toBe(true);
     const number = flat(lost).find((shape) => shape.kind === 'text' && shape.text === '4');
     expect(number).toMatchObject({ color: WELLS.trap.number });
     // Once a new ball is in play, it is an ordinary hole again.
-    expect(trapRings(buildScene(input({ lowerBar: false, lostHole: 3 })))).toHaveLength(0);
+    expect(
+      trapRings(buildScene(input({ lowerBar: false, lostCause: 'hole', lostHole: 3 }))),
+    ).toHaveLength(0);
   });
 
   it('a lost ball slides into the trap and shrinks away, standing in for the ball meanwhile', () => {
-    const fall: SceneEffect = { kind: 'fall', hole: 3, from: { x: 340, y: 790 }, startMs: 1000 };
+    const fall: SceneEffect = {
+      kind: 'fall',
+      to: { x: 300, y: 800 },
+      from: { x: 340, y: 790 },
+      blast: false,
+      startMs: 1000,
+    };
     const ballsAt = (timeMs: number) =>
       flat(
         buildScene(
@@ -238,7 +248,13 @@ describe('bandeja scene', () => {
   });
 
   it('a lost ball off a side drops out past it', () => {
-    const drop: SceneEffect = { kind: 'fall', hole: null, from: { x: -5, y: 300 }, startMs: 0 };
+    const drop: SceneEffect = {
+      kind: 'fall',
+      to: null,
+      from: { x: -5, y: 300 },
+      blast: false,
+      startMs: 0,
+    };
     const ball = flat(buildScene(input({ openSides: true, effects: [drop], timeMs: 300 }))).find(
       (shape) => shape.kind === 'circle' && shape.fill === COLORS.ball,
     );
@@ -248,7 +264,7 @@ describe('bandeja scene', () => {
   it('a point pops its text above the scored hole, rising and fading', () => {
     const score: SceneEffect = { kind: 'score', hole: 0, text: '+1', startMs: 0 };
     const pop = (timeMs: number) => {
-      const scene = buildScene(input({ target: 1, score: 1, effects: [score], timeMs }));
+      const scene = buildScene(input({ target: 1, effects: [score], timeMs }));
       const group = scene.shapes
         .flatMap((shape) => (shape.kind === 'group' ? shape.children : []))
         .find(
@@ -318,5 +334,73 @@ describe('bandeja scene', () => {
     expect(ringOf(100, 0).alpha).toBe(1);
     expect(ringOf(100, 200).alpha).toBeLessThan(1);
     expect(ringOf(end).r).toBeNull();
+  });
+});
+
+describe('obstacles', () => {
+  const OBSTACLES: PanelSpec = {
+    ...PANEL,
+    bombs: [[600, 700]],
+    barriers: [[450, 500, 700]],
+    movers: [[1000, 200, 800]],
+  };
+  const H = PANEL_SPACE.height;
+
+  it('draws a bomb as a hot well with a bomb in it, without a number', () => {
+    const scene = buildScene(input({ panel: OBSTACLES }));
+    expect(filledWith(scene, 600, H - 700, WELLS.bomb.deep)).toBe(true);
+    expect(filledWith(scene, 600, H - 700 + 30 * 0.55 * 0.1, COLORS.bombBody)).toBe(true);
+    const atBomb = flat(scene).flatMap((shape) =>
+      shape.kind === 'text' && shape.x === 600 ? [shape.text] : [],
+    );
+    expect(atBomb.every((text) => text === '')).toBe(true);
+  });
+
+  it('draws a barrier as a rail between its ends', () => {
+    const rail = flat(buildScene(input({ panel: OBSTACLES }))).find(
+      (shape) => shape.kind === 'rect' && shape.fill === COLORS.barrier,
+    );
+    expect(rail).toMatchObject({ x: 442, y: H - 700, w: 16, h: 200 });
+  });
+
+  it('draws a moving hole where the match time puts it, on its track', () => {
+    const at = (elapsedTicks: number, speed = 1) =>
+      flat(buildScene(input({ panel: OBSTACLES, elapsedTicks, speed }))).find(
+        (shape) => shape.kind === 'circle' && fillColors(shape).includes(WELLS.mover.deep),
+      );
+    expect(at(0)).toMatchObject({ x: 200, y: H - 1000 });
+    const ticks = 300 / (MOVER_SPEED * STEP_DT);
+    expect(at(ticks)).toMatchObject({ x: 500 });
+    expect(at(ticks / 2, 2)).toMatchObject({ x: 500 });
+    const track = flat(buildScene(input({ panel: OBSTACLES }))).find(
+      (shape) =>
+        shape.kind === 'polyline' && shape.stroke?.color === COLORS.moverTrack && shape.stroke.dash,
+    );
+    expect(track).toMatchObject({ points: [200, H - 1000, 800, H - 1000] });
+  });
+
+  it('rings the bomb or the moving hole that took the ball while the bar comes down', () => {
+    const rings = (overrides: Partial<SceneInput>) =>
+      flat(buildScene(input({ panel: OBSTACLES, lowerBar: true, ...overrides }))).filter(
+        (shape) => shape.kind === 'circle' && shape.stroke?.color === COLORS.trap,
+      );
+    expect(rings({ lostCause: 'bomb', lostHole: 0 })).toMatchObject([{ x: 600, y: H - 700 }]);
+    expect(rings({ lostCause: 'mover', lostHole: 0 })).toMatchObject([{ x: 200, y: H - 1000 }]);
+    expect(rings({ lostCause: 'side', lostHole: null })).toEqual([]);
+  });
+
+  it('a bomb goes off where the ball fell, and the point it took rises in red', () => {
+    const effects: SceneEffect[] = [
+      { kind: 'fall', to: { x: 600, y: 700 }, from: { x: 560, y: 690 }, blast: true, startMs: 0 },
+      { kind: 'penalty', at: { x: 600, y: 700 }, text: '−1', startMs: 0 },
+    ];
+    const shapes = flat(buildScene(input({ panel: OBSTACLES, effects, timeMs: 100 })));
+    expect(
+      shapes.some((shape) => shape.kind === 'circle' && shape.stroke?.color === COLORS.blast),
+    ).toBe(true);
+    expect(shapes.find((shape) => shape.kind === 'text' && shape.text === '−1')).toMatchObject({
+      color: COLORS.penalty,
+      x: 600,
+    });
   });
 });

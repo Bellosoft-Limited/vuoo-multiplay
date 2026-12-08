@@ -27,13 +27,16 @@ function publicState(overrides: Partial<BandejaPublicState> = {}): BandejaPublic
     tick: 0,
     phaseEndTick: null,
     remainingMs: 90_000,
+    panel: 'zigzag',
     seats: { left: ANA, right: BIA },
     bar: { left: BAR_MIN, right: BAR_MIN, atLimit: false },
     ball: null,
     lowerBar: false,
+    lostCause: null,
     lostHole: null,
     target: 0,
     score: 0,
+    elapsedTicks: 0,
     targetsTotal: 5,
     result: null,
     leaderboard: [],
@@ -217,6 +220,13 @@ describe('bandeja phone screen', () => {
     ready.click();
     expect(game.sendCommand).toHaveBeenLastCalledWith(BANDEJA_COMMANDS.readySet, { ready: false });
 
+    // Both ready: only the host starts the match.
+    game.update(
+      privateState({ ready: true }),
+      publicState({ seats: { left: { ...ANA, ready: true }, right: { ...BIA, ready: true } } }),
+    );
+    expect(ready.querySelector('.bdj-label')?.textContent).toBe('Waiting for the host');
+
     game.update(
       privateState(),
       publicState({ seats: { left: ANA, right: { ...BIA, online: false } } }),
@@ -276,13 +286,27 @@ describe('bandeja phone screen', () => {
   });
 
   it('asks to lower the bar while a lost ball waits, saying it fell into a trap or off the end', () => {
-    const game = harness(PLAYING.priv, { ...PLAYING.pub, lowerBar: true, lostHole: 3 });
+    const game = harness(PLAYING.priv, {
+      ...PLAYING.pub,
+      lowerBar: true,
+      lostCause: 'hole',
+      lostHole: 3,
+    });
     mountBandejaController(document.body, game.context);
     const banner = () => root()?.querySelector<HTMLElement>('.bdj-banner') ?? null;
     expect(banner()?.textContent).toBe('Not the target! Lower the bar');
     expect(visible(banner())).toBe(true);
-    game.update(PLAYING.priv, { ...PLAYING.pub, lowerBar: true, lostHole: null });
+    game.update(PLAYING.priv, {
+      ...PLAYING.pub,
+      lowerBar: true,
+      lostCause: 'side',
+      lostHole: null,
+    });
     expect(banner()?.textContent).toBe('The ball fell off the end! Lower the bar');
+    game.update(PLAYING.priv, { ...PLAYING.pub, lowerBar: true, lostCause: 'bomb', lostHole: 0 });
+    expect(banner()?.textContent).toBe('Boom! A bomb! Lower the bar');
+    game.update(PLAYING.priv, { ...PLAYING.pub, lowerBar: true, lostCause: 'mover', lostHole: 0 });
+    expect(banner()?.textContent).toBe('The moving hole got it! Lower the bar');
     game.update(PLAYING.priv, PLAYING.pub);
     expect(visible(banner())).toBe(false);
   });
@@ -341,6 +365,8 @@ describe('bandeja phone screen', () => {
     const result = {
       matchId: 1,
       score: 5,
+      targetsScored: 5,
+      bombs: 0,
       targetsTotal: 5,
       completed: true,
       remainingMs: 31_200,
@@ -360,7 +386,7 @@ describe('bandeja phone screen', () => {
       publicState({
         phase: 'results',
         matchId: 1,
-        result: { ...result, score: 1, completed: false, remainingMs: null },
+        result: { ...result, score: 1, targetsScored: 1, completed: false, remainingMs: null },
       }),
     );
     expect(message()).toContain("Time's up");

@@ -4,10 +4,11 @@
 // another game).
 
 /**
- * `score`: the pair scored the lit target; `lost`: the ball fell into a trap or off a side; `countdown`: each of 3, 2,
- * 1; `go`: the match starts or resumes; `complete`: the pair scored every target.
+ * `score`: the pair scored the lit target; `lost`: the ball fell into a trap, a moving hole or off a side; `bomb`: the
+ * ball fell into a bomb; `countdown`: each of 3, 2, 1; `go`: the match starts or resumes; `complete`: the pair scored
+ * every target.
  */
-export type Cue = 'score' | 'lost' | 'countdown' | 'go' | 'complete';
+export type Cue = 'score' | 'lost' | 'bomb' | 'countdown' | 'go' | 'complete';
 
 /** The music loop playing: an easy-going one in the lobby, a livelier one during play, or none. */
 export type MusicMode = 'none' | 'lobby' | 'match';
@@ -140,6 +141,14 @@ export function createWebAudioSoundBoard(win: (Window & typeof globalThis) | nul
       tone(120, at + 0.3, 0.22, { type: 'sine', to: 50, gain: 0.5 });
       tone(midi(55), at + 0.5, 0.18, { type: 'square', gain: 0.07 });
       tone(midi(51), at + 0.7, 0.4, { type: 'square', gain: 0.07 });
+    },
+    // A bomb: a short hiss of the fuse, then a deep boom with a rough crackle over it.
+    bomb: (at) => {
+      tone(2400, at, 0.12, { type: 'sawtooth', to: 1200, gain: 0.05 });
+      tone(180, at + 0.1, 0.7, { type: 'sawtooth', to: 30, gain: 0.32 });
+      tone(90, at + 0.1, 0.9, { type: 'sine', to: 28, gain: 0.6 });
+      tone(320, at + 0.12, 0.35, { type: 'square', to: 60, gain: 0.08 });
+      tone(midi(50), at + 0.85, 0.4, { type: 'square', gain: 0.06 });
     },
     // A short beep for 3, 2 and 1, and a higher, longer one for "Go!".
     countdown: (at) => {

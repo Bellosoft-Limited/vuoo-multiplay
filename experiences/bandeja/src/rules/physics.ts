@@ -1,7 +1,7 @@
 // The bar and the ball, one fixed 60 Hz step (GDD §5). Pure: no clock, timers or randomness, so the same levels on
 // the same panel always give the same match. Units are virtual pixels of the panel space (`y` up from the bottom).
 import { LEVEL_MAX, PANEL_SPACE, TICKS_PER_SECOND } from '../contracts.js';
-import type { PanelSpec } from './panel.js';
+import type { MoverTuple, PanelSpec } from './panel.js';
 
 /** Seconds per step. */
 export const STEP_DT = 1 / TICKS_PER_SECOND;
@@ -24,6 +24,12 @@ export const FRICTION = 0.6;
 export const V_MAX = 900;
 /** Share of its speed the ball keeps when it bounces off a wall. */
 export const WALL_RESTITUTION = 0.3;
+/** Half the width of a barrier. */
+export const BARRIER_HALF = 8;
+/** Share of its speed the ball keeps when it bounces off a barrier. */
+export const BARRIER_RESTITUTION = 0.4;
+/** How fast a moving hole slides along its track, at `speed` 1. */
+export const MOVER_SPEED = 150;
 /** Both ends at or below this height count as "down": a lost ball waits for it. */
 export const BOTTOM_ZONE = 120;
 /** How long both ends stay down before a new ball appears after a loss. */
@@ -47,15 +53,21 @@ export interface BarStep extends Bar {
   atLimit: boolean;
 }
 
+/** Something the ball can fall into: a hole, a bomb or a moving hole, by its index in its list of the panel. */
+export interface PitRef {
+  kind: 'hole' | 'bomb' | 'mover';
+  index: number;
+}
+
 /** The ball on the bar. */
 export interface Ball {
   /** Horizontal position of the point where it touches the bar. */
   x: number;
   /** Speed along the bar, positive to the right. */
   v: number;
-  /** The hole the ball appeared over and does not fall into yet; `null` once it is an ordinary ball. */
-  protectedHole: number | null;
-  /** Steps of protection left while `protectedHole` is set. */
+  /** The hole or bomb the ball appeared over and does not fall into yet; `null` once it is an ordinary ball. */
+  protectedPit: PitRef | null;
+  /** Steps of protection left while `protectedPit` is set. */
   graceTicks: number;
 }
 
@@ -65,8 +77,7 @@ export interface Point {
 }
 
 /** What happened to the ball in a step. */
-export type BallOutcome =
-  { kind: 'rolling' } | { kind: 'fell'; hole: number } | { kind: 'offSide' };
+export type BallOutcome = { kind: 'rolling' } | { kind: 'fell'; pit: PitRef } | { kind: 'offSide' };
 
 /** The bar at the bottom, level. */
 export function bottomBar(): Bar {
@@ -150,13 +161,50 @@ export function ballCentre(bar: Bar, x: number): Point {
   };
 }
 
-function holeCentre(panel: PanelSpec, hole: number): Point {
-  const [x, y] = panel.holes[hole] ?? [Number.NaN, Number.NaN];
+function distance(a: Point, b: Point): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+/**
+ * Where a moving hole is after `elapsedTicks` of play: it starts at the left end of its track and slides back and
+ * forth at `MOVER_SPEED × speed`. Time is match time, so it stands still in the lobby and while paused.
+ */
+export function moverAt(mover: MoverTuple, elapsedTicks: number, speed: number): Point {
+  const [y, left, right] = mover;
+  const travel = right - left;
+  if (travel <= 0) return { x: left, y };
+  const along = (MOVER_SPEED * speed * elapsedTicks * STEP_DT) % (2 * travel);
+  return { x: left + (along <= travel ? along : 2 * travel - along), y };
+}
+
+/** Centre of a hole, a bomb or a moving hole. */
+export function pitCentre(
+  panel: PanelSpec,
+  pit: PitRef,
+  elapsedTicks: number,
+  speed: number,
+): Point {
+  if (pit.kind === 'mover') {
+    const mover = panel.movers?.[pit.index];
+    return mover ? moverAt(mover, elapsedTicks, speed) : { x: Number.NaN, y: Number.NaN };
+  }
+  const [x, y] = (pit.kind === 'hole' ? panel.holes : (panel.bombs ?? []))[pit.index] ?? [
+    Number.NaN,
+    Number.NaN,
+  ];
   return { x, y };
 }
 
-function distance(a: Point, b: Point): number {
-  return Math.hypot(a.x - b.x, a.y - b.y);
+const samePit = (a: PitRef | null, b: PitRef) =>
+  a !== null && a.kind === b.kind && a.index === b.index;
+
+/** Every pit of the panel, holes first, then bombs and moving holes. */
+function pitsOf(panel: PanelSpec): PitRef[] {
+  return [
+    ...panel.holes.map((_, index): PitRef => ({ kind: 'hole', index })),
+    ...(panel.bombs ?? []).map((_, index): PitRef => ({ kind: 'bomb', index })),
+    ...(panel.movers ?? []).map((_, index): PitRef => ({ kind: 'mover', index })),
+  ];
 }
 
 /** Where along the segment `from → to` (0..1) it first comes within `radius` of `centre`; `null` if it never does. */
@@ -177,23 +225,24 @@ export function segmentEntry(from: Point, to: Point, centre: Point, radius: numb
 }
 
 /**
- * The open hole whose opening contains `point`, if any (holes never overlap, so there is at most one). `closed`
- * holes are skipped.
+ * The open hole or bomb whose opening contains `point`, if any (they never overlap, so there is at most one).
+ * `closed` holes are skipped. Moving holes never reach where a ball appears, so they are not looked at.
  */
-export function holeUnder(
+export function pitUnder(
   panel: PanelSpec,
   point: Point,
   closed: readonly number[] = [],
-): number | null {
-  for (let hole = 0; hole < panel.holes.length; hole += 1) {
-    if (closed.includes(hole)) continue;
-    if (distance(point, holeCentre(panel, hole)) <= panel.holeRadius) return hole;
+): PitRef | null {
+  for (const pit of pitsOf(panel)) {
+    if (pit.kind === 'mover') continue;
+    if (pit.kind === 'hole' && closed.includes(pit.index)) continue;
+    if (distance(point, pitCentre(panel, pit, 0, 1)) <= panel.holeRadius) return pit;
   }
   return null;
 }
 
 /**
- * A new ball on the bar at `x` (the centre by default), protected from the open hole it appears over, if any
+ * A new ball on the bar at `x` (the centre by default), protected from the open hole or bomb it appears over, if any
  * (GDD §5, "Spawn protection").
  */
 export function spawnBall(
@@ -202,8 +251,8 @@ export function spawnBall(
   x: number = PANEL_SPACE.width / 2,
   closed: readonly number[] = [],
 ): Ball {
-  const protectedHole = holeUnder(panel, ballCentre(bar, x), closed);
-  return { x, v: 0, protectedHole, graceTicks: protectedHole === null ? 0 : SPAWN_GRACE_TICKS };
+  const protectedPit = pitUnder(panel, ballCentre(bar, x), closed);
+  return { x, v: 0, protectedPit, graceTicks: protectedPit === null ? 0 : SPAWN_GRACE_TICKS };
 }
 
 export interface BallStepSettings {
@@ -212,11 +261,33 @@ export interface BallStepSettings {
   openSides: boolean;
   /** Holes the ball rolls over without falling in: the targets already scored (GDD §5). */
   closed: readonly number[];
+  /** Match time after this step, in ticks: where the moving holes are. */
+  elapsedTicks: number;
 }
 
 /**
- * Rolls the ball one step on the bar as it moves from `before` to `after`, then checks the holes along the path its
- * centre took: rolling and being carried by the bar alike, so a fast ball cannot skip a hole. Mutates `ball`.
+ * A ball whose centre comes within reach of a barrier is pushed back to the side it came from (to the nearer side
+ * when the bar carried it in from above or below), and bounces when it was rolling into it. Mutates `ball`.
+ */
+function bounceOffBarriers(ball: Ball, panel: PanelSpec, bar: Bar, fromX: number): void {
+  const reach = BALL_R + BARRIER_HALF;
+  for (const [bx, bottom, top] of panel.barriers ?? []) {
+    const centre = ballCentre(bar, ball.x);
+    const dy = centre.y - Math.min(top, Math.max(bottom, centre.y));
+    if (Math.abs(dy) >= reach || Math.abs(centre.x - bx) >= Math.sqrt(reach * reach - dy * dy)) {
+      continue;
+    }
+    const side = fromX < bx || (fromX === bx && ball.v > 0) ? -1 : 1;
+    const clear = bx + side * Math.sqrt(reach * reach - dy * dy);
+    ball.x += clear - centre.x;
+    if (ball.v * side < 0) ball.v = -ball.v * BARRIER_RESTITUTION;
+  }
+}
+
+/**
+ * Rolls the ball one step on the bar as it moves from `before` to `after`, bounces it off the barriers and the walls,
+ * then checks the pits along the path its centre took: rolling and being carried by the bar alike, so a fast ball
+ * cannot skip a hole. Mutates `ball`.
  */
 export function stepBall(
   ball: Ball,
@@ -224,12 +295,14 @@ export function stepBall(
   after: Bar,
   settings: BallStepSettings,
 ): BallOutcome {
-  const { panel, speed, openSides, closed } = settings;
+  const { panel, speed, openSides, closed, elapsedTicks } = settings;
   const from = ballCentre(before, ball.x);
   const angle = barAngle(after);
   const acceleration = -G * speed * Math.sin(angle) - FRICTION * ball.v;
   ball.v = Math.min(V_MAX, Math.max(-V_MAX, ball.v + acceleration * STEP_DT));
   ball.x += ball.v * Math.cos(angle) * STEP_DT;
+
+  bounceOffBarriers(ball, panel, after, from.x);
 
   if (openSides) {
     if (ball.x < 0 || ball.x > PANEL_SPACE.width) return { kind: 'offSide' };
@@ -242,21 +315,24 @@ export function stepBall(
   }
 
   const to = ballCentre(after, ball.x);
-  let first: { hole: number; t: number } | null = null;
-  for (let hole = 0; hole < panel.holes.length; hole += 1) {
-    if (hole === ball.protectedHole || closed.includes(hole)) continue;
-    const t = segmentEntry(from, to, holeCentre(panel, hole), panel.holeRadius);
-    if (t !== null && (first === null || t < first.t)) first = { hole, t };
+  let first: { pit: PitRef; t: number } | null = null;
+  for (const pit of pitsOf(panel)) {
+    if (samePit(ball.protectedPit, pit)) continue;
+    if (pit.kind === 'hole' && closed.includes(pit.index)) continue;
+    const centre = pitCentre(panel, pit, elapsedTicks, speed);
+    const t = segmentEntry(from, to, centre, panel.holeRadius);
+    if (t !== null && (first === null || t < first.t)) first = { pit, t };
   }
-  if (first) return { kind: 'fell', hole: first.hole };
+  if (first) return { kind: 'fell', pit: first.pit };
 
-  if (ball.protectedHole !== null) {
-    if (distance(to, holeCentre(panel, ball.protectedHole)) > panel.holeRadius) {
-      ball.protectedHole = null;
+  const guarded = ball.protectedPit;
+  if (guarded !== null) {
+    if (distance(to, pitCentre(panel, guarded, elapsedTicks, speed)) > panel.holeRadius) {
+      ball.protectedPit = null;
       ball.graceTicks = 0;
     } else {
       ball.graceTicks -= 1;
-      if (ball.graceTicks <= 0) return { kind: 'fell', hole: ball.protectedHole };
+      if (ball.graceTicks <= 0) return { kind: 'fell', pit: guarded };
     }
   }
   return { kind: 'rolling' };

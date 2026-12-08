@@ -1,9 +1,9 @@
 // Bandeja big screen (GDD §7): the panel on a canvas in the centre, and a DOM HUD around it: the top bar (the pair,
-// the pair's score, the clock and the speed), a column per side (icon, nickname, status and a gauge with that end's
+// the pair's score, the stage, the clock and the speed), a column per side (icon, nickname, status and a gauge with that end's
 // height), the join QR Code (large in the lobby, small during a match), the room leaderboard, and overlays on the
 // panel (countdowns, "Lower the bar", the wait for a partner, the result). It draws only what the server published,
-// interpolated ~45 ms in the past, and decides nothing. The panel comes from the configuration through the same
-// `rules/` code as the server. Every text goes through `t()` and is set with `textContent`.
+// interpolated ~45 ms in the past, and decides nothing. The panel is the one the state names (the host moves the
+// room through its stages), resolved from the configuration with the same `rules/` code as the server. Every text goes through `t()` and is set with `textContent`.
 // It is also the only screen with sound: the events of a point and of a lost ball play an effect on the panel and a
 // sound, a completed panel a fanfare, the countdowns beep and a music loop follows the phase, with a button to turn
 // the sound on (browsers wait for a click) and off.
@@ -16,16 +16,21 @@ import {
   matchFinishedPayloadSchema,
   targetScoredPayloadSchema,
   PANEL_SPACE,
+  stageOf,
   TICKS_PER_SECOND,
   type BallWire,
   type BandejaPublicState,
   type LeaderboardEntryWire,
+  type LossCause,
+  type PanelName,
   type Side,
 } from '../contracts.js';
 import { SIDES } from '../rules/match.js';
-import { BAR_MAX, BAR_MIN } from '../rules/physics.js';
+import { BAR_MAX, BAR_MIN, moverAt, type Point } from '../rules/physics.js';
 import { createCanvas2dRenderer } from './canvas2d-renderer.js';
 import { configurationOf, panelOf } from './configuration.js';
+import { playedPanelNamed } from '../rules/panels/index.js';
+import type { PanelSpec } from '../rules/panel.js';
 import { createDisplayModel, isPublicState, RENDER_DELAY_MS } from './display-model.js';
 import { el, formatClock, type Translate } from './dom.js';
 import { createClockIcon, createSoundIcon } from './icons.js';
@@ -187,9 +192,37 @@ export function mountBandejaDisplay(
   const clock = (ms: number) => formatClock(t, context.locale, ms);
   const number = (value: number) => formatNumber(context.locale, value);
   const configuration = configurationOf(context.configuration);
-  const panel = panelOf(configuration);
-  /** Holes are numbered from 1 in the panel's order (bottom row first, left to right in the presets). */
-  const holeNumbers = panel.holes.map((_, index) => number(index + 1));
+  /** A preset room moves through stages; a custom room has its own panel only. */
+  const staged = configuration.panelPreset !== 'custom';
+  /** The panels as played, by name, each with its holes numbered from 1 in the panel's order. */
+  const panels = new Map<PanelName, { panel: PanelSpec; holeNumbers: string[] }>();
+  const panelNamed = (name: PanelName) => {
+    let found = panels.get(name);
+    if (!found) {
+      let panel: PanelSpec;
+      try {
+        panel = playedPanelNamed(configuration, name);
+      } catch {
+        panel = panelOf(configuration);
+      }
+      found = { panel, holeNumbers: panel.holes.map((_, index) => number(index + 1)) };
+      panels.set(name, found);
+    }
+    return found;
+  };
+  /** The panel played now: the room's own until the first state arrives. */
+  let shown = panelNamed(configuration.panelPreset);
+  let shownName: PanelName = configuration.panelPreset;
+  /** Centre of what took a lost ball, where the effect ends; `null` off a side. */
+  const lostAt = (cause: LossCause, index: number | null): Point | null => {
+    if (index === null || cause === 'side') return null;
+    if (cause === 'mover') {
+      const mover = shown.panel.movers?.[index];
+      return mover ? moverAt(mover, latest?.elapsedTicks ?? 0, configuration.speed) : null;
+    }
+    const [x, y] = (cause === 'bomb' ? (shown.panel.bombs ?? []) : shown.panel.holes)[index] ?? [];
+    return x === undefined || y === undefined ? null : { x, y };
+  };
   const durationMs = configuration.durationSec * 1000;
   const model = createDisplayModel();
 
@@ -230,7 +263,10 @@ export function mountBandejaDisplay(
   const soundButton = el(doc, 'button', 'bdj-sound bdj-pill');
   soundButton.type = 'button';
   soundButton.dataset.testid = 'bandeja-sound';
-  timeBox.append(speed, clockText);
+  const stagePill = el(doc, 'span', 'bdj-speed bdj-pill');
+  stagePill.dataset.testid = 'bandeja-stage';
+  stagePill.hidden = !staged;
+  timeBox.append(stagePill, speed, clockText);
   top.append(pair, scoreBox, timeBox);
 
   // A column per side with its seat card; the gauge with that end's height goes next to the panel.
@@ -296,8 +332,9 @@ export function mountBandejaDisplay(
   const leadersHead = el(doc, 'tr');
   leadersHead.append(
     el(doc, 'th', 'bdj-num', t('bandeja.display.colRank')),
+    ...(staged ? [el(doc, 'th', 'bdj-num', t('bandeja.display.colStage'))] : []),
     el(doc, 'th', '', t('bandeja.display.colPair')),
-    el(doc, 'th', 'bdj-num', t('bandeja.display.colTargets')),
+    el(doc, 'th', 'bdj-num', t('bandeja.display.colPoints')),
     el(doc, 'th', 'bdj-num', t('bandeja.display.colTime')),
   );
   const thead = el(doc, 'thead');
@@ -342,8 +379,10 @@ export function mountBandejaDisplay(
   const resultTitle = el(doc, 'h2');
   const resultScore = el(doc, 'span', 'bdj-result-score');
   const resultTime = el(doc, 'p');
+  const resultBombs = el(doc, 'p');
+  resultBombs.dataset.testid = 'bandeja-result-bombs';
   const resultBack = el(doc, 'p', 'bdj-muted');
-  result.append(resultTitle, resultScore, resultTime, resultBack);
+  result.append(resultTitle, resultScore, resultBombs, resultTime, resultBack);
 
   board.append(count, wait, lower, lobbyHint, result);
   // The panel and, on each side of it, the gauge of that end, level with the bar's travel.
@@ -440,6 +479,7 @@ export function mountBandejaDisplay(
         row.dataset.current = String(entry.matchId === current);
         row.append(
           el(doc, 'td', 'bdj-num', number(index + 1)),
+          ...(staged ? [el(doc, 'td', 'bdj-num', number(stageOf(entry.panel)))] : []),
           el(doc, 'td', 'bdj-name', pairName(entry.left, entry.right, entry.pair)),
           el(
             doc,
@@ -501,6 +541,15 @@ export function mountBandejaDisplay(
     const state = snapshot.publicState;
     if (latest && state.score > latest.score && state.matchId === latest.matchId) bump(score);
     latest = state;
+    if (state.panel !== shownName) {
+      // The host moved the room to another stage: its panel, without the effects of the last one.
+      shownName = state.panel;
+      shown = panelNamed(state.panel);
+      effects = [];
+    }
+    stagePill.textContent = t('bandeja.display.stage', {
+      panel: t(`bandeja.config.panelPreset.option.${state.panel}`),
+    });
     if (state.ball) lastBall = state.ball;
     model.push(state, performance.now());
     const cue = cueStateOf(state);
@@ -553,16 +602,27 @@ export function mountBandejaDisplay(
 
     lower.hidden = !(phase === 'playing' && state.lowerBar);
     if (!lower.hidden) {
-      const trap = state.lostHole === null ? undefined : holeNumbers[state.lostHole];
+      const trap =
+        state.lostCause === 'hole' && state.lostHole !== null
+          ? shown.holeNumbers[state.lostHole]
+          : undefined;
       lower.textContent =
-        trap === undefined
-          ? t('bandeja.display.lowerBar.side')
-          : t('bandeja.display.lowerBar.hole', { number: trap });
+        state.lostCause === 'bomb'
+          ? t('bandeja.display.lowerBar.bomb')
+          : state.lostCause === 'mover'
+            ? t('bandeja.display.lowerBar.mover')
+            : trap === undefined
+              ? t('bandeja.display.lowerBar.side')
+              : t('bandeja.display.lowerBar.hole', { number: trap });
     }
 
     lobbyHint.hidden = !inLobby;
     lobbyHint.textContent = t(
-      left && right ? 'bandeja.display.lobbyReady' : 'bandeja.display.lobbyJoin',
+      !left || !right
+        ? 'bandeja.display.lobbyJoin'
+        : left.ready && right.ready
+          ? 'bandeja.display.lobbyHost'
+          : 'bandeja.display.lobbyReady',
     );
 
     result.hidden = phase !== 'results' || state.result === null;
@@ -573,10 +633,18 @@ export function mountBandejaDisplay(
         done.completed ? 'bandeja.display.completed' : 'bandeja.display.timeUp',
       );
       resultScore.textContent = t('bandeja.display.targets', {
-        score: number(done.score),
+        score: number(done.targetsScored),
         count: done.targetsTotal,
         total: number(done.targetsTotal),
       });
+      resultBombs.hidden = done.bombs === 0;
+      resultBombs.textContent =
+        done.bombs === 0
+          ? ''
+          : t('bandeja.display.bombs', {
+              bombs: number(done.bombs),
+              points: number(done.score),
+            });
       resultTime.hidden = done.remainingMs === null;
       resultTime.textContent =
         done.remainingMs === null
@@ -614,21 +682,23 @@ export function mountBandejaDisplay(
     const bar = frame?.bar ?? state.bar;
     renderer.draw(
       buildScene({
-        panel,
+        panel: shown.panel,
         openSides: configuration.openSides,
+        speed: configuration.speed,
         phase: state.phase,
         bar,
         atLimit: state.bar.atLimit,
         ball: frame ? frame.ball : state.ball,
         tick: frame?.tick ?? state.tick,
+        elapsedTicks: frame?.elapsedTicks ?? state.elapsedTicks,
         target: state.target,
-        score: state.score,
         lowerBar: state.lowerBar,
+        lostCause: state.lostCause,
         lostHole: state.lostHole,
         effects,
         timeMs: now,
         targetLabel: t('bandeja.display.target'),
-        holeNumbers,
+        holeNumbers: shown.holeNumbers,
       }),
     );
     for (const side of SIDES) {
@@ -668,12 +738,17 @@ export function mountBandejaDisplay(
     } else if (event.type === BANDEJA_EVENTS.ballLost) {
       const lost = ballLostPayloadSchema.safeParse(event.payload);
       if (!lost.success) return;
-      const { hole } = lost.data;
-      const [hx = 0, hy = 0] = hole === null ? [] : (panel.holes[hole] ?? []);
-      const from = lastBall ?? { x: hx, y: hy };
-      effects.push({ kind: 'fall', hole, from: { x: from.x, y: from.y }, startMs });
+      const { cause, hole, penalty } = lost.data;
+      const to = lostAt(cause, hole);
+      const from = lastBall ?? to ?? { x: PANEL_SPACE.width / 2, y: 0 };
+      const blast = cause === 'bomb';
+      effects.push({ kind: 'fall', to, from: { x: from.x, y: from.y }, blast, startMs });
+      if (penalty > 0 && to) {
+        const text = t('bandeja.display.penaltyPop', { points: number(penalty) });
+        effects.push({ kind: 'penalty', at: to, text, startMs });
+      }
       lastBall = null;
-      sound.play('lost');
+      sound.play(blast ? 'bomb' : 'lost');
     } else if (event.type === BANDEJA_EVENTS.matchFinished) {
       const finished = matchFinishedPayloadSchema.safeParse(event.payload);
       if (finished.success && finished.data.completed) sound.play('complete');

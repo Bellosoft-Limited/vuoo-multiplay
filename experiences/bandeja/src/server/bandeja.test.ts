@@ -77,6 +77,7 @@ async function running(
   const configuration: BandejaConfiguration = {
     panelPreset: 'custom',
     panel: stacked,
+    obstacles: false,
     durationSec: 90,
     speed: 1,
     openSides: false,
@@ -170,13 +171,15 @@ describe('Bandeja server: lobby', () => {
     expect(game.lastPublic().seats.right?.nickname).toBe('Bruno');
   });
 
-  it('starts the countdown and the loop when both players are ready', async () => {
+  it('shows Ready, waits for the host with both ready, and starts the countdown and the loop on Start match', async () => {
     const game = await running();
     await game.send(BANDEJA_COMMANDS.readySet, { ready: true }, game.as(ana));
     expect(game.lastPublic().seats.left?.ready).toBe(true);
     expect(game.lastPrivate(ana)?.ready).toBe(true);
-    expect(game.loop.running).toBe(false);
     await game.send(BANDEJA_COMMANDS.readySet, { ready: true }, game.as(bruno));
+    expect(game.lastPublic()).toMatchObject({ phase: 'lobby' });
+    expect(game.loop.running).toBe(false);
+    await game.send(BANDEJA_COMMANDS.matchStart, {});
     expect(game.eventsOf(BANDEJA_EVENTS.matchStarted)).toEqual([
       { matchId: 1, left: 'p-ana', right: 'p-bruno' },
     ]);
@@ -202,6 +205,33 @@ describe('Bandeja server: lobby', () => {
     await expect(
       game.send(BANDEJA_COMMANDS.readySet, { ready: true }, game.as(ana)),
     ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+  });
+});
+
+describe('Bandeja server: stages', () => {
+  it('moves the room through the presets from the host actions, from the room preset', async () => {
+    const game = await running({ configuration: { panelPreset: 'stroll', panel: null } });
+    expect(game.lastPublic()).toMatchObject({ panel: 'stroll', targetsTotal: 5 });
+    await game.send(BANDEJA_COMMANDS.panelNext, {});
+    expect(game.lastPublic()).toMatchObject({ panel: 'zigzag', targetsTotal: 7 });
+    await game.send(BANDEJA_COMMANDS.panelPrevious, {});
+    await game.send(BANDEJA_COMMANDS.panelPrevious, {});
+    expect(game.lastPublic().panel).toBe('warmup');
+    await expect(game.send(BANDEJA_COMMANDS.panelPrevious, {})).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.send(BANDEJA_COMMANDS.matchStart, {});
+    await expect(game.send(BANDEJA_COMMANDS.panelNext, {})).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('has the custom panel only in a custom room', async () => {
+    const game = await running();
+    expect(game.lastPublic().panel).toBe('custom');
+    await expect(game.send(BANDEJA_COMMANDS.panelNext, {})).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
   });
 });
 

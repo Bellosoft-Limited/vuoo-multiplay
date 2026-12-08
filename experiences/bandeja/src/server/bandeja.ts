@@ -18,6 +18,7 @@ import {
   type ReadySetPayload,
 } from '../contracts.js';
 import {
+  changeStage,
   connectParticipant,
   createMatch,
   disconnectParticipant,
@@ -33,7 +34,7 @@ import {
   type MatchEvent,
   type MatchRefusal,
 } from '../rules/match.js';
-import { resolvePanelSpec } from '../rules/panels/index.js';
+import { stagesOf } from '../rules/panels/index.js';
 import { privateStateOf, publicStateOf, toExperienceEvent } from '../rules/state.js';
 
 export interface Scheduler {
@@ -237,7 +238,7 @@ export function createBandeja(options: BandejaOptions = {}): Experience<BandejaC
       context = received;
       const { configuration } = received;
       match = createMatch({
-        panel: resolvePanelSpec(configuration),
+        ...stagesOf(configuration),
         durationSec: configuration.durationSec,
         speed: configuration.speed,
         openSides: configuration.openSides,
@@ -270,6 +271,10 @@ export function createBandeja(options: BandejaOptions = {}): Experience<BandejaC
           return apply(startMatch(currentMatch()));
         case BANDEJA_COMMANDS.matchEnd:
           return apply(endMatch(currentMatch()));
+        case BANDEJA_COMMANDS.panelPrevious:
+          return apply(changeStage(currentMatch(), -1));
+        case BANDEJA_COMMANDS.panelNext:
+          return apply(changeStage(currentMatch(), 1));
         default:
           throw new ExperienceError('INVALID_COMMAND', `unknown command ${command.type}`);
       }

@@ -4,9 +4,9 @@ import { catalogs as bandejaCatalogs } from '@vuoo/bandeja/locales';
 import { openRoomAsAdmin, openSettings, readQrCode, ROOM_LOCALE, test } from './support.js';
 
 // Bandeja Cooperativa end to end (GDD §14): the creator's screen is the big screen, waiting in the game's lobby with
-// the join QR Code; two phones join through it and take the left and the right end; both press Ready and the match
-// starts; a phone's slider moves its end of the bar on the server; "End match" in the room settings (a host action;
-// the settings ask to confirm every one) discards the match, and "Start match" starts one without Ready.
+// the join QR Code; two phones join through it and take the left and the right end; both press Ready and wait for the
+// host; from the room settings (host actions; the settings ask to confirm every one) the host moves the room to the
+// next panel and starts the match; a phone's slider moves its end of the bar on the server; "End match" discards it.
 
 const BANDEJA = 'vuoo.bandeja';
 /** The game screens speak the room's language. */
@@ -48,7 +48,7 @@ async function slide(phone: Page, slider: Locator, fraction: number) {
   await phone.mouse.up();
 }
 
-test('two phones take the two ends, Ready starts the match, the slider lifts an end, End and Start match from the settings', async ({
+test('two phones take the two ends and press Ready, the host moves to the next panel and starts the match, the slider lifts an end, End match', async ({
   page,
   newContext,
   t,
@@ -83,7 +83,7 @@ test('two phones take the two ends, Ready starts the match, the slider lifts an 
   await expect(screen.getByTestId('bandeja-seat-left')).toContainText('Ana');
   await expect(screen.getByTestId('bandeja-seat-right')).toContainText('Bia');
 
-  // Both press Ready: Ana's button turns green, and Bia's Ready starts the countdown with the sliders live.
+  // Both press Ready: Ana's button turns green, and with both ready the phones and the big screen wait for the host.
   for (const phone of [ana, bia]) {
     await expect(phone.getByTestId('bandeja-controller')).toHaveAttribute('data-screen', 'lobby');
   }
@@ -91,48 +91,61 @@ test('two phones take the two ends, Ready starts the match, the slider lifts an 
   await expect(ana.getByTestId('bandeja-ready')).toHaveAttribute('data-ready', 'true');
   await bia.getByTestId('bandeja-ready').click();
   for (const phone of [ana, bia]) {
+    await expect(phone.getByTestId('bandeja-ready')).toContainText(
+      game['bandeja.controller.waitingHost'],
+    );
+  }
+  await expect(screen.getByTestId('bandeja-lobby-hint')).toHaveText(
+    game['bandeja.display.lobbyHost'],
+  );
+  await expect(screen).toHaveAttribute('data-phase', 'lobby');
+
+  // From the room settings (the settings ask to confirm every host action): "Next panel" moves the room to the next
+  // stage, and "Start match" starts the match.
+  await openSettings(page, name, t, BANDEJA);
+  const settings = page.getByTestId('room-settings');
+  const labels = bandejaCatalogs[roomLocale];
+  async function hostAction(label: string, confirm = label) {
+    await settings.getByRole('button', { name: label, exact: true }).click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: confirm, exact: true })
+      .last()
+      .click();
+    await expect(settings.getByRole('status')).toContainText(label);
+  }
+  await hostAction(labels['bandeja.admin.nextPanel']);
+  await hostAction(labels['bandeja.admin.startMatch']);
+  for (const phone of [ana, bia]) {
     await expect(phone.getByTestId('bandeja-slider')).toBeVisible();
   }
-  await expect(screen).toHaveAttribute('data-phase', /^(countdown|playing)$/);
+  const playing = await openCreatorScreen(page, name, t('admin.experience.rooms.openOwn'));
+  await expect(playing).toHaveAttribute('data-phase', /^(countdown|playing)$/);
+  await expect(playing.getByTestId('bandeja-join-mini')).toBeVisible();
+  await expect(playing.getByTestId('bandeja-stage')).toHaveText(
+    game['bandeja.display.stage'].replace(
+      '{panel}',
+      game['bandeja.config.panelPreset.option.climb'],
+    ),
+  );
+  await expect(playing.getByTestId('bandeja-score')).toHaveText(/^0\/9$/);
 
   // Ana lifts her end: once the match is on, the server moves it and her phone's marker follows.
   const slider = ana.getByTestId('bandeja-slider');
   await slide(ana, slider, 0.6);
   await expect(slider).not.toHaveAttribute('data-level', '0');
-  await expect(screen).toHaveAttribute('data-phase', 'playing', { timeout: 10_000 });
+  await expect(playing).toHaveAttribute('data-phase', 'playing', { timeout: 10_000 });
   await expect
     .poll(() => ana.getByTestId('bandeja-end-marker').evaluate((node) => node.style.bottom), {
       timeout: 10_000,
     })
     .not.toBe('0%');
 
-  // "End match" in the room settings: a host action with its confirmation; the match is discarded.
+  // "End match": the match is discarded and the phones are back in the lobby, Ready cleared.
   await openSettings(page, name, t, BANDEJA);
-  const settings = page.getByTestId('room-settings');
-  const labels = bandejaCatalogs[roomLocale];
-  const end = labels['bandeja.admin.endMatch'];
-  await settings.getByRole('button', { name: end, exact: true }).click();
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: labels['bandeja.admin.endConfirm'], exact: true })
-    .last()
-    .click();
-  await expect(settings.getByRole('status')).toContainText(end);
+  await hostAction(labels['bandeja.admin.endMatch'], labels['bandeja.admin.endConfirm']);
   for (const phone of [ana, bia]) {
     await expect(phone.getByTestId('bandeja-controller')).toHaveAttribute('data-screen', 'lobby');
     await expect(phone.getByTestId('bandeja-ready')).toHaveAttribute('data-ready', 'false');
   }
-
-  // "Start match" starts one without Ready; the big screen leaves the lobby with the small join card.
-  const start = labels['bandeja.admin.startMatch'];
-  await settings.getByRole('button', { name: start, exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: start, exact: true }).last().click();
-  await expect(settings.getByRole('status')).toContainText(start);
-  for (const phone of [ana, bia]) {
-    await expect(phone.getByTestId('bandeja-slider')).toBeVisible();
-  }
-  const again = await openCreatorScreen(page, name, t('admin.experience.rooms.openOwn'));
-  await expect(again).toHaveAttribute('data-phase', /^(countdown|playing)$/);
-  await expect(again.getByTestId('bandeja-join-mini')).toBeVisible();
-  await expect(again.getByTestId('bandeja-score')).toHaveText(/^0\/\d+$/);
 });

@@ -82,7 +82,7 @@ const windowWith = (audio: unknown) =>
 const flush = async () => {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
 };
-const CUES: readonly Cue[] = ['score', 'lost', 'countdown', 'go', 'complete'];
+const CUES: readonly Cue[] = ['score', 'lost', 'bomb', 'countdown', 'go', 'complete'];
 
 describe('bandeja sound board', () => {
   beforeEach(() => {

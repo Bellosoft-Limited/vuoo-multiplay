@@ -28,4 +28,5 @@ export const experienceDisplayUis: ExperienceUiRegistry = {
 
 export const experienceConfigEditors: ConfigEditorRegistry = {
   'vuoo.superautorama': () => import('@vuoo/superautorama/editors'),
+  'vuoo.bandeja': () => import('@vuoo/bandeja/editors'),
 };
