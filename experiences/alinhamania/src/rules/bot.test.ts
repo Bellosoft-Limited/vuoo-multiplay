@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { type Board, type Cell, type Team } from './board.js';
-import { BOT_NAMES, chooseBotMove, pickBotName, type BotMove } from './bot.js';
+import {
+  BOT_LEVELS,
+  BOT_NAMES,
+  DEFAULT_BOT_LEVEL,
+  chooseBotMove,
+  pickBotName,
+  type BotMove,
+} from './bot.js';
 import { applyMove, applyPlace, startMatch, type Match } from './match.js';
 
 const rows = (...lines: string[]): Board =>
@@ -120,6 +127,75 @@ describe('the bot move in the Ghost game', () => {
       const move = chooseBotMove(match, 'bot', () => draw / 10);
       expect(move.kind).toBe('place');
       expect(playBot(match, move).ok).toBe(true);
+    }
+  });
+});
+
+describe('bot levels', () => {
+  const ghostTurn = (board: Board, marks: { X: number[]; O: number[] }): Match => ({
+    ...startMatch([ANA, BOT], 'O', 3, 'classic', null, 'ghost'),
+    board,
+    marks,
+  });
+
+  it('offers easy, normal and hard, normal by default', () => {
+    expect(BOT_LEVELS).toEqual(['easy', 'normal', 'hard']);
+    expect(DEFAULT_BOT_LEVEL).toBe('normal');
+  });
+
+  it('every level takes a win when it has one', () => {
+    const match = ghostTurn(rows('O O .', 'X X .', '. . .'), { X: [3, 4], O: [0, 1] });
+    for (const level of BOT_LEVELS) {
+      expect(chooseBotMove(match, 'bot', () => 0.7, level)).toEqual({ kind: 'place', cell: 2 });
+    }
+  });
+
+  it('easy plays at random: different draws give different moves, all legal', () => {
+    const match = ghostTurn(rows('X X .', '. O .', '. . .'), { X: [0, 1], O: [4] });
+    const moves = Array.from({ length: 10 }, (_, draw) =>
+      chooseBotMove(match, 'bot', () => draw / 10, 'easy'),
+    );
+    const cells = new Set(moves.map((move) => (move.kind === 'place' ? move.cell : -1)));
+    expect(cells.size).toBeGreaterThan(3);
+    for (const move of moves) expect(playBot(match, move).ok).toBe(true);
+  });
+
+  it('easy does not look for blocks: it can leave the other team a win', () => {
+    const match = ghostTurn(rows('X X .', '. O .', '. . .'), { X: [0, 1], O: [4] });
+    const blocks = Array.from({ length: 10 }, (_, draw) =>
+      chooseBotMove(match, 'bot', () => draw / 10, 'easy'),
+    ).filter((move) => move.kind === 'place' && move.cell === 2);
+    expect(blocks.length).toBeLessThan(10);
+  });
+
+  it('hard blocks the other team like normal', () => {
+    const match = ghostTurn(rows('X X .', '. O .', '. . .'), { X: [0, 1], O: [4] });
+    expect(chooseBotMove(match, 'bot', low, 'hard')).toEqual({ kind: 'place', cell: 2 });
+  });
+
+  it('hard makes a fork: a move that leaves two winning cells the other team cannot both block', () => {
+    // O holds 0 and 5. Cell 2 threatens 1 and 8; cell 8 threatens 2 and 4. Both are forks; others are not.
+    const match = ghostTurn(rows('O . .', 'X . O', '. X .'), { X: [3, 7], O: [0, 5] });
+    for (let draw = 0; draw < 10; draw += 1) {
+      const move = chooseBotMove(match, 'bot', () => draw / 10, 'hard');
+      expect(move.kind).toBe('place');
+      expect([2, 8]).toContain(move.kind === 'place' ? move.cell : -1);
+    }
+  });
+
+  it('hard also plays the push game, always with a legal entry', () => {
+    const match = botTurn(rows('X . . .', '. O . .', '. . X .', '. . . .'));
+    const move = chooseBotMove(match, 'bot', low, 'hard');
+    expect(move.kind).toBe('push');
+    expect(playBot(match, move).ok).toBe(true);
+  });
+
+  it('hard never hands the win to the other team when a safe move exists', () => {
+    const match = botTurn(rows('X X X O', 'O . . .', '. . . .', '. . . .'));
+    for (let draw = 0; draw < 5; draw += 1) {
+      const move = chooseBotMove(match, 'bot', () => draw / 5, 'hard');
+      const result = playBot(match, move);
+      expect(result.ok && result.match.winner?.winner).not.toBe('X');
     }
   });
 });

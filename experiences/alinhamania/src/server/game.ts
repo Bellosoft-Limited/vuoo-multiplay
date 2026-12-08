@@ -17,7 +17,13 @@ import {
   type GamePublicState,
   type MoveMadePayload,
 } from '../contracts.js';
-import { chooseBotMove, pickBotName, type BotMove } from '../rules/bot.js';
+import {
+  DEFAULT_BOT_LEVEL,
+  chooseBotMove,
+  pickBotName,
+  type BotLevel,
+  type BotMove,
+} from '../rules/bot.js';
 import { vanishingCell, type GameKind } from '../rules/ghost.js';
 import { emptyBoard, type PushStyle, type Team } from '../rules/board.js';
 import {
@@ -58,6 +64,8 @@ interface Player {
   side: Team | null;
   /** Played by the server: never sends commands, never gets a private state. */
   bot: boolean;
+  /** How strong a bot plays; `null` for a person. */
+  level: BotLevel | null;
 }
 
 /** Runs `run` once after `ms` milliseconds unless the returned function is called first. */
@@ -145,7 +153,13 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       known.online = true;
       return known;
     }
-    const player: Player = { nickname: participant.nickname, online: true, side: null, bot: false };
+    const player: Player = {
+      nickname: participant.nickname,
+      online: true,
+      side: null,
+      bot: false,
+      level: null,
+    };
     players.set(participant.participantId, player);
     return player;
   }
@@ -193,11 +207,12 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     return {
       phase: !match ? 'lobby' : match.status === 'playing' ? 'playing' : 'finished',
       size: (match?.size ?? boardSize) as BoardSize,
-      players: [...players.values()].map(({ nickname, side, online, bot }) => ({
+      players: [...players.values()].map(({ nickname, side, online, bot, level }) => ({
         nickname,
         side,
         online,
         bot,
+        level,
       })),
       board: match ? [...match.board] : [...emptyBoard(boardSize)],
       turn: mover ? playerIds.indexOf(mover.id) : null,
@@ -303,7 +318,10 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     if (id !== timerId || !running || match?.status !== 'playing') return;
     const mover = match.order[match.turn];
     if (!mover || !players.get(mover.id)?.bot) return;
-    await commitMove(mover.id, chooseBotMove(match, mover.id, random));
+    await commitMove(
+      mover.id,
+      chooseBotMove(match, mover.id, random, players.get(mover.id)?.level ?? DEFAULT_BOT_LEVEL),
+    );
   }
 
   /** The player of the turn lost it; after `MAX_MISSED_TURNS` in a row the match ends (GDD 2.2). */
@@ -469,7 +487,18 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       online: true,
       side,
       bot: true,
+      level: DEFAULT_BOT_LEVEL,
     });
+    await publishAll();
+  }
+
+  async function setBotLevel(command: ExperienceCommand): Promise<void> {
+    requireMatchControl(command);
+    if (match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'bot levels change in the lobby');
+    const { seat, level } = command.payload as { seat: number; level: BotLevel };
+    const entry = [...players.values()][seat];
+    if (!entry?.bot) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'that seat is not a bot');
+    entry.level = level;
     await publishAll();
   }
 
@@ -605,6 +634,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return placeMarkCommand(command);
         case GAME_COMMANDS.addBot:
           return addBot(command);
+        case GAME_COMMANDS.setBotLevel:
+          return setBotLevel(command);
         case GAME_COMMANDS.removeBot:
           return removeBot(command);
         case GAME_COMMANDS.setTurnTime:

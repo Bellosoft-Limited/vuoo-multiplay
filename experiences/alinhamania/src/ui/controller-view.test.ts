@@ -16,8 +16,8 @@ const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   phase: 'lobby',
   size: 4,
   players: [
-    { nickname: 'Ana', side: 'X', online: true, bot: false },
-    { nickname: 'Bia', side: null, online: true, bot: false },
+    { nickname: 'Ana', side: 'X', online: true, bot: false, level: null },
+    { nickname: 'Bia', side: null, online: true, bot: false, level: null },
   ],
   board: EMPTY_BOARD,
   turn: null,
@@ -43,8 +43,8 @@ const playing = (overrides: Partial<GamePublicState> = {}): GamePublicState =>
   lobby({
     phase: 'playing',
     players: [
-      { nickname: 'Ana', side: 'X', online: true, bot: false },
-      { nickname: 'Bia', side: 'O', online: true, bot: false },
+      { nickname: 'Ana', side: 'X', online: true, bot: false, level: null },
+      { nickname: 'Bia', side: 'O', online: true, bot: false, level: null },
     ],
     turn: 0,
     startRefusal: null,
@@ -196,9 +196,9 @@ describe('match', () => {
   it('a participant without a side waits for the next match and cannot move', () => {
     const state = playing({
       players: [
-        { nickname: 'Ana', side: 'X', online: true, bot: false },
-        { nickname: 'Bia', side: 'O', online: true, bot: false },
-        { nickname: 'Caio', side: null, online: true, bot: false },
+        { nickname: 'Ana', side: 'X', online: true, bot: false, level: null },
+        { nickname: 'Bia', side: 'O', online: true, bot: false, level: null },
+        { nickname: 'Caio', side: null, online: true, bot: false, level: null },
       ],
     });
     const { context } = harness({ participantId: 'p-caio', isHost: false }, state, {
@@ -1355,8 +1355,8 @@ describe('bots', () => {
   const withBot = (overrides: Partial<GamePublicState> = {}) =>
     lobby({
       players: [
-        { nickname: 'Ana', side: 'X', online: true, bot: false },
-        { nickname: 'Mario', side: 'O', online: true, bot: true },
+        { nickname: 'Ana', side: 'X', online: true, bot: false, level: null },
+        { nickname: 'Mario', side: 'O', online: true, bot: true, level: 'normal' },
       ],
       startRefusal: null,
       ...overrides,
@@ -1385,10 +1385,10 @@ describe('bots', () => {
   it('stops offering a bot on a full side', () => {
     const full = withBot({
       players: [
-        { nickname: 'Ana', side: 'X', online: true, bot: false },
-        { nickname: 'Bia', side: 'X', online: true, bot: false },
-        { nickname: 'Mario', side: 'O', online: true, bot: true },
-        { nickname: 'Luigi', side: 'O', online: true, bot: true },
+        { nickname: 'Ana', side: 'X', online: true, bot: false, level: null },
+        { nickname: 'Bia', side: 'X', online: true, bot: false, level: null },
+        { nickname: 'Mario', side: 'O', online: true, bot: true, level: 'normal' },
+        { nickname: 'Luigi', side: 'O', online: true, bot: true, level: 'normal' },
       ],
     });
     const { context } = harness(player, full, hostPrivate);
@@ -1407,8 +1407,8 @@ describe('bots', () => {
   it('marks the game host as the first person, not a bot', () => {
     const first = withBot({
       players: [
-        { nickname: 'Mario', side: 'X', online: true, bot: true },
-        { nickname: 'Ana', side: 'O', online: true, bot: false },
+        { nickname: 'Mario', side: 'X', online: true, bot: true, level: 'normal' },
+        { nickname: 'Ana', side: 'O', online: true, bot: false, level: null },
       ],
     });
     const { context } = harness(guest, first, guestPrivate);
@@ -1421,8 +1421,8 @@ describe('bots', () => {
   it('says whose turn it is when a bot plays, with the label', () => {
     const state = playing({
       players: [
-        { nickname: 'Ana', side: 'X', online: true, bot: false },
-        { nickname: 'Mario', side: 'O', online: true, bot: true },
+        { nickname: 'Ana', side: 'X', online: true, bot: false, level: null },
+        { nickname: 'Mario', side: 'O', online: true, bot: true, level: 'normal' },
       ],
       turn: 1,
     });

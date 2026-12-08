@@ -23,6 +23,7 @@ const options: ConformanceOptions = {
     { type: 'alinhamania.mark.place', actor: 'participant', payload: { cell: 4 } },
     { type: 'alinhamania.bot.add', actor: 'participant', payload: { side: 'X' } },
     { type: 'alinhamania.bot.remove', actor: 'participant', payload: { side: 'O' } },
+    { type: 'alinhamania.bot.level', actor: 'participant', payload: { seat: 1, level: 'hard' } },
   ],
   invalidCommands: [
     // The client never says who it is, which team moves or the result: only the intention.
@@ -51,6 +52,7 @@ const options: ConformanceOptions = {
     { type: 'alinhamania.mark.place', actor: 'participant', payload: { cell: 25 } },
     { type: 'alinhamania.bot.add', actor: 'participant', payload: { side: 'Z' } },
     { type: 'alinhamania.bot.remove', actor: 'participant', payload: {} },
+    { type: 'alinhamania.bot.level', actor: 'participant', payload: { seat: 1, level: 'insane' } },
   ],
 };
 

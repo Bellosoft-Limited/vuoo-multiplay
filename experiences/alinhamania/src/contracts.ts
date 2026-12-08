@@ -11,6 +11,7 @@ import {
   type BoardSize,
   type StartRefusal,
 } from './rules/match.js';
+import { BOT_LEVELS, type BotLevel } from './rules/bot.js';
 import type { GameKind } from './rules/ghost.js';
 import type { SeriesMode } from './rules/series.js';
 
@@ -47,6 +48,8 @@ export const GAME_COMMANDS = {
   /** Ghost: the player of the turn places their mark in an empty cell. */
   place: 'alinhamania.mark.place',
   addBot: 'alinhamania.bot.add',
+  /** Pick how strong a bot plays (easy, normal or hard) in the lobby: the game host. */
+  setBotLevel: 'alinhamania.bot.level',
   /** Remove the last bot added to a side in the lobby: the game host. */
   removeBot: 'alinhamania.bot.remove',
 } as const;
@@ -105,6 +108,16 @@ export const placePayloadSchema = z.strictObject({
 /** `alinhamania.bot.add` and `alinhamania.bot.remove`: the side the bot sits on. */
 export const botPayloadSchema = z.strictObject({ side: sideSchema });
 
+/** `alinhamania.bot.level`: the seat of the bot (its index in `players`) and the level to play at. */
+export const botLevelPayloadSchema = z.strictObject({
+  seat: z
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_BOARD_SIZE * 4),
+  level: z.enum(BOT_LEVELS),
+});
+
 /** `alinhamania.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
 
@@ -156,6 +169,8 @@ export interface PublicPlayer {
   online: boolean;
   /** A bot played by the server; shown with a discreet label. */
   bot: boolean;
+  /** How strong the bot plays; `null` for a person. */
+  level: BotLevel | null;
 }
 
 export type Phase = 'lobby' | 'playing' | 'finished';

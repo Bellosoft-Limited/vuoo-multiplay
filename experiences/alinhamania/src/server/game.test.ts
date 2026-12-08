@@ -62,6 +62,16 @@ const botCommand = (participantId: string, type: 'add' | 'remove', side: 'X' | '
   actor: { role: 'participant' as const, participantId },
   payload: { side },
 });
+const botLevelCommand = (
+  participantId: string,
+  seat: number,
+  level: 'easy' | 'normal' | 'hard',
+): ExperienceCommand => ({
+  type: 'alinhamania.bot.level',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { seat, level },
+});
 const setGame = (participantId: string, game: 'push' | 'ghost'): ExperienceCommand => ({
   type: 'alinhamania.game.set',
   commandId: id(),
@@ -1147,7 +1157,7 @@ describe('bots', () => {
     ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
     await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
     const bot = room.pub().players.at(-1);
-    expect(bot).toMatchObject({ side: 'O', online: true, bot: true });
+    expect(bot).toMatchObject({ side: 'O', online: true, bot: true, level: 'normal' });
     expect(BOT_NAMES['en-GB']).toContain(bot?.nickname);
     expect(
       room
@@ -1155,6 +1165,28 @@ describe('bots', () => {
         .players.slice(0, 2)
         .every((player) => !player.bot),
     ).toBe(true);
+  });
+
+  it('lets the game host pick each bot level in the lobby, only for bots', async () => {
+    const room = await withBot();
+    const seat = room.pub().players.length - 1;
+    await expect(
+      room.game.handleCommand(botLevelCommand(ANA.participantId, 0, 'hard')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await expect(
+      room.game.handleCommand(botLevelCommand(ANA.participantId, 9, 'hard')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await room.game.handleCommand(botLevelCommand(ANA.participantId, seat, 'hard'));
+    expect(room.pub().players[seat]).toMatchObject({ bot: true, level: 'hard' });
+    expect(room.pub().players[0]?.level).toBeNull();
+  });
+
+  it('lets only the game host change a bot level', async () => {
+    const room = await opened(0, [ANA, BIA]);
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    await expect(
+      room.game.handleCommand(botLevelCommand(BIA.participantId, 2, 'easy')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
   });
 
   it('gives every bot a different name and fills at most two seats per side', async () => {

@@ -143,16 +143,75 @@ function legalMoves(match: Match, botId: string): { move: BotMove; after: Match 
   });
 }
 
+/** How strong a bot plays (GDD decisions 33 and 36): the host picks it for each bot, normal by default. */
+export const BOT_LEVELS = ['easy', 'normal', 'hard'] as const;
+export type BotLevel = (typeof BOT_LEVELS)[number];
+export const DEFAULT_BOT_LEVEL: BotLevel = 'normal';
+
+/** How well the position stands for `team` once the others have replied: open winning moves count most. */
+function standing(after: Match, team: Team): number {
+  if (after.winner) return after.winner.winner === team ? 1_000 : -1_000;
+  if (after.status === 'finished') return 0;
+  return (
+    100 * (threats(after, team) - threats(after, other(team))) +
+    shape(after.board, after.size, team)
+  );
+}
+
 /**
- * The normal level: wins when it can; otherwise avoids handing the win over, blocks the other team's winning moves,
- * and then prefers the move that leaves the best shape. Ties go to a random pick. Plays either game.
+ * The hard level looks two moves ahead: for each of its moves it takes the reply that is worst for it, and keeps the
+ * move whose worst case is best. A move that hands the other team a win is never chosen when a safe one exists, and a
+ * move that leaves it a winning move whatever the reply (a fork) beats one that does not.
  */
-export function chooseBotMove(match: Match, botId: string, random: () => number): BotMove {
+function chooseHard(match: Match, botId: string, random: () => number): BotMove {
+  const team = match.order.find((seat) => seat.id === botId)?.team ?? 'O';
+  const candidates = legalMoves(match, botId);
+  const winning = candidates.filter(({ after }) => after.winner?.winner === team);
+  if (winning.length > 0) return pick(winning, random).move;
+  const scored = candidates.map(({ move, after }) => {
+    const lost = after.winner?.winner === other(team) ? 1 : 0;
+    const next = after.status === 'playing' ? after.order[after.turn] : undefined;
+    const replies = next ? legalMoves(after, next.id) : [];
+    const values = replies.map((reply) => standing(reply.after, team));
+    // The next player minimises the bot's standing when it is the other team, and maximises it when it is the bot's.
+    const worst =
+      values.length === 0
+        ? standing(after, team)
+        : next?.team === team
+          ? Math.max(...values)
+          : Math.min(...values);
+    return { move, lost, worst };
+  });
+  scored.sort((a, b) => a.lost - b.lost || b.worst - a.worst);
+  const best = scored[0];
+  if (!best) throw new Error('the bot has no legal move');
+  const ties = scored.filter(
+    (candidate) => candidate.lost === best.lost && candidate.worst === best.worst,
+  );
+  return pick(ties, random).move;
+}
+
+/**
+ * The easy level plays any legal move at random, but takes a win when it has one. The normal level wins when it can,
+ * avoids handing the win over, blocks the other team's winning moves and then prefers the best shape (ties at random).
+ * The hard level looks two moves ahead. All three play both games.
+ */
+export function chooseBotMove(
+  match: Match,
+  botId: string,
+  random: () => number,
+  level: BotLevel = DEFAULT_BOT_LEVEL,
+): BotMove {
+  if (level === 'hard') return chooseHard(match, botId, random);
   const team = match.order.find((seat) => seat.id === botId)?.team ?? 'O';
   const rival = other(team);
   const candidates = legalMoves(match, botId);
   const winning = candidates.filter(({ after }) => after.winner?.winner === team);
   if (winning.length > 0) return pick(winning, random).move;
+  if (level === 'easy') {
+    if (candidates.length === 0) throw new Error('the bot has no legal move');
+    return pick(candidates, random).move;
+  }
   const scored = candidates.map(({ move, after }) => ({
     move,
     lost: after.winner?.winner === rival ? 1 : 0,
