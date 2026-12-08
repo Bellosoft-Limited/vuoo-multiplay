@@ -118,7 +118,7 @@ by the web apps (ADR-0009). Connecting a new game: [experience-sdk.md](experienc
 4. The creator lands on the screen the game declares (`presentation.creator`): the big screen with the join QR Code,
    or the phone.
 5. The room settings offer the join link and QR Code, Display pairing, visibility, the game's host actions, restart
-   and close.
+   and close. When the creator's screen is the big screen, its Game controls also offer the host actions (ADR-0019).
 
 ### 6.2. Participant entry
 

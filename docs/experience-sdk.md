@@ -29,6 +29,7 @@ configured, started, paused, stopped and removed without changing the multiplaye
 | Experience Runtime | Load and run an experience instance; mediate calls to the SDK |
 | Experience | Implement the rules, state and behaviour of the activity |
 | Room settings (platform) | Visibility, join link and QR Code, Display pairing, restart, close and the game's declared host actions; never implemented by experiences (ADR-0008) |
+| Game controls (platform) | The game's declared host actions on the creator's big screen, under "back"; never implemented by experiences (ADR-0019) |
 | Display | Present the shared view (when `presentation.display` is not `none`) |
 | Controller | Send individual commands and present the participant's interface (the phone) |
 | Experience SDK | Define types, interfaces, events and integration utilities |
@@ -111,7 +112,8 @@ Fields:
   - `creator` — the screen the room's creator sees on "Open": `display` (the big screen, shown in the creator's own
     window over the host connection) or `controller` (the phone entrypoint, with `context.viewer.isHost`). Default:
     `display` unless `presentation.display` is `none`. `creatorScreenOf(presentation)` reads it.
-- `hostActions` (optional, ADR-0008): up to 8 game commands offered in the room settings (⚙). Each is
+- `hostActions` (optional, ADR-0008, ADR-0019): up to 8 game commands offered in the room settings (⚙) and, when
+  the creator's screen is the big screen, in its Game controls. Each is
   `{ command, label, confirm?: { title, description, action } }`; `command` must be declared with the `host` actor
   and an empty payload (`{}`), otherwise `INVALID_MANIFEST`; the texts are keys of the experience catalogs. The
   platform renders them and sends the command on a host connection; the experience refuses it with
@@ -320,8 +322,9 @@ Who sees what:
 | Anyone else, signed in or not | "Join as player", QR Code or shared link | Controller |
 | A paired big screen | Pairing code (room settings) | Display |
 
-Game controls for the creator are `hostActions` in the room settings (⚙); generic room controls (visibility, QR
-Code, pairing, restart, close) are the platform's. The interfaces never hold the authority over rules or results.
+Game controls for the creator are `hostActions`, in the room settings (⚙) and in Game controls on the creator's big
+screen, where an action without `confirm` runs on one click (ADR-0019); generic room controls (visibility, QR Code,
+pairing, restart, close) are the platform's. The interfaces never hold the authority over rules or results.
 Host actions go through the platform's authorization (host rights from the credential).
 
 ### 10.1. Interface contract (ADR-0009)
@@ -573,7 +576,8 @@ the seats (`joinRefusal`), and that whoever joins while the experience runs can 
 The SDK is sufficient when:
 
 - An experience can be loaded by the Runtime through the manifest.
-- The creator controls the room and the game's host actions from the room settings.
+- The creator controls the room and the game's host actions from the room settings, and the host actions also from
+  Game controls on the big screen.
 - The Display and the Controllers receive the planned interfaces and updates.
 - Participant commands are validated and processed on the server.
 - Events and state are published without direct access to the transport.
