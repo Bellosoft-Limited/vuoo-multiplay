@@ -52,7 +52,7 @@ export function defineGame(options: GameOptions = {}) {
         title: 'tictaccrazy.catalog.title',
         description: 'tictaccrazy.catalog.description',
         icon: 'assets/icon.svg',
-        players: { min: 2, max: 4 },
+        players: { min: 2, max: 8 },
         order: 100,
         visibility: 'listed',
       },

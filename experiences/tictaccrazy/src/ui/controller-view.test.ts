@@ -27,6 +27,7 @@ const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   vanishing: null,
   blockedEntries: [],
   powers: null,
+  arena: null,
   reactions: [],
   pushStyle: 'classic',
   series: null,
