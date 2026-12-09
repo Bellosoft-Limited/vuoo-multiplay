@@ -12,6 +12,7 @@ import {
   withAlpha,
   type Shape,
 } from './art-shapes.js';
+import { DOOR_HALF_W, DOOR_TOP } from './art-world.js';
 
 export type SceneEffect =
   | {
@@ -133,7 +134,7 @@ export function gemSparkle(
   return group(x, y, shapes, { tag: 'effect:gem' });
 }
 
-/** Light bursting from a door that just opened (the door is 1 × 2 tiles; (x, y) its centre). */
+/** Light bursting from a door that just opened, over the door as drawn ((x, y) the centre of its 1 × 2 cells). */
 export function doorBurst(
   x: number,
   y: number,
@@ -146,7 +147,10 @@ export function doorBurst(
   const fade = 1 - progress;
   const color = PALETTE[element].light;
   const shapes: Shape[] = [
-    rect(-0.5, -1, 1, 2, { r: 0.4, fill: withAlpha('#ffffff', 0.5 * fade * fade) }),
+    rect(-DOOR_HALF_W, DOOR_TOP, DOOR_HALF_W * 2, 1 - DOOR_TOP, {
+      r: DOOR_HALF_W * 0.8,
+      fill: withAlpha('#ffffff', 0.5 * fade * fade),
+    }),
     circle(0, 0, 0.6 + spread * 1.2, {
       stroke: { color: withAlpha(color, fade), width: 0.07 * fade },
     }),

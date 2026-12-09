@@ -51,7 +51,7 @@ import { stepsToMs, toWire } from './state.js';
 export const COUNTDOWN_STEPS = 3 * TICKS_PER_SECOND;
 
 export interface GameSetup {
-  /** The levels in play order (the server passes `BUILT_IN_LEVELS`). */
+  /** The levels in play order: the room's level set (built-in or custom, GDD §9). */
   levels: readonly Level[];
   /** 0-based index of the level the lobby opens on. */
   startLevelIndex: number;

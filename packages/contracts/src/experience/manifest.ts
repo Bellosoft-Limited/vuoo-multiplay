@@ -114,8 +114,11 @@ export function creatorScreenOf(presentation: ExperiencePresentation): CreatorSc
 }
 
 /**
- * A host action the platform offers in the room settings (SDK 1.3; ADR-0008): a command the experience declares with
- * the `host` actor and an empty payload, its label and an optional confirmation, all keys of the experience catalogs.
+ * A host action the platform offers in the room settings and in Game controls (SDK 1.3; ADR-0008, ADR-0019): a command
+ * the experience declares with the `host` actor, its label and an optional confirmation, all keys of the experience
+ * catalogs. Without `choice` the command is sent with an empty payload. With `choice` (SDK 1.7; ADR-0020) the platform
+ * shows a list of the room's options (the experience's `hostActionOptions`), named `choice.label` for screen readers,
+ * and sends the chosen one as `{ choice: value }`.
  */
 export const hostActionSchema = z.strictObject({
   command: z.string().min(1).max(100),
@@ -127,8 +130,29 @@ export const hostActionSchema = z.strictObject({
       action: z.string().min(1).max(100),
     })
     .optional(),
+  choice: z.strictObject({ label: z.string().min(1).max(100) }).optional(),
 });
 export type HostAction = z.infer<typeof hostActionSchema>;
+
+/** At most this many options in one host action's list (ADR-0020). */
+export const MAX_HOST_ACTION_OPTIONS = 50;
+
+/**
+ * One option of a host action with a choice (ADR-0020): the value sent as `{ choice: value }` and its label, a key of
+ * the experience catalogs with its parameters (content such as a name the creator typed goes in a parameter).
+ */
+export const hostActionOptionSchema = z.strictObject({
+  value: z.string().min(1).max(100),
+  label: z.string().min(1).max(100),
+  params: z.record(z.string(), z.union([z.string().max(200), z.number()])).optional(),
+});
+export type HostActionOption = z.infer<typeof hostActionOptionSchema>;
+
+/** A host action of one room (ADR-0020): with a choice, it carries the room's options. */
+export const roomHostActionSchema = hostActionSchema.extend({
+  options: z.array(hostActionOptionSchema).max(MAX_HOST_ACTION_OPTIONS).optional(),
+});
+export type RoomHostAction = z.infer<typeof roomHostActionSchema>;
 
 export const experienceManifestSchema = z
   .strictObject({
@@ -211,6 +235,7 @@ export const experienceManifestSchema = z
         action.confirm?.title,
         action.confirm?.description,
         action.confirm?.action,
+        action.choice?.label,
       ];
       if (keys.some((key) => key !== undefined && !key.startsWith(prefix))) {
         ctx.addIssue({

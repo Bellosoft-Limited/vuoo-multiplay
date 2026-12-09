@@ -26,7 +26,7 @@ import {
   playerDiedPayloadSchema,
   type FirewaterPublicState,
 } from '../contracts.js';
-import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
+import { levelSetOfRoom } from '../rules/levels/index.js';
 import { totalClearTimeMs } from '../rules/state.js';
 import { hashString } from './art-shapes.js';
 import { createCanvas2dRenderer } from './canvas2d-renderer.js';
@@ -144,7 +144,7 @@ function statusTexts(kit: TextKit, state: FirewaterPublicState): { phase: string
       };
     case 'finished':
       return {
-        phase: finishedTitle(t, state.clears),
+        phase: finishedTitle(t, kit.levels, state.clears),
         detail: t('firewater.summary.totalTime', {
           time: clockText(kit.t, kit.locale, totalClearTimeMs(state.clears), 'down'),
         }),
@@ -161,7 +161,12 @@ export function mountFirewaterDisplay(
   const doc = element.ownerDocument;
   const win = doc.defaultView ?? window;
   const now = options.now ?? (() => performance.now());
-  const kit: TextKit = { t: (key, params) => context.t(key, params), locale: context.locale };
+  const levels = levelSetOfRoom(context.configuration);
+  const kit: TextKit = {
+    t: (key, params) => context.t(key, params),
+    locale: context.locale,
+    levels,
+  };
   const { t } = kit;
   const configuration = firewaterConfigurationSchema.safeParse(context.configuration ?? {});
   const configuredHearts = configuration.success ? configuration.data.hearts : DEFAULT_HEARTS;
@@ -211,7 +216,7 @@ export function mountFirewaterDisplay(
   root.append(stage, status);
 
   const sound = (options.createSound ?? createWebAudioSoundBoard)(win);
-  const director = createSoundDirector();
+  const director = createSoundDirector(levels);
   function renderSound(): void {
     const soundStatus = sound.status();
     soundButton.hidden = soundStatus === 'unavailable';
@@ -260,7 +265,7 @@ export function mountFirewaterDisplay(
     const key = JSON.stringify([state.levelIndex, state.roles, texts]);
     if (key === statusKey) return;
     statusKey = key;
-    statusLevel.textContent = levelTitle(kit.t, state.levelIndex);
+    statusLevel.textContent = levelTitle(kit.t, levels, state.levelIndex);
     statusPhase.dataset.phase = state.phase;
     statusPhase.textContent = texts.phase;
     statusDetail.textContent = texts.detail;
@@ -288,7 +293,7 @@ export function mountFirewaterDisplay(
     at: number,
   ): void {
     if (before.levelIndex !== after.levelIndex || before.attempt !== after.attempt) return;
-    BUILT_IN_LEVELS[after.levelIndex]?.devices.forEach((device, index) => {
+    levels[after.levelIndex]?.devices.forEach((device, index) => {
       const on = after.devices[index] ?? false;
       if (device.kind !== 'lever' || (before.devices[index] ?? false) === on) return;
       effects.push({
@@ -380,7 +385,7 @@ export function mountFirewaterDisplay(
     const levelIndex = view?.levelIndex ?? null;
     if (levelIndex !== staticsIndex) {
       staticsIndex = levelIndex;
-      const level = levelIndex === null ? undefined : BUILT_IN_LEVELS[levelIndex];
+      const level = levelIndex === null ? undefined : levels[levelIndex];
       statics = level ? staticLayers(level) : null;
     }
     const maxHearts = Math.max(

@@ -12,6 +12,7 @@ import {
   type FirewaterPublicState,
 } from '../contracts.js';
 import { levelSchema, levelTimeLimitMs, type Level } from '../rules/level.js';
+import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
 import { lobbyPublicState, testLevel } from '../rules/test-support.js';
 import { linkColor, moverShapes } from './art-world.js';
 import { viewOf } from './interpolation.js';
@@ -103,7 +104,7 @@ function scene(
     view: publicState ? viewOf(publicState) : null,
     timeMs: 5000,
     effects: [],
-    kit: { t: (key, params) => t(key, params), locale },
+    kit: { t: (key, params) => t(key, params), locale, levels: BUILT_IN_LEVELS },
     maxHearts: 3,
     join: JOIN,
     miniQr: publicState !== null && publicState.phase !== 'lobby',
@@ -295,7 +296,7 @@ describe('scene', () => {
         view,
         timeMs: 0,
         effects: [],
-        kit: { t: (key, params) => t(key, params), locale: 'en-GB' },
+        kit: { t: (key, params) => t(key, params), locale: 'en-GB', levels: BUILT_IN_LEVELS },
         maxHearts: 3,
         join: null,
         miniQr: false,
@@ -592,13 +593,18 @@ describe('scene', () => {
       const built = scene(
         playing({
           phase: 'finished',
-          outcome: { result: 'cleared', reason: null, timeMs: 150_500 },
+          outcome: { result: 'cleared', reason: null, timeMs: 254_000 },
           clears: [
             { levelIndex: 2, timeMs: 101_000 },
             { levelIndex: 0, timeMs: 61_200 },
             { levelIndex: 4, timeMs: 150_500 },
+            { levelIndex: 9, timeMs: 254_000 },
             { levelIndex: 1, timeMs: 83_400 },
+            { levelIndex: 7, timeMs: 176_000 },
             { levelIndex: 3, timeMs: 95_000 },
+            { levelIndex: 5, timeMs: 112_000 },
+            { levelIndex: 8, timeMs: 121_000 },
+            { levelIndex: 6, timeMs: 98_000 },
           ],
         }),
       );
@@ -617,7 +623,17 @@ describe('scene', () => {
           '1:35',
           'Level 5: Together',
           '2:30',
-          'Total time: 8:11',
+          'Level 6: Airlock',
+          '1:52',
+          'Level 7: Counterweight',
+          '1:38',
+          'Level 8: The Ferries',
+          '2:56',
+          'Level 9: Relay',
+          '2:01',
+          'Level 10: Grand Finale',
+          '4:14',
+          'Total time: 20:52',
           'Thanks for playing!',
         ]),
       );
@@ -627,6 +643,11 @@ describe('scene', () => {
         'summary:clear:2',
         'summary:clear:3',
         'summary:clear:4',
+        'summary:clear:5',
+        'summary:clear:6',
+        'summary:clear:7',
+        'summary:clear:8',
+        'summary:clear:9',
       ]);
     });
 
@@ -682,7 +703,7 @@ describe('scene', () => {
       view: viewOf(state()),
       timeMs: 0,
       effects: [],
-      kit: { t: (key, params) => t(key, params), locale: 'en-GB' },
+      kit: { t: (key, params) => t(key, params), locale: 'en-GB', levels: BUILT_IN_LEVELS },
       maxHearts: 3,
       join: JOIN,
       miniQr: false,

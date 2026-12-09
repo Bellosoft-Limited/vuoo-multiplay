@@ -17,7 +17,6 @@ import {
   gemCollectedPayloadSchema,
   levelClearedPayloadSchema,
   levelFailedPayloadSchema,
-  levelPlayCommand,
   levelStartedPayloadSchema,
   playerDiedPayloadSchema,
   type FirewaterConfiguration,
@@ -79,6 +78,9 @@ const command = (
   payload,
 });
 const host = (type: string) => command(type, { role: 'host' });
+/** Play level with `level` chosen in its list, as the room settings and Game controls send it. */
+const play = (level: string) =>
+  command(FIREWATER_COMMANDS.levelPlay, { role: 'host' }, { choice: level });
 const input = (participantId: string, buttons: number, seq: number) =>
   command(FIREWATER_COMMANDS.inputSet, { role: 'participant', participantId }, { buttons, seq });
 
@@ -86,7 +88,8 @@ async function running(
   options: {
     participants?: ParticipantInfo[];
     configuration?: Partial<FirewaterConfiguration>;
-    levels?: Level[];
+    /** The levels the game is built with; `'configuration'` leaves them to the room's levels. */
+    levels?: Level[] | 'configuration';
   } = {},
 ) {
   let time = 0;
@@ -99,7 +102,9 @@ async function running(
       if (clockBroken) throw new Error('clock failed');
       return time;
     },
-    levels: options.levels ?? [room(), room(), room()],
+    ...(options.levels === 'configuration'
+      ? {}
+      : { levels: options.levels ?? [room(), room(), room()] }),
     scheduler: {
       every(_ms, run) {
         tickFn = run;
@@ -256,13 +261,13 @@ describe('Fire x Water server: commands', () => {
       participants: [ana, bia],
       levels: [instant(), instant(), instant()],
     });
-    await game.handleCommand(host(levelPlayCommand('3')));
+    await game.handleCommand(play('3'));
     expect(state()).toMatchObject({ phase: 'countdown', levelIndex: 2, attempt: 1 });
     expect(events(FIREWATER_EVENTS.levelStarted).at(-1)?.payload).toEqual({
       levelIndex: 2,
       attempt: 1,
     });
-    await expect(game.handleCommand(host(levelPlayCommand('5')))).rejects.toMatchObject({
+    await expect(game.handleCommand(play('5'))).rejects.toMatchObject({
       code: 'COMMAND_NOT_ALLOWED',
     });
   });
@@ -270,8 +275,42 @@ describe('Fire x Water server: commands', () => {
   it('shows the chosen level at once when its lobby opens from another lobby, with nobody seated', async () => {
     const { game, state } = await running({ levels: [instant(), instant(), instant()] });
     expect(state()).toMatchObject({ phase: 'lobby', levelIndex: 0 });
-    await game.handleCommand(host(levelPlayCommand('3')));
+    await game.handleCommand(play('3'));
     expect(state()).toMatchObject({ phase: 'lobby', levelIndex: 2, attempt: 0 });
+  });
+
+  it("plays the room's own levels after the built-in ones", async () => {
+    const customLevels = [
+      { ...instant(), name: 'Mine' },
+      { ...playground(), name: 'Yours' },
+    ];
+    const { game, state, advance, events } = await running({
+      participants: [ana, bia],
+      levels: 'configuration',
+      configuration: { customLevels, startLevel: '12' },
+    });
+    // Levels 11 and 12 are the room's own; the playground has one lever and one gem.
+    expect(state()).toMatchObject({
+      phase: 'lobby',
+      levelIndex: 11,
+      devices: [false],
+      gems: [false],
+    });
+    await game.handleCommand(play('11'));
+    await advance(COUNTDOWN_STEPS + 1);
+    expect(events(FIREWATER_EVENTS.levelCleared).at(-1)?.payload).toMatchObject({ levelIndex: 10 });
+    await expect(game.handleCommand(play('13'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('plays the ten built-in levels by default', async () => {
+    const { game, state } = await running({ participants: [ana, bia], levels: 'configuration' });
+    await game.handleCommand(play('10'));
+    expect(state()).toMatchObject({ phase: 'countdown', levelIndex: 9 });
+    await expect(game.handleCommand(play('11'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
   });
 
   it('restarts the level from its countdown as a new attempt', async () => {

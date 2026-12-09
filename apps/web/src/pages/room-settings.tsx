@@ -1,6 +1,6 @@
 import type {
   ExperienceSummary,
-  HostAction,
+  RoomHostAction,
   RoomJoinLinkResponse,
   RoomSummary,
 } from '@vuoo/contracts';
@@ -11,9 +11,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createAdminSession, type AdminSession } from '../admin-session.js';
 import { ApiError, describeApiError } from '../api.js';
 import { useAuth } from '../auth.js';
-import { runHostAction, useGameLabel } from '../host-actions.js';
+import { runHostAction, useGameLabel, useRoomHostActions } from '../host-actions.js';
 import { useT } from '../i18n.js';
 import { ROOM_ACTION_COPY } from '../room-actions.js';
+import { HostActionChoice } from './host-action-choice.js';
 import { JoinPanel } from './join-panel.js';
 import { PairingPanel } from './pairing-panel.js';
 
@@ -21,7 +22,10 @@ import { PairingPanel } from './pairing-panel.js';
 // page: visibility, the join link and QR Code, pairing another screen, the game's host actions, restart and close.
 // Closing ends the room for good: it is closed and archived in one step, and disappears from every list.
 
-type Confirming = { kind: 'restart' } | { kind: 'close' } | { kind: 'action'; action: HostAction };
+type Confirming =
+  | { kind: 'restart' }
+  | { kind: 'close' }
+  | { kind: 'action'; action: RoomHostAction; choice?: string };
 
 interface RoomSettingsProps {
   room: RoomSummary;
@@ -44,7 +48,8 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [host, setHost] = useState<AdminSession | null>(null);
-  const actions = experience?.hostActions ?? [];
+  // The room's own host actions: a list's options come from its configuration (ADR-0020).
+  const actions = useRoomHostActions(room.id, (experience?.hostActions.length ?? 0) > 0);
   const gameLabel = useGameLabel(room.experienceKey, actions.length > 0);
 
   useEffect(() => {
@@ -108,22 +113,30 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
         onClose();
       });
     } else {
-      const { action } = confirming;
+      const { action, choice } = confirming;
+      const option = action.options?.find((entry) => entry.value === choice);
       void run(async () => {
         if (!host) throw new ApiError(0, 'NETWORK_ERROR');
-        await runHostAction(host.client, action.command);
-        setNotice(gameLabel(action.label));
+        await runHostAction(host.client, action.command, choice);
+        setNotice(option ? gameLabel(option.label, option.params) : gameLabel(action.label));
       });
     }
   };
 
+  // A choice without its own confirmation copy names the chosen option.
+  const chosen =
+    confirming?.kind === 'action'
+      ? confirming.action.options?.find((option) => option.value === confirming.choice)
+      : undefined;
   const confirmCopy =
     confirming?.kind === 'action'
       ? {
           title: gameLabel(confirming.action.confirm?.title ?? confirming.action.label),
           description: confirming.action.confirm
             ? gameLabel(confirming.action.confirm.description)
-            : undefined,
+            : chosen
+              ? gameLabel(chosen.label, chosen.params)
+              : undefined,
           label: gameLabel(confirming.action.confirm?.action ?? confirming.action.label),
         }
       : confirming
@@ -190,18 +203,31 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
         {experience?.presentation.display !== 'none' && <PairingPanel roomId={room.id} />}
 
         <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-          {actions.map((action) => (
-            <Button
-              key={action.command}
-              variant="outline"
-              disabled={busy || host === null}
-              onClick={() => {
-                setConfirming({ kind: 'action', action });
-              }}
-            >
-              {gameLabel(action.label)}
-            </Button>
-          ))}
+          {actions.map((action) =>
+            action.options ? (
+              <HostActionChoice
+                key={action.command}
+                action={action}
+                label={gameLabel}
+                disabled={busy || host === null}
+                variant="outline"
+                onRun={(choice) => {
+                  setConfirming({ kind: 'action', action, choice });
+                }}
+              />
+            ) : (
+              <Button
+                key={action.command}
+                variant="outline"
+                disabled={busy || host === null}
+                onClick={() => {
+                  setConfirming({ kind: 'action', action });
+                }}
+              >
+                {gameLabel(action.label)}
+              </Button>
+            ),
+          )}
           <Button
             variant="outline"
             disabled={busy}

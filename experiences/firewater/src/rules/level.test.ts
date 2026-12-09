@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   gemTotals,
   GRID_H,
+  LEVEL_ISSUE_CODES,
   GRID_W,
   levelSchema,
   levelTimeLimitMs,
@@ -69,6 +70,33 @@ function withTile(level: Level, x: number, y: number, tile: string): Level {
 const issueAt = (path: LevelIssue['path']): unknown => expect.objectContaining({ path });
 
 describe('validateLevel', () => {
+  it('gives each issue a code and the numbers the level editor needs to say it in any language', () => {
+    let level = withTile(baseLevel(), 2, 16, 'L');
+    level = {
+      ...level,
+      movers: level.movers.map((mover) => ({ ...mover, speed: 9, triggeredBy: ['nothing'] })),
+    };
+    const issues = validateLevel(level);
+    expect(issues).toContainEqual(
+      expect.objectContaining({ path: ['spawns', 'fire'], code: 'STANDS_IN_POOL', params: {} }),
+    );
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        path: ['movers', 0, 'speed'],
+        code: 'MOVER_SPEED',
+        params: { min: 0.5, max: 8 },
+      }),
+    );
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        path: ['movers', 0, 'triggeredBy', 0],
+        code: 'MOVER_TRIGGER',
+        params: { device: 'nothing' },
+      }),
+    );
+    for (const issue of issues) expect(LEVEL_ISSUE_CODES).toContain(issue.code);
+  });
+
   it('accepts a valid level', () => {
     expect(validateLevel(baseLevel())).toEqual([]);
     expect(levelSchema.parse(baseLevel())).toEqual(baseLevel());
@@ -98,7 +126,12 @@ describe('validateLevel', () => {
     it('refuses a character outside the legend', () => {
       const issues = validateLevel(withTile(baseLevel(), 5, 5, 'X'));
       expect(issues).toEqual([
-        { path: ['tiles', 5], message: 'row 5, column 5: "X" is not a tile of the legend' },
+        {
+          path: ['tiles', 5],
+          code: 'UNKNOWN_TILE',
+          params: { row: 5, column: 5, tile: 'X' },
+          message: 'row 5, column 5: "X" is not a tile of the legend',
+        },
       ]);
     });
 
@@ -137,10 +170,12 @@ describe('validateLevel', () => {
         ...baseLevel(),
         spawns: { fire: [2, 16], water: [4, 15] } satisfies Level['spawns'],
       };
-      expect(validateLevel(level)).toContainEqual({
-        path: ['spawns', 'fire'],
-        message: 'fire spawn at [2, 16] is not on an empty cell',
-      });
+      expect(validateLevel(level)).toContainEqual(
+        expect.objectContaining({
+          path: ['spawns', 'fire'],
+          message: 'fire spawn at [2, 16] is not on an empty cell',
+        }),
+      );
     });
 
     it('refuses a door in a pool', () => {
@@ -148,10 +183,12 @@ describe('validateLevel', () => {
         ...baseLevel(),
         doors: { fire: [10, 16], water: [29, 15] } satisfies Level['doors'],
       };
-      expect(validateLevel(level)).toContainEqual({
-        path: ['doors', 'fire'],
-        message: 'fire door at [10, 16] is in a pool',
-      });
+      expect(validateLevel(level)).toContainEqual(
+        expect.objectContaining({
+          path: ['doors', 'fire'],
+          message: 'fire door at [10, 16] is in a pool',
+        }),
+      );
     });
 
     it('refuses a spawn standing in a pool', () => {
@@ -159,18 +196,22 @@ describe('validateLevel', () => {
         ...baseLevel(),
         spawns: { fire: [10, 15], water: [4, 15] } satisfies Level['spawns'],
       };
-      expect(validateLevel(level)).toContainEqual({
-        path: ['spawns', 'fire'],
-        message: 'fire spawn at [10, 15] stands in a pool',
-      });
+      expect(validateLevel(level)).toContainEqual(
+        expect.objectContaining({
+          path: ['spawns', 'fire'],
+          message: 'fire spawn at [10, 15] stands in a pool',
+        }),
+      );
     });
 
     it('refuses a door without an empty cell above', () => {
       const level = withTile(baseLevel(), 29, 14, '#');
-      expect(validateLevel(level)).toContainEqual({
-        path: ['doors', 'water'],
-        message: 'water door at [29, 15] needs an empty cell above',
-      });
+      expect(validateLevel(level)).toContainEqual(
+        expect.objectContaining({
+          path: ['doors', 'water'],
+          message: 'water door at [29, 15] needs an empty cell above',
+        }),
+      );
     });
 
     it('refuses a spawn on the top row: the grid edge above is not an empty cell', () => {
@@ -180,10 +221,12 @@ describe('validateLevel', () => {
         1,
         '#',
       );
-      expect(validateLevel(level)).toContainEqual({
-        path: ['spawns', 'fire'],
-        message: 'fire spawn at [2, 0] needs an empty cell above',
-      });
+      expect(validateLevel(level)).toContainEqual(
+        expect.objectContaining({
+          path: ['spawns', 'fire'],
+          message: 'fire spawn at [2, 0] needs an empty cell above',
+        }),
+      );
     });
 
     it('refuses a spawn or door with nothing to stand on', () => {
@@ -193,10 +236,12 @@ describe('validateLevel', () => {
         doors: { fire: [27, 15], water: [29, 9] } satisfies Level['doors'],
       };
       const issues = validateLevel(level);
-      expect(issues).toContainEqual({
-        path: ['spawns', 'fire'],
-        message: 'fire spawn at [2, 8] needs solid or one-way ground below',
-      });
+      expect(issues).toContainEqual(
+        expect.objectContaining({
+          path: ['spawns', 'fire'],
+          message: 'fire spawn at [2, 8] needs solid or one-way ground below',
+        }),
+      );
       expect(issues).toContainEqual(issueAt(['doors', 'water']));
     });
 
@@ -216,10 +261,12 @@ describe('validateLevel', () => {
         ...baseLevel(),
         spawns: { fire: [40, 15], water: [4, 15] } satisfies Level['spawns'],
       };
-      expect(validateLevel(level)).toContainEqual({
-        path: ['spawns', 'fire'],
-        message: 'fire spawn at [40, 15] is outside the grid',
-      });
+      expect(validateLevel(level)).toContainEqual(
+        expect.objectContaining({
+          path: ['spawns', 'fire'],
+          message: 'fire spawn at [40, 15] is outside the grid',
+        }),
+      );
     });
 
     it("refuses a spawn or door on a mover's path", () => {
@@ -229,14 +276,18 @@ describe('validateLevel', () => {
         doors: { fire: [17, 15], water: [29, 15] } satisfies Level['doors'],
       };
       const issues = validateLevel(level);
-      expect(issues).toContainEqual({
-        path: ['spawns', 'water'],
-        message: 'water spawn at [18, 15] is on the path of mover "lift1"',
-      });
-      expect(issues).toContainEqual({
-        path: ['doors', 'fire'],
-        message: 'fire door at [17, 15] is on the path of mover "lift1"',
-      });
+      expect(issues).toContainEqual(
+        expect.objectContaining({
+          path: ['spawns', 'water'],
+          message: 'water spawn at [18, 15] is on the path of mover "lift1"',
+        }),
+      );
+      expect(issues).toContainEqual(
+        expect.objectContaining({
+          path: ['doors', 'fire'],
+          message: 'fire door at [17, 15] is on the path of mover "lift1"',
+        }),
+      );
     });
   });
 
@@ -256,7 +307,12 @@ describe('validateLevel', () => {
     it('refuses more than 20 gems of an element', () => {
       const issues = validateLevel({ ...baseLevel(), gems: gemsAt(21, 'water') });
       expect(issues).toEqual([
-        { path: ['gems'], message: '21 water gems; at most 20 per element' },
+        {
+          path: ['gems'],
+          code: 'TOO_MANY_GEMS',
+          params: { element: 'water', count: 21, max: 20 },
+          message: '21 water gems; at most 20 per element',
+        },
       ]);
     });
 
@@ -265,10 +321,12 @@ describe('validateLevel', () => {
         ...baseLevel(),
         gems: [{ element: 'fire' as const, at: [6, 16] as [number, number] }],
       };
-      expect(validateLevel(level)).toContainEqual({
-        path: ['gems', 0, 'at'],
-        message: 'gem 0 at [6, 16] is not on an empty cell',
-      });
+      expect(validateLevel(level)).toContainEqual(
+        expect.objectContaining({
+          path: ['gems', 0, 'at'],
+          message: 'gem 0 at [6, 16] is not on an empty cell',
+        }),
+      );
     });
   });
 
@@ -289,8 +347,12 @@ describe('validateLevel', () => {
         triggeredBy: ['d0'],
       }));
       const issues = validateLevel({ ...baseLevel(), devices, movers });
-      expect(issues).toContainEqual({ path: ['devices'], message: '11 devices; at most 10' });
-      expect(issues).toContainEqual({ path: ['movers'], message: '11 movers; at most 10' });
+      expect(issues).toContainEqual(
+        expect.objectContaining({ path: ['devices'], message: '11 devices; at most 10' }),
+      );
+      expect(issues).toContainEqual(
+        expect.objectContaining({ path: ['movers'], message: '11 movers; at most 10' }),
+      );
     });
 
     it('refuses an id used twice, across devices and movers', () => {
@@ -301,10 +363,12 @@ describe('validateLevel', () => {
       ];
       const movers = base.movers.map((mover) => ({ ...mover, id: 'button1' }));
       const issues = validateLevel({ ...base, devices, movers });
-      expect(issues).toContainEqual({
-        path: ['devices', 2, 'id'],
-        message: 'id "lever1" is used more than once',
-      });
+      expect(issues).toContainEqual(
+        expect.objectContaining({
+          path: ['devices', 2, 'id'],
+          message: 'id "lever1" is used more than once',
+        }),
+      );
       expect(issues).toContainEqual(issueAt(['movers', 0, 'id']));
     });
 
@@ -314,6 +378,8 @@ describe('validateLevel', () => {
       expect(validateLevel({ ...base, movers })).toEqual([
         {
           path: ['movers', 0, 'triggeredBy', 1],
+          code: 'MOVER_TRIGGER',
+          params: { device: 'lift1' },
           message: 'mover "lift1" is triggered by "lift1", which is not a device',
         },
       ]);
@@ -326,14 +392,18 @@ describe('validateLevel', () => {
         { id: 'button1', kind: 'button' as const, at: [14, 9] as [number, number] },
       ];
       const issues = validateLevel({ ...base, devices });
-      expect(issues).toContainEqual({
-        path: ['devices', 0, 'at'],
-        message: 'device "lever1" at [12, 16] is not on an empty cell',
-      });
-      expect(issues).toContainEqual({
-        path: ['devices', 1, 'at'],
-        message: 'device "button1" at [14, 9] needs solid or one-way ground below',
-      });
+      expect(issues).toContainEqual(
+        expect.objectContaining({
+          path: ['devices', 0, 'at'],
+          message: 'device "lever1" at [12, 16] is not on an empty cell',
+        }),
+      );
+      expect(issues).toContainEqual(
+        expect.objectContaining({
+          path: ['devices', 1, 'at'],
+          message: 'device "button1" at [14, 9] needs solid or one-way ground below',
+        }),
+      );
     });
 
     it('accepts a device on one-way ground', () => {
@@ -362,10 +432,13 @@ describe('validateLevel', () => {
     });
 
     it('refuses a path that is neither one row nor one column', () => {
-      expect(validateLevel(withMover({ to: [20, 10] }))).toContainEqual({
-        path: ['movers', 0, 'to'],
-        message: 'mover "lift1" must move along one row or one column (from [17, 15] to [20, 10])',
-      });
+      expect(validateLevel(withMover({ to: [20, 10] }))).toContainEqual(
+        expect.objectContaining({
+          path: ['movers', 0, 'to'],
+          message:
+            'mover "lift1" must move along one row or one column (from [17, 15] to [20, 10])',
+        }),
+      );
       expect(validateLevel(withMover({ from: [17, 10], to: [17, 10] }))).toEqual([]);
     });
 
@@ -402,7 +475,10 @@ describe('validateLevel', () => {
     it('refuses a limit outside the range', () => {
       for (const timeLimitSeconds of [59, 601]) {
         expect(validateLevel({ ...baseLevel(), timeLimitSeconds })).toEqual([
-          { path: ['timeLimitSeconds'], message: 'time limit must be 60 to 600 seconds' },
+          expect.objectContaining({
+            path: ['timeLimitSeconds'],
+            message: 'time limit must be 60 to 600 seconds',
+          }),
         ]);
       }
     });
@@ -421,7 +497,12 @@ describe('levelSchema', () => {
   it('leaves the ranges to validateLevel, which reports them in words', () => {
     const level = levelSchema.parse({ ...baseLevel(), timeLimitSeconds: 30 });
     expect(validateLevel(level)).toEqual([
-      { path: ['timeLimitSeconds'], message: 'time limit must be 60 to 600 seconds' },
+      {
+        path: ['timeLimitSeconds'],
+        code: 'TIME_LIMIT',
+        params: { min: 60, max: 600 },
+        message: 'time limit must be 60 to 600 seconds',
+      },
     ]);
   });
 });

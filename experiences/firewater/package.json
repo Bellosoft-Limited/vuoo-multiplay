@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./display": "./src/ui/display.ts",
     "./controller": "./src/ui/controller.ts",
+    "./editors": "./src/ui/editors.ts",
     "./assets/*": "./src/assets/*",
     "./locales": "./src/catalogs.ts"
   },

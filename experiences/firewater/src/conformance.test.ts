@@ -1,9 +1,26 @@
-import { validateExperienceConfig } from '@vuoo/experience-sdk';
-import { configLabelProblems, runExperienceConformance } from '@vuoo/experience-sdk/testing';
+import {
+  CONFIG_EDITOR_META_KEY,
+  describeExperienceConfig,
+  validateExperienceConfig,
+} from '@vuoo/experience-sdk';
+import {
+  configLabelProblems,
+  missingConfigEditors,
+  runExperienceConformance,
+} from '@vuoo/experience-sdk/testing';
 import { describe, expect, it } from 'vitest';
 
 import { catalogs } from './catalogs.js';
-import { firewaterExperience, LEVEL_PLAY_COMMANDS } from './index.js';
+import { roomHostActions } from '@vuoo/experience-sdk';
+
+import { BUILT_IN_LEVELS, firewaterExperience } from './index.js';
+import * as editorsModule from './ui/editors.js';
+
+/** A custom level: a built-in layout with a name of its own. */
+const custom = (index: number, name = `Level ${String(index + 1)}`) => ({
+  ...structuredClone(BUILT_IN_LEVELS[index]),
+  name,
+});
 
 runExperienceConformance(firewaterExperience, {
   validConfigurations: [
@@ -12,10 +29,17 @@ runExperienceConformance(firewaterExperience, {
     { startLevel: '3', hearts: 5, timeLimitSeconds: 60 },
     { startLevel: '5' },
     { timeLimitSeconds: 600 },
+    // The room's own levels play after the built-in ones: the start level can be one of them.
+    { customLevels: [] },
+    { customLevels: [custom(0)] },
+    { customLevels: [custom(4), custom(1), custom(2)], startLevel: '13' },
+    { customLevels: [0, 1, 2, 3, 4].map((index) => custom(index)), startLevel: '15' },
   ],
   invalidConfigurations: [
     { startLevel: '0' },
-    { startLevel: '6' },
+    { startLevel: '16' },
+    // Without levels of its own, a room has the 10 built-in ones.
+    { startLevel: '11' },
     // The form renders only string enums: the level is a string.
     { startLevel: 2 },
     { hearts: 0 },
@@ -27,6 +51,16 @@ runExperienceConformance(firewaterExperience, {
     // The room sets the locale (ADR-0011): the configuration does not carry one.
     { locale: 'en-GB' },
     { levels: [] },
+    // There is no choice of level set: every room has the built-in levels.
+    { levelSet: 'custom' },
+    { customLevels: [0, 1, 2, 3, 4, 0].map((index) => custom(index)) },
+    // The start level must be one of the room's levels.
+    { customLevels: [custom(0), custom(1)], startLevel: '13' },
+    // Every custom level has a name of 1 to 40 characters and passes the level rules.
+    { customLevels: [{ ...custom(0), name: '  ' }] },
+    { customLevels: [custom(0, 'x'.repeat(41))] },
+    { customLevels: [{ ...structuredClone(BUILT_IN_LEVELS[0]) }] },
+    { customLevels: [{ ...custom(0), spawns: { fire: [0, 0], water: [4, 15] } }] },
     null,
   ],
   validCommands: [
@@ -34,7 +68,8 @@ runExperienceConformance(firewaterExperience, {
     { type: 'firewater.level.start', actor: 'host', payload: {} },
     { type: 'firewater.level.next', actor: 'host', payload: {} },
     { type: 'firewater.level.restart', actor: 'host', payload: {} },
-    ...LEVEL_PLAY_COMMANDS.map((type) => ({ type, actor: 'host' as const, payload: {} })),
+    { type: 'firewater.level.play', actor: 'host', payload: { choice: '1' } },
+    { type: 'firewater.level.play', actor: 'host', payload: { choice: '15' } },
   ],
   invalidCommands: [
     { type: 'firewater.input.set', actor: 'participant', payload: {} },
@@ -57,14 +92,60 @@ runExperienceConformance(firewaterExperience, {
     { type: 'firewater.level.start', actor: 'host', payload: { levelIndex: 2 } },
     { type: 'firewater.level.next', actor: 'host', payload: { levelIndex: 1 } },
     { type: 'firewater.level.restart', actor: 'host', payload: null },
-    // The level is in the command's name: a play command carries nothing else.
-    { type: 'firewater.level.play2', actor: 'host', payload: { levelIndex: 4 } },
+    // Play level carries the level chosen in its list, as the start level writes it, and nothing else.
+    { type: 'firewater.level.play', actor: 'host', payload: {} },
+    { type: 'firewater.level.play', actor: 'host', payload: { choice: '16' } },
+    { type: 'firewater.level.play', actor: 'host', payload: { choice: 2 } },
+    { type: 'firewater.level.play', actor: 'host', payload: { choice: '2', levelIndex: 4 } },
+    { type: 'firewater.level.play2', actor: 'host', payload: {} },
   ],
 });
 
 describe('Fire x Water configuration', () => {
+  it('refuses a custom level that breaks a level rule, with the path of what is wrong', () => {
+    const broken = { ...custom(0), movers: [], spawns: { fire: [0, 0], water: [4, 15] } };
+    const result = validateExperienceConfig(firewaterExperience, {
+      customLevels: [custom(1), broken],
+    });
+    expect(result).toMatchObject({ ok: false, code: 'INVALID_CONFIGURATION' });
+    expect(result.ok ? [] : result.fields).toContain('customLevels.1.spawns.fire');
+  });
+
   it('labels every field and start level of the room-creation form with its own keys, in every locale', () => {
     expect(configLabelProblems(firewaterExperience, catalogs)).toEqual([]);
+  });
+
+  it('has the level editor in the editors entrypoint for the custom levels field', () => {
+    const { properties = {} } = describeExperienceConfig(firewaterExperience) as {
+      properties?: Record<string, Record<string, unknown>>;
+    };
+    expect(properties.customLevels?.[CONFIG_EDITOR_META_KEY]).toBe('levels');
+    expect(missingConfigEditors(firewaterExperience, editorsModule)).toEqual([]);
+    expect(editorsModule.catalogs).toBe(catalogs);
+  });
+
+  it('offers Play level with the room’s levels: the built-in ones by name, then its own under their names', () => {
+    const play = (configuration: unknown) => {
+      const result = validateExperienceConfig(firewaterExperience, configuration);
+      if (!result.ok) throw new Error('invalid configuration');
+      return roomHostActions(firewaterExperience, result.config).find(
+        (action) => action.command === 'firewater.level.play',
+      );
+    };
+    expect(play({})?.options).toEqual(
+      [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((number) => ({
+        value: String(number),
+        label: `firewater.config.startLevel.option.${String(number)}`,
+      })),
+    );
+    const withOwn = play({ customLevels: [custom(2, 'Lava Leap')] });
+    expect(withOwn?.choice).toEqual({ label: 'firewater.admin.chooseLevel' });
+    expect(withOwn?.options).toHaveLength(11);
+    expect(withOwn?.options?.[10]).toEqual({
+      value: '11',
+      label: 'firewater.level.title',
+      params: { number: 11, name: 'Lava Leap' },
+    });
   });
 
   it('fills every field with its default; the time limit stays empty', () => {

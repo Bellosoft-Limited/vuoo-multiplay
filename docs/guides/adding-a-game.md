@@ -50,8 +50,10 @@ also appear on the phone through `context.viewer.isHost`.
   window) or `controller` (the phone in host mode). Everyone else gets the `controller` (the phone).
 - Game controls for the creator are `hostActions` (commands with the `host` role and an empty payload), rendered
   by the platform in the room settings and, when the creator's screen is the big screen, in its Game controls under
-  "back" (ADR-0019). Keep the big screen's top-left corner free of anything the host must see while starting a
-  round. Room controls (visibility, QR Code, Display pairing, restart, close) are the platform's, never the game's.
+  "back" (ADR-0019). An action that picks one of several options, such as a level, declares a `choice` and the
+  definition gives the room's options with `hostActionOptions`; the command then receives `{ choice: value }`
+  (ADR-0020). Keep the big screen's top-left corner free of anything the host must see while starting a round.
+  Room controls (visibility, QR Code, Display pairing, restart, close) are the platform's, never the game's.
 - One phone entrypoint (ADR-0008): there is no `admin` entrypoint or capability.
 
 ## Boundary: what a game never does
@@ -95,7 +97,9 @@ experiences/<game>/
    - `sdkVersion: SDK_VERSION`; `capabilities` (`multiplayer`, `controller`, optional `pause`).
    - `presentation: { display: 'required' | 'none', creator?: 'display' | 'controller' }`. The
      `display` entrypoint exists if, and only if, `presentation.display` is not `none`; `controller` always.
-   - `hostActions` (optional, up to 8): `{ command, label, confirm? }`, each a `host` command with an empty payload.
+   - `hostActions` (optional, up to 8): `{ command, label, confirm?, choice? }`, each a `host` command with an empty
+     payload, or, with `choice: { label }`, with `{ choice: value }` and its options from the definition's
+     `hostActionOptions(configuration)` (ADR-0020).
    - `entrypoints`: `server`, `controller`, and `display` unless the presentation is `none`.
    - `locales` (required, non-empty, distinct): only locales with a UI catalog and, for games with content, a
      content pack. A room in another locale is refused at creation.

@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  BUILT_IN_LEVEL_COUNT,
+  CUSTOM_LEVELS,
   DEFAULT_TIME_LIMIT_SECONDS,
   ELEMENTS,
   GRID_H,
   GRID_W,
+  MAX_LEVELS,
   START_LEVELS,
+  type DeviceKind,
   type Element,
+  type MoverKind,
 } from '../../contracts.js';
 import {
   gemTotals,
@@ -17,12 +22,24 @@ import {
   validateLevel,
   type Cell,
   type Level,
+  type Mover,
 } from '../level.js';
 import { builtInLevel } from '../test-support.js';
-import { BUILT_IN_LEVEL_IDS, BUILT_IN_LEVELS, type BuiltInLevelId } from './index.js';
+import {
+  BUILT_IN_LEVEL_IDS,
+  BUILT_IN_LEVELS,
+  levelSetOf,
+  levelSetOfRoom,
+  type BuiltInLevelId,
+} from './index.js';
+import airlock from './airlock.json' with { type: 'json' };
+import counterweight from './counterweight.json' with { type: 'json' };
 import crossing from './crossing.json' with { type: 'json' };
+import ferries from './ferries.json' with { type: 'json' };
 import firstSteps from './first-steps.json' with { type: 'json' };
+import grandFinale from './grand-finale.json' with { type: 'json' };
 import holdOn from './hold-on.json' with { type: 'json' };
+import relay from './relay.json' with { type: 'json' };
 import together from './together.json' with { type: 'json' };
 import upAndOver from './up-and-over.json' with { type: 'json' };
 
@@ -32,13 +49,22 @@ const RAW = {
   crossing,
   'up-and-over': upAndOver,
   together,
+  airlock,
+  counterweight,
+  ferries,
+  relay,
+  'grand-finale': grandFinale,
 } as const;
 
 /** Gems per element in a built-in level: a few along the route, never none. */
 const GEMS_PER_ELEMENT = { min: 3, max: 6 };
 
 /** Built-in levels with their own time limit; every other one keeps the default. The finale is the longest. */
-const OWN_TIME_LIMIT_SECONDS: Partial<Record<BuiltInLevelId, number>> = { together: 240 };
+const OWN_TIME_LIMIT_SECONDS: Partial<Record<BuiltInLevelId, number>> = {
+  together: 240,
+  ferries: 240,
+  'grand-finale': 300,
+};
 
 /** The pool tile that kills each element besides acid. */
 const DEADLY_POOL: Record<Element, string> = { fire: TILES.water, water: TILES.lava };
@@ -72,6 +98,27 @@ function openCellsFrom(level: Level, element: Element): Set<string> {
 }
 
 const key = ([x, y]: Cell) => `${String(x)},${String(y)}`;
+
+/** The kinds of the devices that drive a mover, sorted. */
+const driverKinds = (level: Level, mover: Mover) =>
+  mover.triggeredBy.map((id) => level.devices.find((device) => device.id === id)?.kind).sort();
+
+/** Where a mover goes when its devices are on: -1 up, 1 down, 0 sideways. */
+const heading = (mover: Mover) => Math.sign(mover.to[1] - mover.from[1]);
+
+/** Whether one device of a kind drives two movers of a kind the opposite ways, one up and the other down. */
+function drivesBothWays(level: Level, deviceKind: DeviceKind, moverKind: MoverKind): boolean {
+  return level.devices.some((device) => {
+    if (device.kind !== deviceKind) return false;
+    const headings = level.movers
+      .filter((mover) => mover.kind === moverKind && mover.triggeredBy.includes(device.id))
+      .map(heading)
+      .sort();
+    return headings.length === 2 && headings[0] === -1 && headings[1] === 1;
+  });
+}
+
+const EVERY_TILE = new Set(Object.values(TILES));
 
 /** Every cell a piece of the level uses: spawns and doors (with the cell above), gems, devices and mover paths. */
 function pieceCells(level: Level): { what: string; cell: Cell }[] {
@@ -162,9 +209,8 @@ describe.each(BUILT_IN_LEVELS.map((level) => [level.id, level] as const))(
 );
 
 describe('built-in levels', () => {
-  it('are in play order, one per start level of the configuration', () => {
+  it('are in play order', () => {
     expect(BUILT_IN_LEVELS.map((level) => level.id)).toEqual([...BUILT_IN_LEVEL_IDS]);
-    expect(START_LEVELS).toHaveLength(BUILT_IN_LEVELS.length);
   });
 
   it('teach what GDD §6 says: no devices first, then levers, buttons and movers', () => {
@@ -217,7 +263,7 @@ describe('built-in levels', () => {
         (mover) => mover.kind === 'gate' && mover.triggeredBy.some((id) => kindOf(id) === 'lever'),
       ),
     ).toBe(true);
-    expect(new Set(level.tiles.join(''))).toEqual(new Set(Object.values(TILES)));
+    expect(new Set(level.tiles.join(''))).toEqual(EVERY_TILE);
   });
 
   it('up-and-over: each lever opens the gate to the partner’s half, and a hold button the top gate', () => {
@@ -245,8 +291,69 @@ describe('built-in levels', () => {
         (mover) => mover.kind === 'gate' && mover.triggeredBy.every((id) => kindOf(id) === 'lever'),
       ),
     ).toBe(true);
-    expect(new Set(level.tiles.join(''))).toEqual(new Set(Object.values(TILES)));
+    expect(new Set(level.tiles.join(''))).toEqual(EVERY_TILE);
     expect(level.doors.fire[1]).toBe(level.doors.water[1]);
+  });
+
+  it('airlock: one hold button opens one gate and closes the other, a lever drives a lift and a button a bridge', () => {
+    const level = builtInLevel(5);
+    expect(drivesBothWays(level, 'button', 'gate')).toBe(true);
+    const platforms = level.movers.filter((mover) => mover.kind === 'platform');
+    expect(platforms.map((mover) => driverKinds(level, mover))).toEqual(
+      expect.arrayContaining([['lever'], ['button']]),
+    );
+  });
+
+  it('counterweight: one lever sends two lifts the opposite ways, and a hold button keeps them there', () => {
+    const level = builtInLevel(6);
+    expect(drivesBothWays(level, 'lever', 'platform')).toBe(true);
+    const lifts = level.movers.filter((mover) => mover.kind === 'platform');
+    expect(lifts).toHaveLength(2);
+    for (const lift of lifts) expect(driverKinds(level, lift)).toEqual(['button', 'lever']);
+  });
+
+  it('ferries: two ferries each called from both ends, and a lid a button holds and a lever keeps down', () => {
+    const level = builtInLevel(7);
+    const ferriesOf = level.movers.filter(
+      (mover) => mover.kind === 'platform' && heading(mover) === 0,
+    );
+    expect(ferriesOf).toHaveLength(2);
+    for (const ferry of ferriesOf) expect(ferry.triggeredBy, ferry.id).toHaveLength(2);
+    const lid = level.movers.find((mover) => mover.kind === 'platform' && heading(mover) === 1);
+    expect(lid && driverKinds(level, lid)).toEqual(['button', 'lever']);
+  });
+
+  it("relay: the players start apart, each held lid is the partner's, and a button and a lever share the last gate", () => {
+    const level = builtInLevel(8);
+    expect(level.spawns.fire[1]).not.toBe(level.spawns.water[1]);
+    const lids = level.movers.filter((mover) => mover.kind === 'platform');
+    expect(lids).toHaveLength(2);
+    for (const lid of lids) expect(driverKinds(level, lid), lid.id).toEqual(['button']);
+    expect(
+      level.movers.some(
+        (mover) =>
+          mover.kind === 'gate' && driverKinds(level, mover).join() === ['button', 'lever'].join(),
+      ),
+    ).toBe(true);
+  });
+
+  it('grand-finale: every tile, and a ferry, an airlock, a counterweight and a vault in one level', () => {
+    const level = builtInLevel(9);
+    expect(new Set(level.tiles.join(''))).toEqual(EVERY_TILE);
+    expect(level.movers.some((mover) => mover.kind === 'platform' && heading(mover) === 0)).toBe(
+      true,
+    );
+    expect(drivesBothWays(level, 'button', 'gate')).toBe(true);
+    expect(drivesBothWays(level, 'lever', 'platform')).toBe(true);
+    expect(
+      level.movers.some(
+        (mover) =>
+          mover.kind === 'gate' && driverKinds(level, mover).join() === ['button', 'lever'].join(),
+      ),
+    ).toBe(true);
+    expect(level.timeLimitSeconds).toBeGreaterThan(
+      Math.max(...BUILT_IN_LEVELS.slice(0, 9).map((other) => other.timeLimitSeconds ?? 0)),
+    );
   });
 
   it('are shared read-only by every room', () => {
@@ -257,5 +364,28 @@ describe('built-in levels', () => {
     expect(() => {
       level.tiles.push('#');
     }).toThrow(TypeError);
+  });
+});
+
+describe("a room's levels", () => {
+  const mine = [{ ...structuredClone(builtInLevel(2)), name: 'Mine' }];
+
+  it('are as many built-in levels as the configuration counts on', () => {
+    expect(BUILT_IN_LEVELS).toHaveLength(BUILT_IN_LEVEL_COUNT);
+    expect(START_LEVELS).toHaveLength(BUILT_IN_LEVEL_COUNT + CUSTOM_LEVELS.max);
+    expect(START_LEVELS).toHaveLength(MAX_LEVELS);
+  });
+
+  it('are the built-in levels, then the custom ones', () => {
+    expect(levelSetOf({})).toBe(BUILT_IN_LEVELS);
+    expect(levelSetOf({ customLevels: [] })).toBe(BUILT_IN_LEVELS);
+    expect(levelSetOf({ customLevels: mine })).toEqual([...BUILT_IN_LEVELS, ...mine]);
+  });
+
+  it("are what a screen reads from the room's configuration, or the built-in levels when that does not parse", () => {
+    expect(levelSetOfRoom({ customLevels: mine })).toEqual([...BUILT_IN_LEVELS, ...mine]);
+    expect(levelSetOfRoom({})).toBe(BUILT_IN_LEVELS);
+    expect(levelSetOfRoom(undefined)).toBe(BUILT_IN_LEVELS);
+    expect(levelSetOfRoom({ levelSet: 'custom' })).toBe(BUILT_IN_LEVELS);
   });
 });

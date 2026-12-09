@@ -12,7 +12,7 @@ import {
   type Element,
   type Phase,
 } from '../contracts.js';
-import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
+import type { Level } from '../rules/level.js';
 import type { ViewState } from './interpolation.js';
 import { countdownDigit, goFlashTick, isRunning, strideAt } from './scene.js';
 
@@ -84,9 +84,9 @@ function movementCues(before: ViewState, view: ViewState, footfall: boolean): Cu
 }
 
 /** A lever clicks on and clunks off; a hold button thuds down and pops up. Only within one attempt at a level. */
-function deviceCues(before: ViewState, view: ViewState): Cue[] {
+function deviceCues(levels: readonly Level[], before: ViewState, view: ViewState): Cue[] {
   const cues: Cue[] = [];
-  BUILT_IN_LEVELS[view.levelIndex]?.devices.forEach((device, index) => {
+  levels[view.levelIndex]?.devices.forEach((device, index) => {
     const on = view.devices[index] ?? false;
     if ((before.devices[index] ?? false) === on) return;
     if (device.kind === 'lever') cues.push(on ? 'leverOn' : 'leverOff');
@@ -106,7 +106,8 @@ export interface SoundDirector {
   frame(view: ViewState | null, timeMs: number): Cue[];
 }
 
-export function createSoundDirector(): SoundDirector {
+/** The cues of a room that plays `levels` (`levelSetOfRoom`): the devices of the level on screen tell levers from buttons. */
+export function createSoundDirector(levels: readonly Level[]): SoundDirector {
   let before: ViewState | undefined;
   let beforeMs = 0;
   /** The "go" (its tick) already heard, so "Go!" sounds once however many frames show it. */
@@ -160,7 +161,7 @@ export function createSoundDirector(): SoundDirector {
           }
           cues.push(...movementCues(was, view, footfall));
         }
-        cues.push(...deviceCues(was, view));
+        cues.push(...deviceCues(levels, was, view));
       }
       const outcome = view.phase === was.phase ? undefined : OUTCOME_CUES[view.phase];
       if (outcome) cues.push(outcome);

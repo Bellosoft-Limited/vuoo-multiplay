@@ -698,10 +698,19 @@ export function gemShapes(level: Level, collected: readonly boolean[], timeMs: n
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Doors: 1 × 2 tiles, `at` the lower cell. Each shows its owner's gem count and glows once open.
+// Doors: 1 × 2 tiles in the rules, `at` the lower cell. Each is drawn wider and taller than its cells, so a character
+// fits in the doorway, shows its owner's gem count and glows once open.
 
 /** How long the door panels take to slide open after the door opens. */
 const DOOR_OPEN_MS = 600;
+/** Half the drawn width of a door, centred on its column: wider than a character (about 0.9 tiles). */
+export const DOOR_HALF_W = 0.75;
+/** Half the drawn width of two doors side by side, so they do not overlap. */
+const NARROW_DOOR_HALF_W = 0.5;
+/** Where the arch springs, in tiles from the top of the lower cell; the arch rises `halfW` above it. */
+const DOOR_SPRING = -0.35;
+/** Top of a door's arch, in tiles from the top of its lower cell. */
+export const DOOR_TOP = DOOR_SPRING - DOOR_HALF_W;
 
 export interface DoorInput {
   readonly open: boolean;
@@ -744,10 +753,15 @@ export function doorShapes(
   const totals = gemTotals(level);
   const s = timeMs / 1000;
   const shapes: Shape[] = [];
-  // Doors side by side would overlap their counts: Water's count then sits a step higher.
+  // Doors side by side would overlap their counts: Water's count then sits a step higher. Doors in neighbouring
+  // columns are drawn narrower, so their frames do not overlap.
   const [fireX, fireY] = level.doors.fire;
   const [waterX, waterY] = level.doors.water;
   const crowded = Math.abs(fireX - waterX) < 1.5 && Math.abs(fireY - waterY) < 1;
+  const halfW =
+    Math.abs(fireX - waterX) < 1.5 && Math.abs(fireY - waterY) < 2
+      ? NARROW_DOOR_HALF_W
+      : DOOR_HALF_W;
   for (const element of ELEMENTS) {
     const [x, y] = level.doors[element];
     const door = doors[element];
@@ -759,11 +773,12 @@ export function doorShapes(
         : easeOut((timeMs - door.openedAt) / DOOR_OPEN_MS)
       : 0;
     const pulse = 0.75 + 0.25 * Math.sin(s * 3);
-    const left = 0.06;
-    const right = 0.94;
-    const spring = -0.5;
+    const left = 0.5 - halfW;
+    const right = 0.5 + halfW;
+    const spring = DOOR_SPRING;
+    const top = spring - halfW;
     const bottom = 1;
-    const inner = 0.13;
+    const inner = 0.14;
     const innerW = right - left - inner * 2;
     const arch = (inset: number) =>
       [
@@ -774,9 +789,10 @@ export function doorShapes(
         ['Z'],
       ] as const;
     const panelW = (innerW / 2) * (1 - openness * 0.85);
+    const panelH = bottom - spring;
     const children: Shape[] = [
       path(arch(0), {
-        fill: linear(0, -0.95, 0, 1, [
+        fill: linear(0, top, 0, bottom, [
           [0, PALETTE.door.frameLight],
           [0.25, PALETTE.door.frame],
           [1, PALETTE.door.frameDark],
@@ -793,24 +809,25 @@ export function doorShapes(
             ])
           : PALETTE.door.inside,
       }),
-      // Panels: closed they meet in the middle; open they slide to the sides.
-      rect(left + inner, -0.32, panelW, 1.32, { fill: PALETTE.door.panel }),
-      rect(right - inner - panelW, -0.32, panelW, 1.32, { fill: PALETTE.door.panel }),
-      rect(left + inner + panelW - 0.03, -0.32, 0.03, 1.32, { fill: PALETTE.door.panelLine }),
-      rect(right - inner - panelW, -0.32, 0.03, 1.32, { fill: PALETTE.door.panelLine }),
+      // Panels, from the spring of the arch to the floor: closed they meet in the middle; open they slide to the sides.
+      rect(left + inner, spring, panelW, panelH, { fill: PALETTE.door.panel }),
+      rect(right - inner - panelW, spring, panelW, panelH, { fill: PALETTE.door.panel }),
+      rect(left + inner + panelW - 0.03, spring, 0.03, panelH, { fill: PALETTE.door.panelLine }),
+      rect(right - inner - panelW, spring, 0.03, panelH, { fill: PALETTE.door.panelLine }),
       group(
         0.5,
-        0.2,
-        [emblem(element, 0.42, door.open ? '#ffffff' : withAlpha(colors.light, 0.55))],
+        0.25,
+        [emblem(element, 0.5, door.open ? '#ffffff' : withAlpha(colors.light, 0.55))],
         {
           alpha: 1 - openness * 0.6,
         },
       ),
       // Keystone: the owner's gem shape.
-      group(0.5, -0.86, gemFigure(element, 0.5, timeMs)),
+      group(0.5, top + 0.08, gemFigure(element, 0.5, timeMs)),
     ];
     if (totals[element] > 0) {
-      const cy = Math.max(y - 1.45 - raise, 1.3 + raise);
+      // Above the keystone.
+      const cy = Math.max(y + top - 0.51 - raise, 1.3 + raise);
       children.push(
         group(0.5, cy - y, [
           rect(-0.62, -0.22, 1.24, 0.44, {

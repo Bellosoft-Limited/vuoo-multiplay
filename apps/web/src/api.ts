@@ -7,6 +7,7 @@ import {
   experienceControlResponseSchema,
   experienceListResponseSchema,
   httpErrorResponseSchema,
+  roomHostActionsResponseSchema,
   roomJoinLinkResponseSchema,
   roomListResponseSchema,
   roomOperationResponseSchema,
@@ -24,6 +25,7 @@ import {
   type ExperienceAction,
   type ExperienceControlResponse,
   type ExperienceSummary,
+  type RoomHostAction,
   type RoomJoinLinkResponse,
   type RoomOperationResponse,
   type RoomSessionStartedResponse,
@@ -72,6 +74,8 @@ export interface AdminApi {
     action: RoomAction,
   ): Promise<RoomOperationResponse | RoomSessionStartedResponse>;
   getJoinLink(roomId: string): Promise<RoomJoinLinkResponse>;
+  /** The game's host actions for this room, a list's options included (ADR-0020). */
+  getHostActions(roomId: string): Promise<RoomHostAction[]>;
   /** Public or private (ADR-0006). */
   setVisibility(roomId: string, visibility: RoomSummary['visibility']): Promise<RoomSummary>;
   /** One-time code that the big screen exchanges for its credential (ADR-0008); only for an open room. */
@@ -158,6 +162,8 @@ export function createAdminApi(fetchImpl: Fetch = (input, init) => fetch(input, 
         ? request(roomSessionStartedResponseSchema, `${room(roomId)}/${action}`, { method: 'POST' })
         : request(roomOperationResponseSchema, `${room(roomId)}/${action}`, { method: 'POST' }),
     getJoinLink: (roomId) => request(roomJoinLinkResponseSchema, `${room(roomId)}/join-link`),
+    getHostActions: async (roomId) =>
+      (await request(roomHostActionsResponseSchema, `${room(roomId)}/host-actions`)).hostActions,
     setVisibility: (roomId, visibility) =>
       request(roomSummarySchema, room(roomId), { method: 'PATCH', body: { visibility } }),
     issuePairingCode: (roomId) =>

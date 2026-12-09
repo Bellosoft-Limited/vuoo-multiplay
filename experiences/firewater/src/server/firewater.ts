@@ -18,11 +18,12 @@ import {
 
 import {
   FIREWATER_COMMANDS,
-  levelOfPlayCommand,
+  START_LEVELS,
   startLevelIndex,
   TICKS_PER_SECOND,
   type FirewaterConfiguration,
   type InputSetPayload,
+  type LevelPlayPayload,
 } from '../contracts.js';
 import {
   applyInput,
@@ -44,7 +45,7 @@ import {
   type GameEvent,
 } from '../rules/game.js';
 import type { Level } from '../rules/level.js';
-import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
+import { levelSetOf } from '../rules/levels/index.js';
 import { privateStateOf } from '../rules/state.js';
 
 /** Repeats `run` every `ms` milliseconds until the returned function is called. */
@@ -57,7 +58,7 @@ export interface FirewaterOptions {
   scheduler?: Scheduler;
   /** Monotonic clock in milliseconds; tests pass a fake. Default: `performance.now`. */
   now?: () => number;
-  /** The levels in play order; tests pass their own. Default: `BUILT_IN_LEVELS`. */
+  /** The levels in play order; tests pass their own. Default: the room's level set (`levelSetOf`, GDD §9). */
   levels?: readonly Level[];
 }
 
@@ -87,7 +88,6 @@ export function createFirewater(
   const scheduler = options.scheduler ?? defaultScheduler;
   // `performance.now` never steps back with the wall clock (NTP).
   const now = options.now ?? (() => performance.now());
-  const levels = options.levels ?? BUILT_IN_LEVELS;
 
   let context: ExperienceContext<FirewaterConfiguration> | undefined;
   let game: Game | undefined;
@@ -219,7 +219,7 @@ export function createFirewater(
 
   /**
    * A command's outcome: refused, or the loop and the screens follow. A host action always publishes the state, since
-   * it can change it without an event (playing a level from one lobby to another); an input waits for the loop.
+   * it can change it without an event (Play level from one lobby to another); an input waits for the loop.
    */
   async function apply(result: ActionResult, from: 'host' | 'input' = 'host'): Promise<void> {
     if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
@@ -249,7 +249,7 @@ export function createFirewater(
       context = received;
       const { configuration } = received;
       game = createGame({
-        levels,
+        levels: options.levels ?? levelSetOf(configuration),
         startLevelIndex: startLevelIndex(configuration),
         hearts: configuration.hearts,
         ...(configuration.timeLimitSeconds === undefined
@@ -282,11 +282,12 @@ export function createFirewater(
           return apply(nextLevel(currentGame()));
         case FIREWATER_COMMANDS.levelRestart:
           return apply(restartLevel(currentGame()));
-        default: {
-          const levelIndex = levelOfPlayCommand(command.type);
-          if (levelIndex !== null) return apply(playLevel(currentGame(), levelIndex));
-          throw new ExperienceError('INVALID_COMMAND', `unknown command ${command.type}`);
+        case FIREWATER_COMMANDS.levelPlay: {
+          const { choice } = command.payload as LevelPlayPayload;
+          return apply(playLevel(currentGame(), START_LEVELS.indexOf(choice)));
         }
+        default:
+          throw new ExperienceError('INVALID_COMMAND', `unknown command ${command.type}`);
       }
     },
 

@@ -9,17 +9,17 @@ import {
   FIREWATER_COMMANDS,
   FIREWATER_EVENTS,
   firewaterConfigurationSchema,
-  LEVEL_PLAY_COMMANDS,
-  levelPlayCommand,
-  START_LEVELS,
   gemCollectedPayloadSchema,
   inputSetPayloadSchema,
   levelClearedPayloadSchema,
   levelFailedPayloadSchema,
+  levelPlayPayloadSchema,
   levelStartedPayloadSchema,
   playerDiedPayloadSchema,
   type FirewaterConfiguration,
 } from './contracts.js';
+import { validateLevel, type Level } from './rules/level.js';
+import { levelSetOf } from './rules/levels/index.js';
 import { createFirewater, type FirewaterOptions } from './server/firewater.js';
 
 export * from './contracts.js';
@@ -28,6 +28,33 @@ export * from './rules/levels/index.js';
 export * from './rules/state.js';
 export { createFirewater, type FirewaterOptions, type Scheduler } from './server/firewater.js';
 export { catalogs, type FirewaterKey } from './catalogs.js';
+
+/**
+ * The configuration schema plus the level rules (GDD §6, `validateLevel`) for every custom level, refused as
+ * `INVALID_CONFIGURATION` with the path of what failed. Whether a level can be solved is not checked.
+ */
+const configurationSchema = firewaterConfigurationSchema.superRefine((config, ctx) => {
+  config.customLevels?.forEach((level, index) => {
+    for (const issue of validateLevel(level)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['customLevels', index, ...issue.path],
+        message: issue.message,
+      });
+    }
+  });
+});
+
+/**
+ * One entry of Play level's list (GDD §10): "Level 2: Hold On" for a built-in level, in the creator's language, and
+ * "Level 11: <its name>" for a custom one, whose name is the creator's text.
+ */
+function playOption(level: Level & { name?: string }, index: number) {
+  const value = String(index + 1);
+  return level.name === undefined
+    ? { value, label: `firewater.config.startLevel.option.${value}` }
+    : { value, label: 'firewater.level.title', params: { number: index + 1, name: level.name } };
+}
 
 export function defineFirewater(options: FirewaterOptions = {}) {
   return defineExperience<FirewaterConfiguration>({
@@ -63,30 +90,30 @@ export function defineFirewater(options: FirewaterOptions = {}) {
             action: 'firewater.admin.restartConfirm',
           },
         },
-        // Any level at any moment, labelled with its name like the start level option of the room form.
-        ...START_LEVELS.map((level) => ({
-          command: levelPlayCommand(level),
-          label: `firewater.config.startLevel.option.${level}`,
-        })),
+        // Any level at any moment, chosen from a list of the room's levels (ADR-0020): the built-in ones, then the
+        // creator's own (`hostActionOptions`).
+        {
+          command: FIREWATER_COMMANDS.levelPlay,
+          label: 'firewater.admin.playLevel',
+          choice: { label: 'firewater.admin.chooseLevel' },
+        },
       ],
       // No `pause`: the freeze while a player is offline is the game's own phase (GDD §3).
       capabilities: ['multiplayer', 'controller'],
       entrypoints: { server: 'server', display: 'display', controller: 'controller' },
     },
-    configurationSchema: firewaterConfigurationSchema,
+    configurationSchema,
     // The Runtime refuses a disallowed role and a payload outside the schema before the game sees it.
     commands: {
       [FIREWATER_COMMANDS.inputSet]: { actors: ['participant'], payload: inputSetPayloadSchema },
       [FIREWATER_COMMANDS.levelStart]: { actors: ['host'], payload: emptyPayloadSchema },
       [FIREWATER_COMMANDS.levelNext]: { actors: ['host'], payload: emptyPayloadSchema },
       [FIREWATER_COMMANDS.levelRestart]: { actors: ['host'], payload: emptyPayloadSchema },
-      ...Object.fromEntries(
-        LEVEL_PLAY_COMMANDS.map((type) => [
-          type,
-          { actors: ['host' as const], payload: emptyPayloadSchema },
-        ]),
-      ),
+      [FIREWATER_COMMANDS.levelPlay]: { actors: ['host'], payload: levelPlayPayloadSchema },
     },
+    hostActionOptions: (configuration) => ({
+      [FIREWATER_COMMANDS.levelPlay]: levelSetOf(configuration).map(playOption),
+    }),
     events: {
       [FIREWATER_EVENTS.levelStarted]: { payload: levelStartedPayloadSchema },
       [FIREWATER_EVENTS.playerDied]: { payload: playerDiedPayloadSchema },

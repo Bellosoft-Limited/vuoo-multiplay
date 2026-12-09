@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { HostAction } from '@vuoo/contracts';
+import type { RoomHostAction } from '@vuoo/contracts';
 import type { ExperienceClient, ExperienceUiCommandResult } from '@vuoo/experience-sdk/client';
 import { createTranslator, type Catalogs, type Locale } from '@vuoo/i18n';
 import { act } from 'react';
@@ -11,12 +11,22 @@ import { createAdminTranslator, UiLocaleProvider } from '../i18n.js';
 import { HostControls } from './host-controls.js';
 
 // The game's host actions on the creator's big screen: a corner button opens them; an action runs on one click unless
-// the game declares a confirmation; a refusal stays on screen.
+// the game declares a confirmation; an action with a list sends the chosen option; a refusal stays on screen.
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const FIREWATER = 'vuoo.firewater';
-const ACTIONS: readonly HostAction[] = [
+/** Play level with the room's levels: the built-in ones, then one of the creator's own (ADR-0020). */
+const PLAY: RoomHostAction = {
+  command: 'firewater.level.play',
+  label: 'firewater.admin.playLevel',
+  choice: { label: 'firewater.admin.chooseLevel' },
+  options: [
+    { value: '1', label: 'firewater.config.startLevel.option.1' },
+    { value: '6', label: 'firewater.level.title', params: { number: 6, name: 'Lava Leap' } },
+  ],
+};
+const ACTIONS: readonly RoomHostAction[] = [
   { command: 'firewater.level.start', label: 'firewater.admin.startLevel' },
   {
     command: 'firewater.level.restart',
@@ -55,24 +65,26 @@ afterEach(() => {
 /** A host client that answers every command with `reply` and records what it sent. */
 function hostClient(reply: ExperienceUiCommandResult = { ok: true }) {
   const sent: string[] = [];
+  const payloads: unknown[] = [];
   const close = vi.fn();
   const client = {
     createUiSession: () => ({
       context: {
-        sendCommand: (type: string) => {
+        sendCommand: (type: string, payload: unknown) => {
           sent.push(type);
+          payloads.push(payload);
           return Promise.resolve(reply);
         },
       },
       close,
     }),
   } as unknown as ExperienceClient;
-  return { client, sent, close };
+  return { client, sent, payloads, close };
 }
 
 function render(
   client: ExperienceClient,
-  actions: readonly HostAction[] = ACTIONS,
+  actions: readonly RoomHostAction[] = ACTIONS,
   locale: Locale = 'en-GB',
   awake = false,
 ) {
@@ -145,11 +157,12 @@ describe('host controls on the big screen', () => {
   });
 
   it('runs an action without a confirmation on one click, then gets out of the way', async () => {
-    const { client, sent, close } = hostClient();
+    const { client, sent, payloads, close } = hostClient();
     render(client);
     await click(toggle() as HTMLButtonElement);
     await click(await actionButton(game('en-GB')('firewater.admin.startLevel')));
     expect(sent).toEqual(['firewater.level.start']);
+    expect(payloads).toEqual([{}]);
     expect(close).toHaveBeenCalled();
     expect(panel()).toBeNull();
   });
@@ -188,5 +201,30 @@ describe('host controls on the big screen', () => {
     await click(await actionButton(game('en-GB')('firewater.admin.startLevel')));
     expect(panel()).not.toBeNull();
     expect(panel()?.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+  });
+
+  it('offers an action with a list as a dropdown of the room’s options, and sends the chosen one', async () => {
+    const { client, sent, payloads } = hostClient();
+    render(client, [...ACTIONS, PLAY], 'pt-BR');
+    await click(toggle() as HTMLButtonElement);
+    const play = await actionButton(game('pt-BR')('firewater.admin.playLevel'));
+    const group = container.querySelector('[data-testid="host-action-choice"]');
+    // The list is named for screen readers only: no visible label beside it.
+    expect(group?.querySelector('label')).toBeNull();
+    const select = group?.querySelector('select') as HTMLSelectElement;
+    expect(select.getAttribute('aria-label')).toBe(game('pt-BR')('firewater.admin.chooseLevel'));
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      game('pt-BR')('firewater.config.startLevel.option.1'),
+      game('pt-BR')('firewater.level.title', { number: 6, name: 'Lava Leap' }),
+    ]);
+    await act(async () => {
+      select.value = '6';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await Promise.resolve();
+    });
+    await click(play);
+    expect(sent).toEqual(['firewater.level.play']);
+    expect(payloads).toEqual([{ choice: '6' }]);
+    expect(panel()).toBeNull();
   });
 });

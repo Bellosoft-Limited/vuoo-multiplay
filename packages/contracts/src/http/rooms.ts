@@ -12,6 +12,7 @@ import {
   experienceKeySchema,
   experiencePresentationSchema,
   hostActionSchema,
+  roomHostActionSchema,
 } from '../experience/manifest.js';
 import { DEFAULT_LOCALE, localeSchema } from '../locale.js';
 import {
@@ -72,6 +73,16 @@ export const experienceListResponseSchema = z.object({
 });
 export type ExperienceListResponse = z.infer<typeof experienceListResponseSchema>;
 export type ExperienceSummary = ExperienceListResponse['experiences'][number];
+
+/**
+ * The host actions of one room (`GET /api/v1/admin/rooms/:roomId/host-actions`, ADR-0020): the game's `hostActions`,
+ * each with a choice carrying the options of this room's configuration. An action with a choice and no options is
+ * left out.
+ */
+export const roomHostActionsResponseSchema = z.object({
+  hostActions: z.array(roomHostActionSchema),
+});
+export type RoomHostActionsResponse = z.infer<typeof roomHostActionsResponseSchema>;
 
 // Rooms in the administrative API (docs/domain-model.md §3.2). Routes under /api/v1/admin/rooms.
 
