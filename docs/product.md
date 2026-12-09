@@ -46,7 +46,8 @@ realtime core and the Experience SDK — and the games that run on it. New games
 - An open room always runs its game; gathering players is the game's own phase.
 - The creator sees the screen the game declares (big screen or phone) and controls the room from its settings: join
   link and QR Code, Display pairing, visibility, the game's host actions, restart and close. On the big screen, Game
-  controls also offer the game's host actions, so the host starts a round without leaving it.
+  controls also offer the game's host actions, so the host starts a round without leaving it. An action may offer a
+  list of the room's options, such as its levels, and runs the one the host picks.
 - Closing a room ends it: its code no longer leads anywhere and it frees its place in the creator's limit.
 - Participants, events and state are isolated between rooms.
 

@@ -1,9 +1,4 @@
-import {
-  creatorScreenOf,
-  type ExperienceSummary,
-  type HostAction,
-  type RoomSummary,
-} from '@vuoo/contracts';
+import { creatorScreenOf, type ExperienceSummary, type RoomSummary } from '@vuoo/contracts';
 import { realtimeUrl } from '@vuoo/realtime-client';
 import { Alert, AlertDescription, AlertTitle } from '@vuoo/ui';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
@@ -14,14 +9,15 @@ import { ApiError, describeApiError } from '../api.js';
 import { useAuth } from '../auth.js';
 import { ExperienceView } from '../experience-view.js';
 import { FullscreenToggle } from '../fullscreen.js';
+import { useRoomHostActions } from '../host-actions.js';
 import { useT } from '../i18n.js';
 import { useAwake } from '../use-awake.js';
 import { HostControls } from './host-controls.js';
 
 // The creator's screen (ADR-0008): what the game declares in `presentation.creator`. TypeShot declares its big screen,
 // which only watches; it runs here, over the creator's own connection, so no pairing code is needed. Under "back",
-// the platform offers the game's host actions on that connection (ADR-0019); the other room controls are in the
-// settings of the room list.
+// the platform offers the game's host actions on that connection (ADR-0019), with this room's options (ADR-0020); the
+// other room controls are in the settings of the room list.
 
 const joinUrlFor = (publicCode: string) => `${window.location.origin}/?code=${publicCode}`;
 
@@ -80,7 +76,7 @@ export function CreatorScreenPage() {
       back={back}
       screen={creatorScreenOf(experience.presentation)}
       experienceKey={experience.key}
-      actions={experience.hostActions}
+      hasActions={experience.hostActions.length > 0}
     />
   );
 }
@@ -90,16 +86,18 @@ function CreatorScreen({
   back,
   screen,
   experienceKey,
-  actions,
+  hasActions,
 }: {
   roomId: string;
   back: string;
   screen: 'display' | 'controller';
   experienceKey: string;
-  actions: readonly HostAction[];
+  /** The game declares host actions; their options depend on the room, so they are loaded for it. */
+  hasActions: boolean;
 }) {
   const { api, handleError } = useAuth();
   const t = useT();
+  const actions = useRoomHostActions(roomId, hasActions && screen === 'display');
   const [session, setSession] = useState<AdminSession | null>(null);
   const [failed, setFailed] = useState(false);
   const awake = useAwake();

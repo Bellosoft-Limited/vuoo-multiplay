@@ -1,4 +1,4 @@
-import type { HostAction } from '@vuoo/contracts';
+import type { RoomHostAction } from '@vuoo/contracts';
 import type { ExperienceClient } from '@vuoo/experience-sdk/client';
 import { Alert, AlertDescription, Button, ConfirmDialog } from '@vuoo/ui';
 import { useEffect, useId, useState } from 'react';
@@ -6,18 +6,20 @@ import { useEffect, useId, useState } from 'react';
 import { describeApiError } from '../api.js';
 import { runHostAction, useGameLabel } from '../host-actions.js';
 import { useT } from '../i18n.js';
+import { HostActionChoice } from './host-action-choice.js';
 
 // The game's host actions on the creator's big screen (ADR-0019): a corner button under "back" opens them, so the
 // creator starts a level without leaving the screen. The button shows its name while the creator is using the screen
 // (`awake`) and fades to an icon during play. An action runs on one click unless the game declares a
-// confirmation for it. The big screen itself stays a Display that only watches: the platform renders these buttons and
+// confirmation for it; an action with a list (ADR-0020) sends the option chosen in it. The big screen itself stays a Display that only watches: the platform renders these buttons and
 // sends the commands on the creator's host connection. A paired Display has no host rights and shows none of this.
 
 interface HostControlsProps {
   /** The creator's host client, the one the big screen travels on. */
   client: ExperienceClient;
   experienceKey: string;
-  actions: readonly HostAction[];
+  /** The room's host actions (`useRoomHostActions`), a list's options included. */
+  actions: readonly RoomHostAction[];
   /** The creator is using the screen (`useAwake`): the button shows in full, with its name. */
   awake?: boolean;
 }
@@ -29,7 +31,10 @@ export function HostControls({ client, experienceKey, actions, awake = false }: 
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<HostAction | null>(null);
+  const [confirming, setConfirming] = useState<{
+    action: RoomHostAction;
+    choice: string | undefined;
+  } | null>(null);
 
   // Esc closes the panel; while a confirmation is open, Esc belongs to it.
   useEffect(() => {
@@ -45,11 +50,11 @@ export function HostControls({ client, experienceKey, actions, awake = false }: 
 
   if (actions.length === 0) return null;
 
-  async function run(action: HostAction) {
+  async function run(action: RoomHostAction, choice?: string) {
     setBusy(true);
     setError(null);
     try {
-      await runHostAction(client, action.command);
+      await runHostAction(client, action.command, choice);
       // Done: the panel gets out of the way of the game.
       setOpen(false);
     } catch (caught) {
@@ -105,21 +110,36 @@ export function HostControls({ client, experienceKey, actions, awake = false }: 
           data-testid="host-controls"
           className="absolute top-full left-0 mt-2 grid w-max max-w-[calc(100vw-1rem)] gap-2 rounded-lg border border-border bg-card p-2 text-card-foreground shadow-lg"
         >
-          {actions.map((action) => (
-            <Button
-              key={action.command}
-              variant="secondary"
-              size="sm"
-              className="justify-start"
-              disabled={busy}
-              onClick={() => {
-                if (action.confirm) setConfirming(action);
-                else void run(action);
-              }}
-            >
-              {label(action.label)}
-            </Button>
-          ))}
+          {actions.map((action) => {
+            const start = (choice?: string) => {
+              if (action.confirm) setConfirming({ action, choice });
+              else void run(action, choice);
+            };
+            return action.options ? (
+              <HostActionChoice
+                key={action.command}
+                action={action}
+                label={label}
+                disabled={busy}
+                variant="secondary"
+                size="sm"
+                onRun={start}
+              />
+            ) : (
+              <Button
+                key={action.command}
+                variant="secondary"
+                size="sm"
+                className="justify-start"
+                disabled={busy}
+                onClick={() => {
+                  start();
+                }}
+              >
+                {label(action.label)}
+              </Button>
+            );
+          })}
           {error && (
             <Alert variant="destructive" role="alert" className="max-w-72">
               <AlertDescription>{error}</AlertDescription>
@@ -129,13 +149,15 @@ export function HostControls({ client, experienceKey, actions, awake = false }: 
       )}
       <ConfirmDialog
         open={confirming !== null}
-        title={confirming?.confirm ? label(confirming.confirm.title) : ''}
-        description={confirming?.confirm ? label(confirming.confirm.description) : undefined}
-        confirmLabel={confirming?.confirm ? label(confirming.confirm.action) : ''}
+        title={confirming?.action.confirm ? label(confirming.action.confirm.title) : ''}
+        description={
+          confirming?.action.confirm ? label(confirming.action.confirm.description) : undefined
+        }
+        confirmLabel={confirming?.action.confirm ? label(confirming.action.confirm.action) : ''}
         cancelLabel={t('ui.dialog.cancel')}
         busy={busy}
         onConfirm={() => {
-          if (confirming) void run(confirming);
+          if (confirming) void run(confirming.action, confirming.choice);
         }}
         onCancel={() => {
           setConfirming(null);
