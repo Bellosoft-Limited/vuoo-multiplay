@@ -147,6 +147,7 @@ describe('Super Autorama configuration', () => {
       config: {
         trackPreset: 'classic',
         lanes: 5,
+        mode: 'laps',
         laps: 7,
         difficulty: 1,
         deslotPenaltyMs: 2000,

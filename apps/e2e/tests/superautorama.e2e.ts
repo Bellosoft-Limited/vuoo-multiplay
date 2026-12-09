@@ -3,7 +3,7 @@ import { catalogs as superautoramaCatalogs } from '@vuoo/superautorama/locales';
 
 import { openRoomAsAdmin, openSettings, readQrCode, ROOM_LOCALE, test } from './support.js';
 
-// Super Autorama end to end (GDD §16): the creator's screen is the big screen of the running game, waiting in the
+// Super Autorama end to end (GDD §17): the creator's screen is the big screen of the running game, waiting in the
 // game's lobby with the join QR Code; two phones join through it and get a lane each; "Start race" in the room
 // settings (a host action, confirmed in the platform's dialog) starts the countdown, the phones show the throttle trigger and the big screen leaves the
 // lobby.
@@ -83,6 +83,41 @@ test('the creator watches the lobby with the QR Code, two phones take a lane, St
     /^(countdown|racing)$/,
   );
   await expect(again.getByTestId('superautorama-join-mini')).toBeVisible();
+});
+
+test('an elimination race chosen in the creation form: the big screen says so and the race starts with two phones', async ({
+  page,
+  newContext,
+  t,
+  roomLocale,
+}) => {
+  const name = `Super Autorama Elimination E2E ${t.locale}`;
+  const form = superautoramaCatalogs[roomLocale];
+  const room = superautoramaCatalogs[ROOM_LOCALE];
+  await openRoomAsAdmin(page, name, t, SUPERAUTORAMA, async (creation) => {
+    await creation
+      .getByRole('combobox', { name: form['superautorama.config.mode.title'], exact: true })
+      .selectOption({ label: form['superautorama.config.mode.option.elimination'] });
+  });
+
+  const screen = await openCreatorScreen(page, name, t('admin.experience.rooms.openOwn'));
+  await expect(screen.getByTestId('superautorama-phase')).toHaveText(
+    room['superautorama.display.phase.lobbyElimination'],
+  );
+  const joinUrl = (await readQrCode(screen.getByTestId('superautorama-join').locator('svg'))) ?? '';
+  const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
+  const phones: Page[] = [];
+  for (const nickname of ['Ana', 'Bia']) {
+    const phone = await (await newContext({ ...devices['Pixel 7'] })).newPage();
+    await joinPhone(phone, joinUrl, nickname, copy);
+    phones.push(phone);
+  }
+
+  await openSettings(page, name, t, SUPERAUTORAMA);
+  await hostAction(page, form['superautorama.admin.startRace']);
+  for (const phone of phones) {
+    await expect(phone.getByTestId('superautorama-trigger')).toBeVisible();
+  }
 });
 
 test('a cup built in the creation form races its rounds: the big screen and the phones show round and standings; End cup shows the podium', async ({

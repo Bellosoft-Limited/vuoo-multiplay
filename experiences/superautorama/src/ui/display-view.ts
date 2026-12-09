@@ -1,5 +1,6 @@
 // Super Autorama Display (GDD §7): the canvas with the track and the cars, and a DOM HUD on top (standings tower,
-// lap counter, lobby with lanes, waiting list, best laps and cup standings, results, cup podium, join QR Code). It draws only what the server
+// lap counter, lobby with lanes, waiting list, best laps and cup standings, results, cup podium, join QR Code). The track
+// is scaled and moved so that no asphalt is under the HUD cards of a race. It draws only what the server
 // published, interpolated ~60 ms in the past, and decides nothing. The track comes from the configuration through
 // the same `rules/` code as the server (in a cup, the track of the round in the state). Every text goes through `t()`.
 // It is also the only screen with sound: effects from the events and the lights, the motors from the drawn cars, and
@@ -23,10 +24,16 @@ import {
   buildScene,
   buildStaticScene,
   CAR_LENGTH,
+  COLORS,
   countdownLights,
   type SceneCar,
   type StaticScene,
+  type ViewRect,
 } from './scene.js';
+import { fitTrackView, type ScreenRect } from './track-view.js';
+
+/** How long the big screen names the car that just went out of an elimination race (GDD §15). */
+const OUT_BANNER_TICKS = 2.5 * TICKS_PER_SECOND;
 
 const CSS = `
 .sa-display { position: absolute; inset: 0; overflow: hidden; background: rgb(96,121,44); color: #1d2024;
@@ -38,15 +45,17 @@ const CSS = `
   font-size: clamp(16px, 3.4vh, 38px); font-weight: 800; white-space: nowrap; }
 .sa-tower { position: absolute; left: 1.6vh; top: 1.6vh; margin: 0; padding: 0.8vh; list-style: none;
   display: flex; flex-direction: column; gap: 0.6vh; min-width: 30vh; }
-.sa-row { display: grid; grid-template-columns: 3.4vh 2.6vh 1fr auto 3vh; align-items: center; gap: 1vh;
+.sa-row { display: grid; grid-template-columns: 3.4vh 2.6vh 1fr minmax(6em, auto) 3vh; align-items: center; gap: 1vh;
   padding: 0.5vh 1vh; border-radius: 10px; font-size: clamp(12px, 2.2vh, 24px); }
 .sa-row[data-status='off'] { background: #ffe1d6; }
-.sa-row[data-status='dnf'] { opacity: 0.55; }
+.sa-row[data-status='dnf'], .sa-row[data-status='out'] { opacity: 0.55; }
 .sa-pos { text-align: center; font-weight: 900; }
 .sa-swatch { display: inline-block; width: 2.4vh; height: 2.4vh; border-radius: 6px; background: var(--sa-car);
   box-shadow: inset 0 0 0 2px rgba(0,0,0,0.25); flex: none; }
 .sa-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22vh; }
 .sa-tag { color: #555b63; font-size: 0.85em; white-space: nowrap; }
+/* A tag column wide enough for every status, so the tower keeps its width through a race and the track stays put. */
+.sa-row .sa-tag { text-align: end; }
 .sa-held { text-align: center; font-size: 1.1em; line-height: 1; }
 .sa-row[data-status='off'] .sa-tag { color: #b3261e; }
 .sa-hud-lights { position: absolute; left: 50%; top: 9vh; transform: translateX(-50%); display: flex;
@@ -57,6 +66,7 @@ const CSS = `
 .sa-banner { position: absolute; left: 50%; top: 44%; transform: translate(-50%, -50%); padding: 1vh 4vh;
   font-size: clamp(28px, 9vh, 110px); font-weight: 900; color: #fff; background: rgba(20,22,26,0.82);
   border-radius: 24px; }
+.sa-banner[data-kind='out'] { font-size: clamp(24px, 7vh, 80px); }
 .sa-banner[data-kind='grace'] { top: auto; bottom: 3vh; transform: translateX(-50%); font-size: clamp(16px, 3.6vh, 40px); }
 .sa-lobby { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: stretch;
   gap: 2vh; padding: 9vh 2.4vh 2.4vh; pointer-events: none; }
@@ -77,10 +87,12 @@ const CSS = `
 .sa-join b { font-size: clamp(18px, 3.6vh, 36px); font-weight: 900; }
 .sa-url { font-family: ui-monospace, monospace; font-size: clamp(12px, 1.8vh, 18px); word-break: break-all; }
 .sa-code { font-size: clamp(16px, 3.2vh, 32px); font-weight: 900; font-variant-numeric: tabular-nums; }
-.sa-mini { position: absolute; right: 1.6vh; bottom: 1.6vh; display: grid; grid-template-columns: auto auto;
-  align-items: center; gap: 1.2vh; padding: 1vh 1.4vh; }
-.sa-mini svg { width: max(84px, 12vh); height: auto; }
-.sa-mini div { display: flex; flex-direction: column; gap: 0.4vh; font-size: clamp(12px, 2vh, 20px); }
+/* The small QR Code of a race: stacked in a narrow card, so it takes little room from the track. */
+.sa-mini { position: absolute; right: 1.6vh; bottom: 1.6vh; box-sizing: border-box; width: max(120px, 18vh);
+  display: flex; flex-direction: column; align-items: center; gap: 0.8vh; padding: 1.2vh; text-align: center; }
+.sa-mini svg { display: block; width: 100%; height: auto; }
+.sa-mini div { display: flex; flex-direction: column; gap: 0.3vh; font-size: clamp(11px, 1.6vh, 18px); line-height: 1.2; }
+.sa-mini .sa-code { font-size: clamp(12px, 2.1vh, 22px); }
 .sa-results { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   background: rgba(20,22,26,0.45); }
 .sa-results .sa-card { padding: 3vh 4vh; min-width: min(110vh, 80vw); }
@@ -126,7 +138,7 @@ export function mountSuperautoramaDisplay(
     if (!built) {
       const spec = (roomTracks[bounded] ?? roomTracks[0])?.spec;
       if (!spec) throw new Error('no track to draw');
-      built = buildStaticScene(buildTrack(spec, configuration.lanes));
+      built = buildStaticScene(buildTrack(spec, configuration.lanes), configuration.difficulty);
       staticsByTrack.set(bounded, built);
     }
     return built;
@@ -196,7 +208,8 @@ export function mountSuperautoramaDisplay(
   if (join) {
     const qrLabel = t('superautorama.display.joinQrLabel', { url: join.url });
     const code = t('superautorama.display.joinCode', {
-      code: `${join.publicCode.slice(0, 3)} ${join.publicCode.slice(3)}`,
+      // A no-break space: the code never splits across lines, even in the narrow card of a race.
+      code: `${join.publicCode.slice(0, 3)}\u00a0${join.publicCode.slice(3)}`,
     });
     bigJoin.append(
       el(doc, 'b', '', t('superautorama.display.joinTitle')),
@@ -409,9 +422,11 @@ export function mountSuperautoramaDisplay(
               ? t('superautorama.display.carFinished')
               : car.status === 'dnf'
                 ? t('superautorama.display.carDnf')
-                : t('superautorama.display.carLap', {
-                    lap: Math.min(car.lap + 1, state.laps),
-                  });
+                : car.status === 'out'
+                  ? t('superautorama.display.carOut')
+                  : t('superautorama.display.carLap', {
+                      lap: Math.min(car.lap + 1, state.laps),
+                    });
         // The power-up held (GDD §13): a pictogram, with its name for screen readers and on hover.
         const held = el(doc, 'span', 'sa-held');
         if (car.powerUp) {
@@ -465,7 +480,11 @@ export function mountSuperautoramaDisplay(
             doc,
             'td',
             'sa-num',
-            row.raceMs === null ? t('superautorama.display.dnf') : time(row.raceMs),
+            row.raceMs !== null
+              ? time(row.raceMs)
+              : row.outLap !== null
+                ? t('superautorama.display.outOnLap', { lap: row.outLap })
+                : t('superautorama.display.dnf'),
           ),
           el(
             doc,
@@ -559,6 +578,34 @@ export function mountSuperautoramaDisplay(
     return Math.min(Math.max(0, ...laps) + 1, state.laps);
   }
 
+  function racingPhase(state: SuperautoramaPublicState): string {
+    const lap = leaderLap(state);
+    if (configuration.mode !== 'elimination') {
+      return t('superautorama.display.phase.racing', { lap, laps: state.laps });
+    }
+    const left = state.cars.filter(
+      (car) => car.status === 'run' || car.status === 'off' || car.status === 'fin',
+    ).length;
+    return t('superautorama.display.phase.racingElimination', {
+      lap,
+      laps: state.laps,
+      count: left,
+    });
+  }
+
+  /** The car that went out of an elimination race in the last `OUT_BANNER_TICKS`, named for the banner. */
+  function justOut(state: SuperautoramaPublicState): string | null {
+    if (state.phase !== 'racing') return null;
+    const recent = state.cars
+      .filter((car) => car.outTick !== null && state.tick - car.outTick < OUT_BANNER_TICKS)
+      .sort((a, b) => (b.outTick ?? 0) - (a.outTick ?? 0))[0];
+    if (!recent) return null;
+    const seat = state.seats.find((entry) => entry.participantId === recent.participantId);
+    return t('superautorama.display.carOutBanner', {
+      name: seat?.nickname ? seat.nickname : colorName(recent.lane),
+    });
+  }
+
   let lastPublic: unknown;
   let latest: SuperautoramaPublicState | null = null;
   let hudKey = '';
@@ -600,6 +647,7 @@ export function mountSuperautoramaDisplay(
       resultsLeft,
       podiumLeft,
       sinceGo >= 0 && sinceGo < TICKS_PER_SECOND,
+      justOut(state),
     ]);
     if (key === hudKey) return;
     hudKey = key;
@@ -608,8 +656,10 @@ export function mountSuperautoramaDisplay(
     phase.dataset.phase = state.phase;
     phase.textContent =
       state.phase === 'racing'
-        ? t('superautorama.display.phase.racing', { lap: leaderLap(state), laps: state.laps })
-        : t(`superautorama.display.phase.${state.phase}`);
+        ? racingPhase(state)
+        : state.phase === 'lobby' && configuration.mode === 'elimination'
+          ? t('superautorama.display.phase.lobbyElimination')
+          : t(`superautorama.display.phase.${state.phase}`);
 
     const cup = state.cup;
     roundCard.hidden = cup === null || state.phase === 'podium';
@@ -632,10 +682,15 @@ export function mountSuperautoramaDisplay(
     if (state.phase === 'results') renderResults(state);
     if (state.phase === 'podium') renderPodium(state);
 
+    const outBanner = justOut(state);
     if (state.phase === 'racing' && sinceGo >= 0 && sinceGo < TICKS_PER_SECOND) {
       banner.hidden = false;
       banner.dataset.kind = 'go';
       banner.textContent = t('superautorama.display.go');
+    } else if (outBanner !== null) {
+      banner.hidden = false;
+      banner.dataset.kind = 'out';
+      banner.textContent = outBanner;
     } else if (state.phase === 'racing' && graceLeft !== null) {
       banner.hidden = false;
       banner.dataset.kind = 'grace';
@@ -658,6 +713,62 @@ export function mountSuperautoramaDisplay(
     }));
   }
 
+  // The cards that stay up during a race; the track keeps clear of them (GDD §7). Each keeps the largest box it had
+  // in the current race, so the track moves at most when a card grows, and between races it stays where it was.
+  const raceCards = [tower, phase, roundCard, soundButton, miniJoin];
+  let room = new Map<HTMLElement, ScreenRect>();
+  let roomRace: number | null = null;
+  let viewKey = '';
+  let viewStatics: StaticScene | null = null;
+  let view: ViewRect | null = null;
+  function trackView(
+    statics: StaticScene,
+    state: SuperautoramaPublicState | null,
+  ): ViewRect | null {
+    const box = root.getBoundingClientRect();
+    if (state && (state.phase === 'countdown' || state.phase === 'racing')) {
+      if (roomRace !== state.raceId) {
+        roomRace = state.raceId;
+        room = new Map();
+      }
+      for (const card of raceCards) {
+        if (card.hidden) continue;
+        const rect = card.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        const x = rect.left - box.left;
+        const y = rect.top - box.top;
+        const had = room.get(card);
+        room.set(
+          card,
+          had
+            ? {
+                x: Math.min(had.x, x),
+                y: Math.min(had.y, y),
+                width: Math.max(had.x + had.width, x + rect.width) - Math.min(had.x, x),
+                height: Math.max(had.y + had.height, y + rect.height) - Math.min(had.y, y),
+              }
+            : { x, y, width: rect.width, height: rect.height },
+        );
+      }
+    }
+    const cards = [...room.values()];
+    const key = JSON.stringify([
+      box.width,
+      box.height,
+      cards.map((card) => [card.x, card.y, card.width, card.height].map(Math.round)),
+    ]);
+    if (key !== viewKey || statics !== viewStatics) {
+      viewKey = key;
+      viewStatics = statics;
+      view = fitTrackView(
+        statics.track,
+        { x: 0, y: 0, width: box.width, height: box.height },
+        cards,
+      );
+    }
+    return view;
+  }
+
   let shownLights = '';
   function draw(): void {
     readSnapshot();
@@ -676,7 +787,11 @@ export function mountSuperautoramaDisplay(
       lane: banana.lane,
       s: banana.s / WIRE_SCALE,
     }));
-    renderer.draw(buildScene(statics, { cars, timeMs: now, lights, bananas }));
+    const scene = buildScene(statics, { cars, timeMs: now, lights, bananas });
+    // The HUD follows the latest state, not the one drawn ~60 ms in the past.
+    const fitted = trackView(statics, latest);
+    // The view fills the screen: grass runs to its edges instead of a letterbox.
+    renderer.draw(fitted ? { ...scene, view: fitted, background: COLORS.grass } : scene);
     for (const cue of director.lights(lights)) sound.play(cue);
     sound.setEngines(engineVoices(frame?.state.phase, frame?.cars ?? []));
     const lightsKey =
@@ -698,6 +813,9 @@ export function mountSuperautoramaDisplay(
   }
   const onResize = () => {
     renderer.resize();
+    // The cards are sized from the screen height: measure them again in the race.
+    room = new Map();
+    roomRace = null;
   };
   win?.addEventListener('resize', onResize);
   readSnapshot();

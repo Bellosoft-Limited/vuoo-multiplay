@@ -6,6 +6,7 @@ import type { ExperienceEvent } from '@vuoo/experience-sdk/client';
 import {
   bananaResolvedPayloadSchema,
   carDeslottedPayloadSchema,
+  carEliminatedPayloadSchema,
   lapCompletedPayloadSchema,
   powerUpUsedPayloadSchema,
   SUPERAUTORAMA_EVENTS,
@@ -24,6 +25,7 @@ export const CUES = [
   'finalLap',
   'finish',
   'deslot',
+  'eliminated',
   'bananaSlip',
   'shieldBlock',
   'pickup',
@@ -110,6 +112,8 @@ export function createSoundDirector(): SoundDirector {
         case SUPERAUTORAMA_EVENTS.carDeslotted:
           // A banana is heard when it is resolved; this is the crash that follows either way.
           return carDeslottedPayloadSchema.safeParse(event.payload).success ? ['deslot'] : [];
+        case SUPERAUTORAMA_EVENTS.carEliminated:
+          return carEliminatedPayloadSchema.safeParse(event.payload).success ? ['eliminated'] : [];
         case SUPERAUTORAMA_EVENTS.bananaResolved: {
           const banana = bananaResolvedPayloadSchema.safeParse(event.payload);
           if (!banana.success) return [];

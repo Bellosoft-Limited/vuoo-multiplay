@@ -1,6 +1,7 @@
 // The drawing board of the room-creation form (GDD §6, "Track editor"), shared by the `track` and `cup` editors: a
 // live preview of one track with the real look. A preset is shown read-only, with its direction; a drawn track gets
-// the point handles, the toolbar (start from a preset or a saved track, clear, delete, reverse), the checks with
+// the point handles, the toolbar (start from a preset or a saved track, clear, delete, reverse, undo and redo, also
+// with Ctrl+Z and Ctrl+Y), the checks with
 // `validateTrack` and their fix suggestions, and the bar that saves it by name in the browser. It only helps to
 // fill a field: the editor that owns it decides what an edit changes, and the server validates the configuration.
 import type { Locale } from '@vuoo/i18n';
@@ -46,6 +47,7 @@ import {
 
 export const BOARD_CSS = `
 .sa-editor { display: flex; flex-direction: column; gap: 10px; font: inherit; color: inherit; }
+.sa-ed-board:focus { outline: none; }
 .sa-editor [hidden] { display: none !important; }
 .sa-ed-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sa-ed-toolbar label { display: inline-flex; align-items: center; gap: 6px; }
@@ -94,6 +96,8 @@ export const BOARD_CSS = `
 .sa-ed-suggest[data-state='searching'] p, .sa-ed-suggest[data-state='none'] p { opacity: 0.8; }
 `;
 
+/** Edits Undo can take back; the oldest is forgotten past this. */
+const MAX_HISTORY = 100;
 /** Arrow keys move a point by 1 virtual pixel, or by this much with Shift. */
 const NUDGE_BIG = 10;
 /** Distance along the track between two direction arrows. */
@@ -282,6 +286,8 @@ export interface TrackBoardOptions {
   readonly createRenderer: (doc: Document) => Renderer;
   /** The form's `lanes`, read on every check. */
   lanes(): number;
+  /** The form's `difficulty`, read on every check: it decides which bends get marks. */
+  difficulty(): number;
   /** A drawn track's points changed (a drag reports once, when it ends). */
   onPoints(points: EditorPoint[]): void;
   /** A drawn track's name changed: typed, or taken from a saved track picked in Start from. */
@@ -296,6 +302,19 @@ export interface TrackBoard {
   refresh(): void;
   destroy(): void;
 }
+
+/** The drawing as an edit left it, for Undo and Redo. */
+interface HistoryStep {
+  readonly points: EditorPoint[];
+  readonly selected: number | null;
+}
+
+const samePoints = (a: readonly EditorPoint[], b: readonly EditorPoint[]): boolean =>
+  a.length === b.length &&
+  a.every(([x, y], i) => {
+    const other = b[i];
+    return other !== undefined && other[0] === x && other[1] === y;
+  });
 
 const sameTrack = (a: BoardTrack | null, b: BoardTrack): boolean =>
   a !== null &&
@@ -315,9 +334,14 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
   let points: EditorPoint[] = [];
   let editable = false;
   let selected: number | null = null;
-  let drag: { index: number; pointerId: number; moved: boolean } | null = null;
+  let drag: { index: number; pointerId: number; moved: boolean; before: HistoryStep } | null = null;
+  /** Edits of the drawn track shown, oldest first; cleared when another track is shown. */
+  const undoStack: HistoryStep[] = [];
+  const redoStack: HistoryStep[] = [];
 
   const root = el(doc, 'div', 'sa-editor sa-ed-board');
+  // Focusable, so a click anywhere on the board (the stage included) lets Ctrl+Z and Ctrl+Y reach it.
+  root.tabIndex = -1;
 
   // Toolbar.
   const toolbar = el(doc, 'div', 'sa-ed-toolbar');
@@ -336,9 +360,21 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
   const clearButton = button('superautorama.editor.clear', 'superautorama-editor-clear');
   const deleteButton = button('superautorama.editor.deletePoint', 'superautorama-editor-delete');
   const reverseButton = button('superautorama.editor.reverse', 'superautorama-editor-reverse');
+  const undoButton = button('superautorama.editor.undo', 'superautorama-editor-undo');
+  undoButton.setAttribute('aria-keyshortcuts', 'Control+Z Meta+Z');
+  const redoButton = button('superautorama.editor.redo', 'superautorama-editor-redo');
+  redoButton.setAttribute('aria-keyshortcuts', 'Control+Y Control+Shift+Z Meta+Shift+Z');
   const count = el(doc, 'span', 'sa-ed-count');
   count.setAttribute('aria-live', 'polite');
-  toolbar.append(presetLabel, clearButton, deleteButton, reverseButton, count);
+  toolbar.append(
+    presetLabel,
+    undoButton,
+    redoButton,
+    clearButton,
+    deleteButton,
+    reverseButton,
+    count,
+  );
 
   // The preview: the real track drawn by the game's renderer, with the point handles on top.
   const stage = el(doc, 'div', 'sa-ed-stage');
@@ -478,21 +514,24 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
     clearButton.disabled = points.length === 0;
     deleteButton.disabled = selected === null;
     reverseButton.disabled = points.length < 3;
+    undoButton.disabled = undoStack.length === 0;
+    redoButton.disabled = redoStack.length === 0;
     syncSaveBar();
   }
 
-  /** Validation and static layers of the last points and lanes drawn: a resize or another field reuses them. */
+  /** Validation and static layers of the last points, lanes and difficulty drawn: a resize or another field reuses them. */
   let checked: { key: string; issues: TrackIssue[]; scene: StaticScene | null } | null = null;
 
   function check(): { key: string; issues: TrackIssue[]; scene: StaticScene | null } {
     const lanes = options.lanes();
-    const key = JSON.stringify([points, lanes]);
+    const difficulty = options.difficulty();
+    const key = JSON.stringify([points, lanes, difficulty]);
     if (checked?.key === key) return checked;
     const issues = validateTrack({ points }, lanes);
     const track = previewGeometry(points, lanes, issues);
     let scene: StaticScene | null;
     try {
-      scene = track ? buildStaticScene(track) : null;
+      scene = track ? buildStaticScene(track, difficulty) : null;
     } catch {
       scene = null;
     }
@@ -687,14 +726,45 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
     schedule();
   }
 
-  /** Applies an edit of a drawn track; `emit` reports it (a drag reports once, when it ends). */
-  function update(next: EditorPoint[], nextSelected: number | null, emit = true): void {
+  function apply(next: EditorPoint[], nextSelected: number | null): void {
     points = next;
     selected = nextSelected !== null && nextSelected < points.length ? nextSelected : null;
     if (shown?.kind === 'drawn') shown = { ...shown, points };
     render();
+  }
+
+  /** Keeps `step` for Undo; a new edit forgets what Redo could bring back. */
+  function remember(step: HistoryStep): void {
+    undoStack.push(step);
+    if (undoStack.length > MAX_HISTORY) undoStack.shift();
+    redoStack.length = 0;
+  }
+
+  /**
+   * Applies an edit of a drawn track; `emit` reports it and keeps the drawing before it for Undo (a drag reports
+   * once, when it ends). An edit that changes no point is not kept.
+   */
+  function update(next: EditorPoint[], nextSelected: number | null, emit = true): void {
+    if (emit && !samePoints(points, next)) remember({ points, selected });
+    apply(next, nextSelected);
     if (emit) options.onPoints(points);
   }
+
+  /** Undo (`from` the undo stack) or Redo (`from` the redo stack): the current drawing goes on the other one. */
+  function travel(from: HistoryStep[], to: HistoryStep[]): void {
+    if (!editable || drag !== null) return;
+    const step = from.pop();
+    if (!step) return;
+    to.push({ points, selected });
+    apply(step.points, step.selected);
+    options.onPoints(points);
+  }
+  const undo = () => {
+    travel(undoStack, redoStack);
+  };
+  const redo = () => {
+    travel(redoStack, undoStack);
+  };
 
   // ---------------------------------------------------------------------------------------------------------
   // Saving. A name that is already saved asks before it is replaced.
@@ -824,7 +894,7 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
       const index = handleIndex(event.target);
       if (index === null || event.button !== 0) return;
       event.preventDefault();
-      drag = { index, pointerId: event.pointerId, moved: false };
+      drag = { index, pointerId: event.pointerId, moved: false, before: { points, selected } };
       selected = index;
       focusHandle(index);
       try {
@@ -849,8 +919,12 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
   );
   const endDrag = (event: PointerEvent) => {
     if (drag?.pointerId !== event.pointerId) return;
-    const { moved } = drag;
+    const { moved, before } = drag;
     drag = null;
+    if (moved && !samePoints(before.points, points)) {
+      remember(before);
+      render();
+    }
     if (moved) options.onPoints(points);
     // The search waits for the drag to end.
     schedule();
@@ -934,6 +1008,23 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
     { signal },
   );
   deleteButton.addEventListener('click', removeSelected, { signal });
+  undoButton.addEventListener('click', undo, { signal });
+  redoButton.addEventListener('click', redo, { signal });
+  // Ctrl+Z (Cmd+Z) undoes; Ctrl+Y, Ctrl+Shift+Z (Cmd+Shift+Z) redo. A text field keeps its own undo.
+  root.addEventListener(
+    'keydown',
+    (event) => {
+      if (!editable || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('input, textarea, select')) return;
+      const key = event.key.toLowerCase();
+      const action = key === 'z' ? (event.shiftKey ? redo : undo) : key === 'y' ? redo : null;
+      if (!action) return;
+      event.preventDefault();
+      action();
+    },
+    { signal },
+  );
   applyButton.addEventListener(
     'click',
     () => {
@@ -986,6 +1077,8 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
       nameInput.value = track.kind === 'drawn' ? track.name : '';
       selected = null;
       drag = null;
+      undoStack.length = 0;
+      redoStack.length = 0;
       confirming = false;
       setMessage('');
       stopSearch();

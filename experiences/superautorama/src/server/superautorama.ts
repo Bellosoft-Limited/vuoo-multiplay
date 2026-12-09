@@ -272,6 +272,7 @@ export function createSuperautorama(
         graceMs: configuration.graceMs,
         throttleMode: configuration.throttleMode,
         powerUps: configuration.powerUps,
+        mode: configuration.mode,
       };
       const tracks = resolveRoomTracks(configuration).map((track) =>
         buildTrack(track.spec, configuration.lanes),

@@ -47,6 +47,7 @@ function privateState(
     status: null,
     penaltyTicks: 0,
     offCause: null,
+    outLap: null,
     powerUp: null,
     shieldTicks: 0,
     boostTicks: 0,
@@ -254,6 +255,30 @@ describe('phone screen', () => {
     expect(visible(q('superautorama-trigger'))).toBe(true);
   });
 
+  it('shows a message over the live controls, and none in the way while racing', () => {
+    const game = harness(
+      privateState({ phase: 'countdown', inRace: true, status: 'run' }),
+      publicState({ phase: 'countdown', goTick: 180, tick: 70 }),
+    );
+    mountSuperautoramaController(document.body, game.context);
+    const message = q('superautorama-message');
+    // The countdown and the penalty float over the trigger, so it keeps its size.
+    expect(root()?.dataset.live).toBe('true');
+    expect(visible(message)).toBe(true);
+    game.update(RACING.priv, RACING.pub);
+    expect(visible(message)).toBe(false);
+    game.update({ ...RACING.priv, status: 'off', penaltyTicks: 120 });
+    expect(root()?.dataset.live).toBe('true');
+    expect(visible(message)).toBe(true);
+    expect(visible(q('superautorama-trigger'))).toBe(true);
+    game.update(RACING.priv, RACING.pub);
+    expect(visible(message)).toBe(false);
+    // Without a live throttle the message is the whole screen.
+    game.update(privateState({ phase: 'results', inRace: true, status: 'fin' }), RACING.pub);
+    expect(root()?.dataset.live).toBe('false');
+    expect(visible(message)).toBe(true);
+  });
+
   it('off the track (analog): the slider keeps its size and the level set for coming back', () => {
     const game = harness(RACING.priv, RACING.pub, {
       configuration: { throttleMode: 'analog', powerUps: true },
@@ -266,10 +291,11 @@ describe('phone screen', () => {
     const box = slider.parentElement;
     pointer(slider, 'pointerdown', 1, 100);
     game.update({ ...RACING.priv, status: 'off', penaltyTicks: 120 });
-    // Dimmed only: the trigger's smaller size off the track applies to `hold` alone.
+    // Dimmed only, under the penalty card; the power-up button stays in its place, disabled.
     expect(box?.dataset).toMatchObject({ dim: 'true', mode: 'analog' });
     expect(visible(slider)).toBe(true);
-    expect(visible(q('superautorama-powerup'))).toBe(false);
+    expect(visible(q('superautorama-powerup'))).toBe(true);
+    expect((q('superautorama-powerup') as HTMLButtonElement | null)?.disabled).toBe(true);
     // The player picks the level to come back with while the penalty runs, and keeps it on the track.
     vi.advanceTimersByTime(200);
     pointer(slider, 'pointermove', 1, 500);
@@ -400,6 +426,38 @@ describe('phone screen', () => {
     );
     expect(root()?.dataset.screen).toBe('dnf');
     expect(text()).toContain('Did not finish');
+  });
+
+  it('elimination: out of the race, with the lap and the position, through to the results', () => {
+    const game = harness(RACING.priv, RACING.pub, {
+      configuration: { mode: 'elimination' },
+    });
+    mountSuperautoramaController(document.body, game.context);
+    expect(visible(q('superautorama-trigger'))).toBe(true);
+    game.update(
+      privateState({ phase: 'racing', inRace: true, status: 'out', outLap: 2, position: 3 }),
+      RACING.pub,
+    );
+    expect(root()?.dataset.screen).toBe('out');
+    expect(text()).toContain('Eliminated!');
+    expect(text()).toContain('Position 3');
+    expect(text()).toContain('lap 2');
+    expect(visible(q('superautorama-trigger'))).toBe(false);
+
+    game.update(
+      privateState({
+        phase: 'results',
+        inRace: true,
+        status: 'out',
+        outLap: 2,
+        position: 3,
+        result: { position: 3, raceMs: null, bestLapMs: 21_000, points: null },
+      }),
+      publicState({ phase: 'results' }),
+    );
+    expect(root()?.dataset.screen).toBe('out');
+    expect(text()).toContain('Position 3');
+    expect(text()).toContain('Best lap: 21.000 s');
   });
 
   it('cup: the round and the cup standing, the points of a round and the final standing', () => {

@@ -12,6 +12,7 @@ import type { Renderer } from './renderer.js';
 import { createSavedTrackStore } from './saved-tracks.js';
 import { BOARD_CSS, createTrackBoard } from './track-board.js';
 import {
+  difficultyOf,
   lanesOf,
   parseTrackValue,
   toTrackValue,
@@ -57,6 +58,7 @@ export function mountTrackEditor(
     saved: createSavedTrackStore(doc.defaultView, context.locale),
     createRenderer,
     lanes: () => lanesOf(context.getValues()),
+    difficulty: () => difficultyOf(context.getValues()),
     onPoints(next) {
       points = next;
       context.onChange(toTrackValue(points));

@@ -1,7 +1,8 @@
 // Super Autorama phone (GDD §4, §7): portrait, one hand, the background in the player's car colour. In a race it is
 // a throttle: one big trigger (`hold`) or a 32-step slider (`analog`), with a power-up button above it when the room
-// has power-ups (GDD §13). In a cup it also shows the round, the player's cup points and the final standing
-// (GDD §14). It sends only the throttle level and shows
+// has power-ups (GDD §13). While the throttle is live, a message (the countdown, off the track) floats over the
+// controls instead of taking their room. In a cup it also shows the round, the player's cup points and the final
+// standing (GDD §14). It sends only the throttle level and shows
 // what the server published; it decides nothing. Every text goes through `t()` and is set with `textContent`.
 // Pointer handling follows Stackles: pointer capture, released on pointerup, pointercancel and lostpointercapture.
 import type { ExperienceUiContext } from '@vuoo/experience-sdk/client';
@@ -51,11 +52,14 @@ const CSS = `
 .sa-lights i[data-on='green'] { background: #3cdc5a; box-shadow: 0 0 18px #3cdc5a; }
 .sa-control { flex: 0 0 70%; display: flex; min-height: 0; margin-top: auto; padding-top: 10px; box-sizing: border-box; }
 .sa-control[data-dim='true'] { opacity: 0.55; }
-.sa-control[data-dim='true'][data-mode='hold'] { flex-basis: 45%; }
-.sa-phone[data-mode='analog'][data-screen='off'] .sa-message { gap: 2px; }
-.sa-phone[data-mode='analog'][data-screen='off'] .sa-message h1 { font-size: clamp(20px, 4dvh, 30px); }
-.sa-phone[data-mode='analog'][data-screen='off'] .sa-message p { font-size: clamp(13px, 2.2dvh, 16px); }
-.sa-phone[data-mode='analog'][data-screen='off'] .sa-message .sa-big { font-size: clamp(24px, 5dvh, 40px); }
+/* While the throttle is live the message is a card over the controls: they keep their size and touches go through. */
+.sa-phone[data-live='true'] .sa-message { position: absolute; z-index: 2; top: 50%; flex: none; box-sizing: border-box;
+  left: max(18px, env(safe-area-inset-left)); right: max(18px, env(safe-area-inset-right)); max-height: 80%;
+  padding: 20px 18px; border-radius: 28px; background: rgba(20,22,26,0.9); color: #fff;
+  box-shadow: 0 14px 44px rgba(0,0,0,0.45); pointer-events: none; transform: translateY(-50%);
+  animation: sa-pop 0.18s ease-out; }
+@keyframes sa-pop { from { opacity: 0; transform: translateY(-50%) scale(0.92); }
+  to { opacity: 1; transform: translateY(-50%) scale(1); } }
 .sa-trigger { flex: 1; border: 0; border-radius: 32px; background: rgba(255,255,255,0.92); color: #14161a;
   font: inherit; font-size: clamp(22px, 5dvh, 40px); font-weight: 900; box-shadow: 0 10px 0 rgba(0,0,0,0.3);
   touch-action: none; transition: transform 0.05s, box-shadow 0.05s; padding: 16px; }
@@ -78,7 +82,9 @@ const CSS = `
 .sa-power-name { font-size: clamp(18px, 3.4dvh, 24px); font-weight: 900; }
 .sa-power-hint { font-size: 14px; font-weight: 600; opacity: 0.8; }
 .sa-stats .sa-effect { background: #fff; color: #14161a; }
-@media (prefers-reduced-motion: reduce) { .sa-trigger, .sa-phone, .sa-power { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .sa-trigger, .sa-phone, .sa-power { transition: none; }
+  .sa-phone[data-live='true'] .sa-message { animation: none; } }
 `;
 
 type Context = ExperienceUiContext<SuperautoramaPublicState, SuperautoramaPrivateState>;
@@ -254,6 +260,7 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
   const note = el(doc, 'div', 'sa-note', t('superautorama.controller.reconnecting'));
 
   const message = el(doc, 'div', 'sa-message');
+  message.dataset.testid = 'superautorama-message';
   const title = el(doc, 'h1');
   const body = el(doc, 'p');
   const big = el(doc, 'p', 'sa-big');
@@ -292,8 +299,8 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
   power.addEventListener('contextmenu', NO_CONTEXT_MENU);
 
   const controlBox = el(doc, 'div', 'sa-control');
-  // Off the track the trigger shrinks, but the slider keeps its size: the level comes from where the finger is on
-  // it, so a slider that changed size would change the level the player set for coming back on the track.
+  // The controls never change size while live: the message floats over them. The slider's level comes from where the
+  // finger is on it, so a slider that changed size would change the level set for coming back on the track.
   controlBox.dataset.mode = mode;
   const sender = createInputSender({
     send: (type, payload) => context.sendCommand(type, payload),
@@ -327,13 +334,9 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
     body.textContent = t('superautorama.controller.offBody', { count: seconds });
   }
 
-  /**
-   * The power-up button: only in rooms with power-ups, while the throttle is live. It cannot be used off the track,
-   * so an analog phone hides it there to leave the full-size slider room for the penalty.
-   */
+  /** The power-up button: only in rooms with power-ups, while the throttle is live (disabled off the track). */
   function renderPower(view: PhoneView): void {
-    power.hidden =
-      !configuration.powerUps || !view.throttleLive || (mode === 'analog' && view.screen === 'off');
+    power.hidden = !configuration.powerUps || !view.throttleLive;
     if (power.hidden) return;
     const held = view.powerUp;
     power.dataset.powerUp = held ?? 'none';
@@ -409,6 +412,7 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
     // Throttle: live in countdown, racing and off the track (stored by the server, applied from "go").
     const wasLive = live;
     live = view.throttleLive;
+    root.dataset.live = String(live);
     controlBox.hidden = !live;
     controlBox.dataset.dim = String(screen === 'off');
     if (live && !wasLive) {
@@ -514,6 +518,14 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
             : 'superautorama.controller.dnfBody',
         );
         break;
+      case 'out':
+        title.textContent = t('superautorama.controller.outTitle');
+        big.hidden = view.position === null;
+        big.textContent = t('superautorama.controller.position', {
+          position: view.position ?? 0,
+        });
+        body.textContent = t('superautorama.controller.outBody', { lap: view.outLap ?? 1 });
+        break;
       case 'podium':
         title.textContent = t('superautorama.controller.podiumTitle');
         body.textContent = t('superautorama.controller.podiumBody', {
@@ -524,7 +536,10 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
         extra.textContent = t('superautorama.controller.podiumNext');
         break;
     }
-    if ((screen === 'finished' || screen === 'dnf') && view.bestLapMs !== null) {
+    if (
+      (screen === 'finished' || screen === 'dnf' || screen === 'out') &&
+      view.bestLapMs !== null
+    ) {
       extra.hidden = false;
       extra.textContent = t('superautorama.controller.bestLap', { time: time(view.bestLapMs) });
     }

@@ -55,6 +55,7 @@ function race(settings: Partial<RaceSettings> = {}, players = [ana, bia]): Race 
       graceMs: 2000,
       throttleMode: 'analog',
       powerUps: false,
+      mode: 'laps',
       ...settings,
     },
     TRACK,
@@ -255,6 +256,7 @@ describe('race flow', () => {
         raceMs: lapMs(0) + lapMs(1),
         bestLapMs: lapMs(1),
         points: null,
+        outLap: null,
       },
     ]);
     expect(state.resultsEndTick).toBe(r.tick + RESULTS_TICKS);

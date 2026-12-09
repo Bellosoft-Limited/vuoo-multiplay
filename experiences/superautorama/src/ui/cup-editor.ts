@@ -13,6 +13,7 @@ import { createSavedTrackStore, savedTrackName } from './saved-tracks.js';
 import { BOARD_CSS, createTrackBoard, type BoardTrack } from './track-board.js';
 import {
   issueMessage,
+  difficultyOf,
   lanesOf,
   parseCupValue,
   toCupValue,
@@ -98,6 +99,7 @@ export function mountCupEditor(
     saved,
     createRenderer,
     lanes: () => lanesOf(context.getValues()),
+    difficulty: () => difficultyOf(context.getValues()),
     onPoints(points) {
       const round = selected === null ? undefined : rounds[selected];
       if (selected === null || round?.kind !== 'drawn') return;

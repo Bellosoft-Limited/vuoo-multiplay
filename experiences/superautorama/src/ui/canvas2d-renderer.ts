@@ -1,8 +1,9 @@
 // The only Renderer for now: the 2D canvas API (paths, circles, rounded rects, `setLineDash`, transforms), with no
-// dependency. It scales the 1600 × 900 virtual space to fit the host with letterboxing, honours devicePixelRatio
+// dependency. It scales the 1600 × 900 virtual space (or the scene's `view` of it) to fit the host with letterboxing,
+// honours devicePixelRatio
 // and caches runs of static layers (grass, track, bridges, scenery) as bitmaps, redrawn only when they change.
 import type { Renderer } from './renderer.js';
-import type { Layer, Scene, Shadow, Shape, Stroke } from './scene.js';
+import type { Layer, Scene, Shadow, Shape, Stroke, ViewRect } from './scene.js';
 
 type Context2d = CanvasRenderingContext2D;
 
@@ -131,6 +132,10 @@ function runsOf(layers: readonly Layer[]): { static: boolean; layers: Layer[] }[
   return runs;
 }
 
+/** The part of the space to fit: the scene's view, or the whole space when it has none (or an empty one). */
+const viewOf = ({ view, width, height }: Scene): ViewRect =>
+  view && view.width > 0 && view.height > 0 ? view : { x: 0, y: 0, width, height };
+
 const sameKey = (a: readonly (readonly Shape[])[], b: readonly (readonly Shape[])[]) =>
   a.length === b.length && a.every((shapes, i) => shapes === b[i]);
 
@@ -160,18 +165,25 @@ export function createCanvas2dRenderer(doc: Document): Renderer {
     const cssHeight = Math.max(host?.clientHeight ?? 0, 1);
     const width = Math.round(cssWidth * dpr);
     const height = Math.round(cssHeight * dpr);
-    const scale = Math.min(width / scene.width, height / scene.height);
+    const view = viewOf(scene);
+    const scale = Math.min(width / view.width, height / view.height);
     return {
       width,
       height,
       scale,
-      offsetX: (width - scene.width * scale) / 2,
-      offsetY: (height - scene.height * scale) / 2,
+      offsetX: (width - view.width * scale) / 2 - view.x * scale,
+      offsetY: (height - view.height * scale) / 2 - view.y * scale,
     };
   }
 
   function sameFit(a: Fit, b: Fit): boolean {
-    return a.width === b.width && a.height === b.height && a.scale === b.scale;
+    return (
+      a.width === b.width &&
+      a.height === b.height &&
+      a.scale === b.scale &&
+      a.offsetX === b.offsetX &&
+      a.offsetY === b.offsetY
+    );
   }
 
   function cachedRun(index: number, layers: Layer[], current: Fit): HTMLCanvasElement | null {
@@ -217,14 +229,15 @@ export function createCanvas2dRenderer(doc: Document): Renderer {
       ctx2d.globalAlpha = 1;
       ctx2d.fillStyle = scene.background;
       ctx2d.fillRect(0, 0, current.width, current.height);
-      // Clip to the virtual space, so shapes past its edge stay in the letterbox colour.
+      // Clip to the view, so shapes past its edge stay in the letterbox colour.
+      const view = viewOf(scene);
       ctx2d.save();
       ctx2d.beginPath();
       ctx2d.rect(
-        current.offsetX,
-        current.offsetY,
-        scene.width * current.scale,
-        scene.height * current.scale,
+        current.offsetX + view.x * current.scale,
+        current.offsetY + view.y * current.scale,
+        view.width * current.scale,
+        view.height * current.scale,
       );
       ctx2d.clip();
       runsOf(scene.layers).forEach((run, index) => {

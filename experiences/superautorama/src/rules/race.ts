@@ -1,7 +1,7 @@
-// The race state machine (GDD §2, §3, §8, §13, §14): seats and lanes, lobby → countdown → racing → results → lobby,
-// the end rules, ranking, best laps, the room leaderboard, power-ups when the room turns them on and, in a cup, the
-// rounds, their points and the podium. Pure: time is the integer step counter `tick` (60 per second),
-// advanced only by `stepRace`; the server adapter owns the clock, publishing and errors.
+// The race state machine (GDD §2, §3, §8, §13, §14, §15): seats and lanes, lobby → countdown → racing → results →
+// lobby, the end rules, ranking, best laps, the room leaderboard, power-ups when the room turns them on, the
+// elimination mode and, in a cup, the rounds, their points and the podium. Pure: time is the integer step counter
+// `tick` (60 per second), advanced only by `stepRace`; the server adapter owns the clock, publishing and errors.
 import {
   SUPERAUTORAMA_EVENTS,
   THROTTLE_MAX,
@@ -9,6 +9,7 @@ import {
   WIRE_SCALE,
   type BananaResolvedPayload,
   type CarDeslottedPayload,
+  type CarEliminatedPayload,
   type CupFinishedPayload,
   type CupWire,
   type CarStatus,
@@ -19,6 +20,7 @@ import {
   type PowerUpUsedPayload,
   type RaceAbortedPayload,
   type RaceFinishedPayload,
+  type RaceMode,
   type RacePhase,
   type RaceStartedPayload,
   type SuperautoramaPrivateState,
@@ -78,6 +80,8 @@ export interface RaceSettings {
   throttleMode: ThrottleMode;
   /** Power-ups (GDD §13) on or off. */
   powerUps: boolean;
+  /** `elimination` (GDD §15) ignores `laps`, `finish` and `graceMs`. */
+  mode: RaceMode;
 }
 
 interface Seat {
@@ -116,6 +120,9 @@ interface Car {
   offCause: DeslotCause | null;
   /** The player's line in the cup standings; `null` without a cup. Kept even after the player leaves. */
   standing: Standing | null;
+  /** Elimination mode: the lap the car was last across the line on, and when; `null` while it is in. */
+  outLap: number | null;
+  outTick: number | null;
 }
 
 interface Result {
@@ -127,6 +134,7 @@ interface Result {
   bestLapTicks: number | null;
   /** Cup points of this race; `null` without a cup. */
   points: number | null;
+  outLap: number | null;
 }
 
 interface BestLap {
@@ -199,7 +207,8 @@ export type RaceEvent =
   | { type: typeof SUPERAUTORAMA_EVENTS.powerUpAwarded; payload: PowerUpAwardedPayload }
   | { type: typeof SUPERAUTORAMA_EVENTS.powerUpUsed; payload: PowerUpUsedPayload }
   | { type: typeof SUPERAUTORAMA_EVENTS.bananaResolved; payload: BananaResolvedPayload }
-  | { type: typeof SUPERAUTORAMA_EVENTS.cupFinished; payload: CupFinishedPayload };
+  | { type: typeof SUPERAUTORAMA_EVENTS.cupFinished; payload: CupFinishedPayload }
+  | { type: typeof SUPERAUTORAMA_EVENTS.carEliminated; payload: CarEliminatedPayload };
 
 /** A command the race refuses now (`COMMAND_NOT_ALLOWED`). */
 export interface RaceRefusal {
@@ -376,7 +385,7 @@ export function removeParticipant(race: Race, participantId: string): void {
     if (inProgress(race)) {
       car.left = true;
       clearPowerUps(car.powerUps);
-      if (car.status !== 'fin') car.status = 'dnf';
+      if (car.status !== 'fin' && car.status !== 'out') car.status = 'dnf';
       race.heldLanes.add(car.lane);
     }
   }
@@ -439,6 +448,8 @@ export function startRace(race: Race): RaceEvent | RaceRefusal {
     powerUps: createCarPowerUps(),
     offCause: null,
     standing: cup?.standings.find((line) => line.participantId === seat.participantId) ?? null,
+    outLap: null,
+    outTick: null,
   }));
   race.bananas = [];
   return {
@@ -494,16 +505,19 @@ export function setThrottle(
 }
 
 /**
- * Race order of two cars: finished cars by finish time, then unfinished cars by distance, then cars whose player left.
- * Negative when `a` is ahead; 0 for a dead heat (same group, same finish step, same distance), which no lane breaks.
+ * Race order of two cars: finished cars by finish time, then unfinished cars by distance, then cars out of an
+ * elimination race (the last to go out first), then cars whose player left. Negative when `a` is ahead; 0 for a dead
+ * heat (same group, same finish step, same distance), which no lane breaks.
  */
 function compareCars(a: Car, b: Car): number {
-  const group = (car: Car) => (car.finishTick !== null ? 0 : car.left ? 2 : 1);
+  const group = (car: Car) =>
+    car.finishTick !== null ? 0 : car.outLap !== null ? 2 : car.left ? 3 : 1;
   const byGroup = group(a) - group(b);
   if (byGroup !== 0) return byGroup;
   if (a.finishTick !== null && b.finishTick !== null && a.finishTick !== b.finishTick) {
     return a.finishTick - b.finishTick;
   }
+  if (a.outLap !== null && b.outLap !== null && a.outLap !== b.outLap) return b.outLap - a.outLap;
   // Same step: whoever went further past the line crossed it first.
   return b.physics.s - a.physics.s;
 }
@@ -523,8 +537,18 @@ function positionsOf(race: Race): Map<Car, number> {
   );
 }
 
+/**
+ * Laps of the race. An elimination race puts one car out per lap until one is left, so it lasts one lap less than
+ * the cars on the grid (the seated players, before the start); a lone car races one lap.
+ */
+function lapsOf(race: Race): number {
+  if (race.settings.mode !== 'elimination') return race.settings.laps;
+  const grid = race.cars.length > 0 ? race.cars.length : race.seats.size;
+  return Math.max(1, grid - 1);
+}
+
 function lapsDone(race: Race, car: Car): number {
-  return Math.min(race.settings.laps, lapOf(car.physics.s, race.track.length));
+  return Math.min(lapsOf(race), lapOf(car.physics.s, race.track.length));
 }
 
 const racing = (car: Car) => car.status === 'run' || car.status === 'off';
@@ -651,11 +675,11 @@ function stepCars(race: Race, events: RaceEvent[]): void {
         lapMs: ticksToMs(lapTicks),
       },
     });
-    if (lap >= settings.laps) {
+    if (lap >= lapsOf(race)) {
       car.finishTick = race.tick;
       car.status = 'fin';
       clearPowerUps(car.powerUps);
-      if (settings.finish === 'grace' && race.graceEndTick === null) {
+      if (settings.mode === 'laps' && settings.finish === 'grace' && race.graceEndTick === null) {
         race.graceEndTick = race.tick + msToTicks(settings.graceMs);
       }
     } else {
@@ -665,6 +689,65 @@ function stepCars(race: Race, events: RaceEvent[]): void {
   // Places are taken once every lap of the step is counted, so cars that crossed together are ranked together.
   const places = new Map(drawing.map((car) => [car, placeOf(race, car)]));
   for (const car of drawing) award(race, car, places.get(car) ?? 'leader', events);
+}
+
+/** Cars still in an elimination race: not out, and their player still in the room. */
+const stillIn = (race: Race): Car[] => race.cars.filter((car) => car.outLap === null && !car.left);
+
+/**
+ * The car that crossed the line last, among cars that have all completed the lap being judged: the one with the least
+ * distance. Cars level there are picked by the race's generator, so no lane is the usual loser.
+ */
+function lastAcross(race: Race, cars: readonly Car[]): Car | undefined {
+  const least = Math.min(...cars.map((car) => car.physics.s));
+  const tied = cars.filter((car) => car.physics.s === least);
+  return tied.length > 1 ? tied[Math.floor(nextRandom(race.rng) * tied.length)] : tied[0];
+}
+
+/**
+ * Elimination mode (GDD §15), after the cars of a step have moved: once every car still in but one has completed the
+ * next lap to judge, that one is out; when they all completed it in the same step, the one furthest back is. Each lap
+ * puts out one car until one is left; that car has won, and finishes now if it has not crossed the last line yet.
+ */
+function eliminate(race: Race, events: RaceEvent[]): void {
+  if (race.settings.mode !== 'elimination' || race.cars.length < 2) return;
+  for (;;) {
+    const cars = stillIn(race);
+    if (cars.length < 2) break;
+    const lap = race.cars.filter((car) => car.outLap !== null).length + 1;
+    const behind = cars.filter((car) => lapOf(car.physics.s, race.track.length) < lap);
+    if (behind.length > 1) break;
+    const out = behind[0] ?? lastAcross(race, cars);
+    if (!out) break;
+    knockOut(race, out, lap, cars.length, events);
+  }
+  const [survivor, ...others] = stillIn(race);
+  if (survivor && others.length === 0 && survivor.finishTick === null) {
+    survivor.finishTick = race.tick;
+    survivor.status = 'fin';
+    clearPowerUps(survivor.powerUps);
+  }
+}
+
+function knockOut(race: Race, car: Car, lap: number, position: number, events: RaceEvent[]): void {
+  car.outLap = lap;
+  car.outTick = race.tick;
+  car.status = 'out';
+  // A car that crossed the last line on the same step as the winner, just behind it, did not finish.
+  car.finishTick = null;
+  car.physics.warn = false;
+  clearPowerUps(car.powerUps);
+  race.bananas = race.bananas.filter((banana) => banana.lane !== car.lane);
+  events.push({
+    type: SUPERAUTORAMA_EVENTS.carEliminated,
+    payload: {
+      raceId: race.raceId,
+      participantId: car.participantId,
+      lane: car.lane,
+      lap,
+      position,
+    },
+  });
 }
 
 /**
@@ -706,17 +789,21 @@ export function usePowerUp(race: Race, participantId: string): RaceEvent | RaceR
  * for less than `DISCONNECT_GRACE_TICKS`.
  */
 function holdsRaceOpen(race: Race, car: Car): boolean {
-  if (car.status === 'fin' || car.left) return false;
+  if (car.status === 'fin' || car.status === 'out' || car.left) return false;
   const seat = race.seats.get(car.participantId);
   if (!seat) return false;
   if (seat.online || seat.offlineSinceTick === null) return true;
   return race.tick - seat.offlineSinceTick < DISCONNECT_GRACE_TICKS;
 }
 
-/** The end rule (GDD §3), for every rule: cars that no longer hold the race open never keep it going. */
+/**
+ * The end rule (GDD §3), for every rule: cars that no longer hold the race open never keep it going. An elimination
+ * race (GDD §15) has no end rule: it ends when its winner is the only car left.
+ */
 function raceOver(race: Race): boolean {
   const holding = race.cars.filter((car) => holdsRaceOpen(race, car));
   if (holding.length === 0) return true;
+  if (race.settings.mode === 'elimination') return false;
   switch (race.settings.finish) {
     case 'first':
       return race.cars.some((car) => car.status === 'fin');
@@ -774,7 +861,7 @@ function finishRace(race: Race): RaceEvent {
   race.bananas = [];
   const positions = positionsOf(race);
   race.results = ranking(race).map((car) => {
-    if (car.status !== 'fin') car.status = 'dnf';
+    if (car.status !== 'fin' && car.status !== 'out') car.status = 'dnf';
     car.physics.warn = false;
     clearPowerUps(car.powerUps);
     const position = positions.get(car) ?? race.cars.length;
@@ -786,6 +873,7 @@ function finishRace(race: Race): RaceEvent {
       raceTicks: car.finishTick === null ? null : car.finishTick - goTick,
       bestLapTicks: car.bestLapTicks,
       points: race.cup ? roundPoints(position, car.left) : null,
+      outLap: car.outLap,
     };
   });
   scoreRound(race, positions);
@@ -803,6 +891,7 @@ function finishRace(race: Race): RaceEvent {
         raceMs: row.raceTicks === null ? null : ticksToMs(row.raceTicks),
         bestLapMs: row.bestLapTicks === null ? null : ticksToMs(row.bestLapTicks),
         points: row.points,
+        outLap: row.outLap,
       })),
     },
   };
@@ -892,6 +981,7 @@ export function stepRace(race: Race): RaceEvent[] {
       break;
     case 'racing':
       stepCars(race, events);
+      eliminate(race, events);
       if (raceOver(race)) events.push(finishRace(race));
       break;
     case 'results':
@@ -932,7 +1022,7 @@ export function publicStateOf(race: Race): SuperautoramaPublicState {
     goTick: race.goTick,
     graceEndTick: race.graceEndTick,
     resultsEndTick: race.resultsEndTick,
-    laps: race.settings.laps,
+    laps: lapsOf(race),
     seats: [...race.seats.values()]
       .sort((a, b) => a.lane - b.lane)
       .map((seat) => ({
@@ -959,6 +1049,7 @@ export function publicStateOf(race: Race): SuperautoramaPublicState {
       powerUp: car.powerUps.held,
       shieldTicks: car.powerUps.shieldTicks,
       boostTicks: car.powerUps.boostTicks,
+      outTick: car.outTick,
     })),
     bananas: race.bananas.map((banana) => ({
       lane: banana.lane,
@@ -974,6 +1065,7 @@ export function publicStateOf(race: Race): SuperautoramaPublicState {
             raceMs: row.raceTicks === null ? null : ticksToMs(row.raceTicks),
             bestLapMs: row.bestLapTicks === null ? null : ticksToMs(row.bestLapTicks),
             points: row.points,
+            outLap: row.outLap,
           }))
         : null,
     bestLaps: bestLapsOf(race).map((entry) => ({
@@ -1027,11 +1119,12 @@ export function privateStateOf(
     waitingPosition: waitingIndex >= 0 ? waitingIndex + 1 : null,
     inRace: car !== undefined,
     lap: car ? lapsDone(race, car) : 0,
-    laps: race.settings.laps,
+    laps: lapsOf(race),
     position,
     status: car ? car.status : null,
     penaltyTicks: car?.physics.off ? car.physics.penaltyTicks : 0,
     offCause: car?.physics.off ? car.offCause : null,
+    outLap: car?.outLap ?? null,
     powerUp: car?.powerUps.held ?? null,
     shieldTicks: car?.powerUps.shieldTicks ?? 0,
     boostTicks: car?.powerUps.boostTicks ?? 0,

@@ -199,6 +199,13 @@ export function createWebAudioSoundBoard(win: (Window & typeof globalThis) | nul
       noise(at + 0.22, 0.45, { filter: 'lowpass', from: 1200, to: 150, gain: 0.5 });
       tone(140, at + 0.22, 0.3, { type: 'sine', to: 40, gain: 0.45 });
     },
+    eliminated: (at) => {
+      // A falling "wah-wah-wah-waaah": the last car across the line is out.
+      [392, 370, 349].forEach((note, index) => {
+        tone(note, at + index * 0.28, 0.26, { type: 'sawtooth', to: note * 0.97, gain: 0.14 });
+      });
+      tone(330, at + 0.84, 0.8, { type: 'sawtooth', to: 247, gain: 0.14 });
+    },
     bananaSlip: (at) => {
       tone(300, at, 0.15, { type: 'sine', to: 900, gain: 0.32 });
       tone(900, at + 0.15, 0.25, { type: 'sine', to: 200, gain: 0.32 });
