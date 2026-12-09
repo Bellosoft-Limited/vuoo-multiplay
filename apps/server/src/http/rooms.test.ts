@@ -1,4 +1,6 @@
-import type { RoomId } from '@vuoo/domain';
+import type { RoomHostActionsResponse } from '@vuoo/contracts';
+import type { RoomId, UserId } from '@vuoo/domain';
+import { BUILT_IN_LEVELS } from '@vuoo/firewater';
 import type { FastifyInstance } from 'fastify';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -12,9 +14,12 @@ const PASSWORD = 'strong-password-123';
 const ROOM_A = '019a0000-0000-7000-8000-00000000a001' as RoomId;
 const ROOM_A_OLDER = '019a0000-0000-7000-8000-00000000a002' as RoomId;
 const ROOM_B = '019a0000-0000-7000-8000-00000000b001' as RoomId;
+const ROOM_FIREWATER = '019a0000-0000-7000-8000-00000000a003' as RoomId;
 const MISSING = '019a0000-0000-7000-8000-00000000ffff';
 
 let app: FastifyInstance;
+let roomRepository: InMemoryRoomRepository;
+let adminA: UserId;
 let cookieA: string;
 let cookieB: string;
 
@@ -51,6 +56,8 @@ beforeEach(async () => {
   if (!a.ok || !b.ok) throw new Error('failed to create users');
 
   const rooms = new InMemoryRoomRepository();
+  roomRepository = rooms;
+  adminA = a.id;
   await rooms.insertRoom(
     newRoom({ id: ROOM_A, createdBy: a.id, publicCode: 'AAA234', name: 'Room A' }),
   );
@@ -142,5 +149,72 @@ describe('GET /api/v1/admin/rooms/:roomId', () => {
       cookies: { [ADMIN_SESSION_COOKIE]: cookieB },
     });
     expect(response.statusCode).toBe(404);
+  });
+});
+
+describe('GET /api/v1/admin/rooms/:roomId/host-actions (ADR-0020)', () => {
+  beforeEach(async () => {
+    // A Fire x Water room with one level of the creator's own, after the ten built-in ones.
+    await roomRepository.insertRoom(
+      newRoom({
+        id: ROOM_FIREWATER,
+        createdBy: adminA,
+        publicCode: 'AAA236',
+        name: 'Fire x Water A',
+        experienceKey: 'vuoo.firewater',
+        experienceConfig: {
+          startLevel: '1',
+          hearts: 3,
+          customLevels: [{ ...structuredClone(BUILT_IN_LEVELS[0]), id: 'mine', name: 'Lava Leap' }],
+        },
+      }),
+    );
+  });
+
+  it('gives the owner the game’s host actions, a list with the options of this room’s configuration', async () => {
+    const response = await get(`/api/v1/admin/rooms/${ROOM_FIREWATER}/host-actions`, cookieA);
+    expect(response.statusCode).toBe(200);
+    const { hostActions } = response.json<RoomHostActionsResponse>();
+    expect(hostActions.map((action) => action.command)).toEqual([
+      'firewater.level.start',
+      'firewater.level.next',
+      'firewater.level.restart',
+      'firewater.level.play',
+    ]);
+    const play = hostActions.at(-1);
+    expect(play?.choice).toEqual({ label: 'firewater.admin.chooseLevel' });
+    expect(play?.options?.map((option) => option.value)).toEqual(
+      Array.from({ length: 11 }, (_, index) => String(index + 1)),
+    );
+    expect(play?.options?.at(-1)).toEqual({
+      value: '11',
+      label: 'firewater.level.title',
+      params: { number: 11, name: 'Lava Leap' },
+    });
+  });
+
+  it('gives a room of a game without host actions none', async () => {
+    const response = await get(`/api/v1/admin/rooms/${ROOM_A}/host-actions`, cookieA);
+    expect(response.json()).toEqual({ hostActions: [] });
+  });
+
+  it('answers another administrator as if the room did not exist (ADR-0003)', async () => {
+    const otherAdmin = await get(`/api/v1/admin/rooms/${ROOM_FIREWATER}/host-actions`, cookieB);
+    const missing = await get(`/api/v1/admin/rooms/${MISSING}/host-actions`, cookieB);
+    for (const response of [otherAdmin, missing]) {
+      expect(response.statusCode).toBe(404);
+      expect(response.json()).toMatchObject({ code: 'ROOM_NOT_FOUND' });
+    }
+    expect(otherAdmin.body).toBe(missing.body);
+    const malformed = await get('/api/v1/admin/rooms/not-an-id/host-actions', cookieA);
+    expect(malformed.statusCode).toBe(404);
+  });
+
+  it('needs a signed-in administrator', async () => {
+    const response = await app.inject({
+      method: 'GET',
+      url: `/api/v1/admin/rooms/${ROOM_FIREWATER}/host-actions`,
+    });
+    expect(response.statusCode).toBe(401);
   });
 });

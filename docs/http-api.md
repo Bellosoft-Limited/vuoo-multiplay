@@ -30,6 +30,7 @@ the realtime channel (`/realtime`) is described in [realtime-protocol.md](realti
 | GET | `/api/v1/admin/rooms` | The session user's rooms, newest first |
 | GET | `/api/v1/admin/rooms/:roomId` | `200` with the room or `404 ROOM_NOT_FOUND` |
 | PATCH | `/api/v1/admin/rooms/:roomId` | Body `{"visibility":"public"\|"private"}`. `200` with the room; `409 INVALID_STATE_TRANSITION` for a room that is no longer open |
+| GET | `/api/v1/admin/rooms/:roomId/host-actions` | `200 {"hostActions":[{"command","label","confirm"?,"choice"?,"options"?}]}`: the game's host actions for this room (ADR-0020); an action with a `choice` carries `options` (`[{"value","label","params"?}]`) from the room's configuration, and one without options is left out; `[]` for a room whose stored configuration the game's schema refuses. `404 ROOM_NOT_FOUND` for another user's room |
 | GET | `/api/v1/admin/rooms/:roomId/join-link` | `200 {"publicCode","joinUrl"}`: the public join URL (`PUBLIC_CONTROLLER_URL?code=…`), used for the QR Code; holds no credential |
 | POST | `/api/v1/admin/rooms/:roomId/open` · `/restart` | Opens the room, or ends the current session and opens the next one. `200 {"room","session"}` |
 | POST | `/api/v1/admin/rooms/:roomId/close` · `/archive` | Closes or archives the room. `200 {"room"}`; the session ends and its credentials are revoked |
