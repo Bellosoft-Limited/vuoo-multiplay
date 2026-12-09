@@ -18,6 +18,7 @@ import { el } from './dom.js';
 import { effectsFor } from './controller-model.js';
 import { previewPreference, soundPreference } from './preferences.js';
 import { createSound } from './sound.js';
+import { createReactionBar, createReactionFeed } from './components/reactions.js';
 import { renderLobby } from './screens/lobby.js';
 import { renderMatch } from './screens/match.js';
 import { CSS } from './styles.js';
@@ -35,7 +36,9 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   style.textContent = CSS;
   const root = el(doc, 'div', 'vm-root');
   root.dataset.testid = 'tictaccrazy-controller';
-  element.append(style, root);
+  // Reactions of other players: one feed for the whole life of the screen, so a chip outlives the next render.
+  const reactionFeed = createReactionFeed(doc);
+  element.append(style, root, reactionFeed.node);
 
   const actions: Actions = {
     chooseSide: (side) => {
@@ -49,6 +52,9 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     },
     chooseBotLevel: (seat, level) => {
       void context.sendCommand(GAME_COMMANDS.setBotLevel, { seat, level });
+    },
+    sendReaction: (reaction) => {
+      void context.sendCommand(GAME_COMMANDS.sendReaction, { reaction });
     },
     push: (edge: Edge, index: number) => {
       void context.sendCommand(GAME_COMMANDS.push, { edge, index });
@@ -183,6 +189,8 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     if (!isPlayer && viewer.isHost) {
       nodes.push(el(doc, 'p', 'vm-muted', t('tictaccrazy.game.hostOnly')));
     }
+    reactionFeed.update(state, t);
+    if (state && isPlayer) nodes.push(createReactionBar(doc, { t, onSend: actions.sendReaction }));
     const mine = snapshot.privateState?.side ?? null;
     root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}`;
     root.replaceChildren(...nodes);
@@ -196,6 +204,7 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     clearInterval(tick);
     doc.defaultView?.removeEventListener('keydown', onKeyDown);
     unsubscribe();
+    reactionFeed.dispose();
     style.remove();
     root.remove();
   };

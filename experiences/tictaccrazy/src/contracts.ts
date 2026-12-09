@@ -52,6 +52,8 @@ export const GAME_COMMANDS = {
   setBotLevel: 'tictaccrazy.bot.level',
   /** Remove the last bot added to a side in the lobby: the game host. */
   removeBot: 'tictaccrazy.bot.remove',
+  /** Show a quick reaction to the whole room, at most one every 2 s per player. */
+  sendReaction: 'tictaccrazy.reaction.send',
 } as const;
 
 export const GAME_EVENTS = {
@@ -117,6 +119,18 @@ export const botLevelPayloadSchema = z.strictObject({
     .max(MAX_BOARD_SIZE * 4),
   level: z.enum(BOT_LEVELS),
 });
+
+/** The quick reactions, fixed so there is no free text to moderate. */
+export const REACTIONS = ['like', 'wow', 'laugh', 'fire', 'oops', 'nice'] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
+/** The least time between two reactions of the same player. */
+export const REACTION_COOLDOWN_MS = 2_000;
+/** How long a screen shows a reaction. */
+export const REACTION_SHOWN_MS = 3_000;
+
+/** `tictaccrazy.reaction.send`: one of the fixed reactions. */
+export const reactionPayloadSchema = z.strictObject({ reaction: z.enum(REACTIONS) });
 
 /** `tictaccrazy.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
@@ -217,6 +231,11 @@ export interface GamePublicState {
   pushStyle: PushStyle;
   /** The last move applied in the current match. */
   lastMove: MoveMadePayload | null;
+  /**
+   * The last reaction of each player who sent one; `n` grows with every reaction, so a screen shows it once when
+   * `n` changes and not again on later states.
+   */
+  reactions: { seat: number; reaction: Reaction; n: number }[];
   /** In the lobby, why the match cannot start yet; `null` when it can. */
   startRefusal: StartRefusal | null; /** Why the lobby was reached without the host asking (a match ended by inactivity); `null` otherwise. */
   notice: 'INACTIVITY' | null;

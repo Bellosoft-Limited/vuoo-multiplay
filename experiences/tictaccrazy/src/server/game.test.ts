@@ -84,6 +84,12 @@ const place = (participantId: string, cell: number): ExperienceCommand => ({
   actor: { role: 'participant', participantId },
   payload: { cell },
 });
+const react = (participantId: string, reaction: string): ExperienceCommand => ({
+  type: 'tictaccrazy.reaction.send',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { reaction },
+});
 const setSize = (participantId: string, size: 3 | 4 | 5): ExperienceCommand => ({
   type: 'tictaccrazy.size.set',
   commandId: id(),
@@ -1479,5 +1485,43 @@ describe('no third move in a row on the same entry', () => {
   it('publishes no blocked entry in the lobby', async () => {
     const { pub } = await opened();
     expect(pub().blockedEntries).toEqual([]);
+  });
+});
+
+describe('quick reactions', () => {
+  it('publishes the last reaction of each player, in the lobby and in a match', async () => {
+    const { game, pub, clock } = await opened();
+    expect(pub().reactions).toEqual([]);
+    await game.handleCommand(react(ANA.participantId, 'fire'));
+    expect(pub().reactions).toEqual([{ seat: 0, reaction: 'fire', n: 1 }]);
+    clock.ms += 2_000;
+    await game.handleCommand(react(BIA.participantId, 'wow'));
+    clock.ms += 2_000;
+    await game.handleCommand(react(ANA.participantId, 'laugh'));
+    expect(pub().reactions).toEqual([
+      { seat: 0, reaction: 'laugh', n: 3 },
+      { seat: 1, reaction: 'wow', n: 2 },
+    ]);
+  });
+
+  it('allows one reaction every 2 seconds per player, and others react meanwhile', async () => {
+    const { game, pub, clock } = await opened();
+    await game.handleCommand(react(ANA.participantId, 'fire'));
+    clock.ms += 1_999;
+    await expect(game.handleCommand(react(ANA.participantId, 'wow'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(react(BIA.participantId, 'wow'));
+    clock.ms += 1;
+    await game.handleCommand(react(ANA.participantId, 'wow'));
+    expect(pub().reactions.find((reaction) => reaction.seat === 0)?.reaction).toBe('wow');
+  });
+
+  it('does not let a bot react', async () => {
+    const room = await opened(0, [ANA]);
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    await expect(room.game.handleCommand(react('bot-1', 'fire'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
   });
 });

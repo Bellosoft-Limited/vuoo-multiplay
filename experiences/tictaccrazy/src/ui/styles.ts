@@ -9,6 +9,7 @@ import { STEPPER_CSS } from './components/stepper.js';
 import { TOGGLE_CSS } from './components/toggle.js';
 import { PANEL_CSS } from './components/panel.js';
 import { CONFIRM_DIALOG_CSS } from './components/confirm-dialog.js';
+import { REACTIONS_CSS } from './components/reactions.js';
 import { TIMER_CSS } from './components/timer.js';
 import { LOBBY_CSS } from './screens/lobby.js';
 import { MATCH_CSS } from './screens/match.js';
@@ -25,6 +26,7 @@ export const CSS = [
   TIMER_CSS,
   SCOREBOARD_CSS,
   TOGGLE_CSS,
+  REACTIONS_CSS,
   STEPPER_CSS,
   MOVES_LEFT_CSS,
   BOARD_CSS,

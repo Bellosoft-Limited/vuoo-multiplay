@@ -26,6 +26,7 @@ const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   game: 'push',
   vanishing: null,
   blockedEntries: [],
+  reactions: [],
   pushStyle: 'classic',
   series: null,
   turnSeconds: null,
@@ -1799,5 +1800,51 @@ describe('an entry used twice in a row', () => {
     const { context } = harness(player, playing(), hostPrivate);
     mountGameController(document.body, context);
     expect(entry()?.disabled).toBe(false);
+  });
+});
+
+describe('quick reactions', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true };
+  const feed = () => [...document.querySelectorAll('.vm-reaction-chip')].map((n) => n.textContent);
+
+  it('offers the six reactions to a player and sends the one tapped, in the lobby and in a match', () => {
+    for (const state of [lobby(), playing()]) {
+      document.body.replaceChildren();
+      const { context, sendCommand } = harness(player, state, hostPrivate);
+      mountGameController(document.body, context);
+      const buttons = document.querySelectorAll<HTMLButtonElement>('[data-reaction]');
+      expect(buttons).toHaveLength(6);
+      document.querySelector<HTMLButtonElement>('[data-reaction="fire"]')?.click();
+      expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.reaction.send', { reaction: 'fire' });
+    }
+  });
+
+  it('shows no reaction bar to the screen of someone without a seat', () => {
+    const { context } = harness({ participantId: null, isHost: true }, lobby(), null);
+    mountGameController(document.body, context);
+    expect(document.querySelector('[data-reaction]')).toBeNull();
+  });
+
+  it('shows a reaction that arrives with the name of who sent it for 3 seconds, and not one already there', () => {
+    vi.useFakeTimers();
+    try {
+      const { context, update } = harness(
+        player,
+        playing({ reactions: [{ seat: 1, reaction: 'laugh', n: 1 }] }),
+        hostPrivate,
+      );
+      mountGameController(document.body, context);
+      // The reaction that was already in the first state is not shown again.
+      expect(feed()).toEqual([]);
+      update({ publicState: playing({ reactions: [{ seat: 1, reaction: 'fire', n: 2 }] }) });
+      expect(feed()).toEqual(['Bia 🔥']);
+      // The same reaction in a later state does not repeat.
+      update({ publicState: playing({ reactions: [{ seat: 1, reaction: 'fire', n: 2 }] }) });
+      expect(feed()).toEqual(['Bia 🔥']);
+      vi.advanceTimersByTime(3_000);
+      expect(feed()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

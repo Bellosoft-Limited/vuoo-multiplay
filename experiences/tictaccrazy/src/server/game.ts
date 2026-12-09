@@ -12,10 +12,12 @@ import {
 import {
   GAME_COMMANDS,
   GAME_EVENTS,
+  REACTION_COOLDOWN_MS,
   type GameConfiguration,
   type GamePrivateState,
   type GamePublicState,
   type MoveMadePayload,
+  type Reaction,
 } from '../contracts.js';
 import {
   DEFAULT_BOT_LEVEL,
@@ -139,6 +141,9 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   /** The pause before a bot plays; cancelled with the turn timer. */
   let cancelBot: (() => void) | null = null;
   let botCount = 0;
+  /** The last reaction of each person and when it was sent, for the cooldown and the public state. */
+  const reactionOf = new Map<string, { reaction: Reaction; n: number; at: number }>();
+  let reactionCount = 0;
   /** Identifies the timer in force, so one that already fired or was cancelled does nothing. */
   let timerId = 0;
 
@@ -234,6 +239,10 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
         match?.status === 'playing' && match.game === 'ghost' && mover
           ? vanishingCell(match.marks, mover.team, match.size)
           : null,
+      reactions: [...players.keys()].flatMap((id, seat) => {
+        const last = reactionOf.get(id);
+        return last ? [{ seat, reaction: last.reaction, n: last.n }] : [];
+      }),
       blockedEntries:
         match?.status === 'playing' && match.game === 'push' && mover
           ? blockedEntries(match, mover.team)
@@ -537,6 +546,20 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await commitMove(participantId, { kind: 'push', entry });
   }
 
+  async function sendReaction(command: ExperienceCommand): Promise<void> {
+    const participantId = requireParticipant(command);
+    if (players.get(participantId)?.bot)
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'bots do not react');
+    const { reaction } = command.payload as { reaction: Reaction };
+    const last = reactionOf.get(participantId);
+    if (last && now() - last.at < REACTION_COOLDOWN_MS) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'too many reactions');
+    }
+    reactionCount += 1;
+    reactionOf.set(participantId, { reaction, n: reactionCount, at: now() });
+    await publish();
+  }
+
   async function placeMarkCommand(command: ExperienceCommand): Promise<void> {
     const participantId = requireParticipant(command);
     if (!match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'no match running');
@@ -640,6 +663,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return setMoveLimit(command);
         case GAME_COMMANDS.setGame:
           return setGame(command);
+        case GAME_COMMANDS.sendReaction:
+          return sendReaction(command);
         case GAME_COMMANDS.place:
           return placeMarkCommand(command);
         case GAME_COMMANDS.addBot:
@@ -669,6 +694,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     async participantLeft(participantId) {
       const wasPlaying = match?.order.some((seatOf) => seatOf.id === participantId) ?? false;
       players.delete(participantId);
+      reactionOf.delete(participantId);
       if (wasPlaying) {
         disarmTimer();
         match = null;
