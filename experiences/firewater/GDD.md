@@ -271,8 +271,9 @@ The exact layouts are drawn during implementation and reviewed in playtests (O2)
   water with waves, acid green and bubbling), levers and buttons (each in its own colour), movers (platforms and
   gates alike: a steel block striped in the colours of the levers and buttons that drive it, with a light per device
   that glows while it is on, and arrows on the block, ▲▼ or ◀▶, for the ways it travels, the one it is going
-  lit; nothing in the scenery marks its path), gems (angular for Fire, round for Water), doors with their gem count,
-  and the characters (a flame and a droplet with faces, turned toward where they move).
+  lit; nothing in the scenery marks its path), gems (angular for Fire, round for Water), doors with their gem count
+  (arched gateways drawn wider and taller than their 1 × 2 cells, so a character fits in the doorway), and the
+  characters (a flame and a droplet with faces, turned toward where they move).
 - Interpolates the published states about 80 ms in the past for smooth motion (as Stackles does).
 - HUD: the timer bar at the top, as in the mock, with the seconds left; for each player the element icon, nickname,
   hearts and gems x/y.
