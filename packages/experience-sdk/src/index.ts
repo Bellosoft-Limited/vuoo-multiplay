@@ -10,7 +10,10 @@ export {
   type ExperienceCapability,
   type ExperienceManifest,
   type ExperiencePresentation,
+  type HostAction,
+  type HostActionOption,
   type PresentationDisplay,
+  type RoomHostAction,
 } from '@vuoo/contracts';
 
 export type {
@@ -48,5 +51,6 @@ export {
   ExperienceDefinitionError,
   type ExperienceRegistry,
 } from './registry.js';
+export { hostActionOptionsOf, roomHostActions } from './host-actions.js';
 export { CONFIG_EDITOR_META_KEY } from './config-editor-name.js';
 export { CONFIG_OPTION_LABELS_META_KEY } from './config-labels.js';

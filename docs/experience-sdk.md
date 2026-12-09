@@ -1,6 +1,6 @@
 # Experience SDK
 
-The integration contract between the platform and pluggable experiences (games). Current SDK version: **1.6**
+The integration contract between the platform and pluggable experiences (games). Current SDK version: **1.7**
 (`SDK_VERSION` in `packages/contracts/src/sdk.ts`). §19 is the checklist for connecting a new game; TypeShot (§20)
 and Stackles (§21) are the reference implementations.
 
@@ -29,7 +29,7 @@ configured, started, paused, stopped and removed without changing the multiplaye
 | Experience Runtime | Load and run an experience instance; mediate calls to the SDK |
 | Experience | Implement the rules, state and behaviour of the activity |
 | Room settings (platform) | Visibility, join link and QR Code, Display pairing, restart, close and the game's declared host actions; never implemented by experiences (ADR-0008) |
-| Game controls (platform) | The game's declared host actions on the creator's big screen, under "back"; never implemented by experiences (ADR-0019) |
+| Game controls (platform) | The game's declared host actions on the creator's big screen, under "back"; never implemented by experiences (ADR-0019, ADR-0020) |
 | Display | Present the shared view (when `presentation.display` is not `none`) |
 | Controller | Send individual commands and present the participant's interface (the phone) |
 | Experience SDK | Define types, interfaces, events and integration utilities |
@@ -48,7 +48,7 @@ Example (TypeShot, `experiences/typeshot/src/index.ts`; the real manifest is a T
   key: 'vuoo.typeshot',
   name: 'TypeShot',
   version: '0.1.0',
-  sdkVersion: SDK_VERSION, // '1.6'
+  sdkVersion: SDK_VERSION, // '1.7'
   locales: ['pt-BR'],
   catalog: {
     title: 'typeshot.catalog.title',
@@ -112,12 +112,25 @@ Fields:
   - `creator` — the screen the room's creator sees on "Open": `display` (the big screen, shown in the creator's own
     window over the host connection) or `controller` (the phone entrypoint, with `context.viewer.isHost`). Default:
     `display` unless `presentation.display` is `none`. `creatorScreenOf(presentation)` reads it.
-- `hostActions` (optional, ADR-0008, ADR-0019): up to 8 game commands offered in the room settings (⚙) and, when
-  the creator's screen is the big screen, in its Game controls. Each is
-  `{ command, label, confirm?: { title, description, action } }`; `command` must be declared with the `host` actor
-  and an empty payload (`{}`), otherwise `INVALID_MANIFEST`; the texts are keys of the experience catalogs. The
-  platform renders them and sends the command on a host connection; the experience refuses it with
-  `COMMAND_NOT_ALLOWED` when it does not apply now.
+- `hostActions` (optional, ADR-0008, ADR-0019, ADR-0020): up to 8 game commands offered in the room settings (⚙)
+  and, when the creator's screen is the big screen, in its Game controls. Each is
+  `{ command, label, confirm?: { title, description, action }, choice?: { label } }`; the texts are keys of the
+  experience catalogs. `command` must be declared with the `host` actor, otherwise `INVALID_MANIFEST`.
+  - Without `choice` the platform sends the command with an empty payload, which its schema must accept.
+  - With `choice` (ADR-0020) the platform shows a list of the room's options beside the action's button and sends the
+    chosen one as `{ choice: value }`; `choice.label` names the list for screen readers and is not shown. The options
+    come from the definition's `hostActionOptions(configuration)`: `{ [command]: [{ value, label, params? }] }`, at
+    most 50 per action, from the room's configuration as `configurationSchema` parses it (defaults applied); a room
+    whose stored configuration the schema refuses is offered no host action. `label` is a key of the experience
+    catalogs and `params` (strings and numbers) fill it, so content such as a name the creator typed shows as typed.
+    At registration the options of the default configuration must have labels in the experience namespace and values
+    the payload schema accepts (`manifest.hostActions.<n>.choice`); for a room, an action whose options break these
+    rules, or that has none, is left out.
+
+  The platform renders them and sends the command on a host connection; the experience refuses it with
+  `COMMAND_NOT_ALLOWED` when it does not apply now. The server gives a room's actions with their options to its owner
+  (`GET /api/v1/admin/rooms/:roomId/host-actions`, [http-api.md](http-api.md)); `roomHostActions(definition,
+  configuration)` builds them.
 - `capabilities`: required features (§11).
 - `entrypoints`: references to the implementations per context. `server` and `controller` always; `display` if, and
   only if, `presentation.display` is not `none`. Game host actions are `hostActions`, not an entrypoint.
@@ -127,7 +140,8 @@ Every open room runs its game and accepts players while a seat is free (ADR-0008
 The manifest is declarative metadata; it must not be treated as a security proof of the executable code.
 
 **Implementation:** the manifest schema lives in `contracts` (`experienceManifestSchema`). An experience is declared
-with `defineExperience({ manifest, configurationSchema, commands, events, create })` from `experience-sdk`
+with `defineExperience({ manifest, configurationSchema, commands, events, hostActionOptions?, create })` from
+`experience-sdk`
 (`packages/experience-sdk/src/definition.ts`); `configurationSchema` is a Zod schema next to the manifest, not JSON
 inside it. The join and start rules of the presentation are pure functions in `packages/contracts`
 (`experience/presentation.ts`): `seatLimit`, `joinRefusal` and `startRefusal`, used by the server use cases, the
@@ -323,7 +337,8 @@ Who sees what:
 | A paired big screen | Pairing code (room settings) | Display |
 
 Game controls for the creator are `hostActions`, in the room settings (⚙) and in Game controls on the creator's big
-screen, where an action without `confirm` runs on one click (ADR-0019); generic room controls (visibility, QR Code,
+screen, where an action without `confirm` runs on one click (ADR-0019) and an action with a `choice` shows the room's
+options as a list beside its button (ADR-0020); generic room controls (visibility, QR Code,
 pairing, restart, close) are the platform's. The interfaces never hold the authority over rules or results.
 Host actions go through the platform's authorization (host rights from the credential).
 

@@ -1,7 +1,7 @@
 # 0008 — Experience presentation; an open room runs its game
 
 Status: Accepted; the `optional` value of `presentation.display` superseded by 0016; where host actions are shown
-superseded by 0019
+superseded by 0019; the empty payload of host actions superseded by 0020
 Date: 2026-11-29
 
 ## Context

@@ -7,9 +7,11 @@ import {
   SDK_VERSION,
   type ExperienceCapability,
   type ExperienceManifest,
+  type HostActionOption,
 } from '@vuoo/contracts';
 import type { z } from 'zod';
 
+import { hostActionOptionsOf } from './host-actions.js';
 import type { Experience, ExperienceActor } from './types.js';
 
 /** Configuration persisted in `Room.experience_config` (jsonb): always an object. */
@@ -59,6 +61,12 @@ export interface ExperienceDefinition<
   commands: ExperienceCommandDefinitions;
   /** Publishable events; the Runtime rejects `emit` of a type outside this list (ADR-0007). */
   events: ExperienceEventDefinitions;
+  /**
+   * The options of each host action with a `choice`, by command, for a room with this configuration (ADR-0020). Pure:
+   * the server calls it with the room's validated configuration whenever the room settings or Game controls open.
+   * Required when a host action has a choice.
+   */
+  hostActionOptions?(configuration: TConfig): Readonly<Record<string, readonly HostActionOption[]>>;
   /**
    * New instance, without side effects: nothing starts before INITIALIZE. The registry calls `create`
    * once at startup to check `pause`/`resume` against the capabilities.
@@ -189,14 +197,17 @@ export function validateExperienceDefinition(
   const commandFields = invalidCommandPaths(definition, manifest.data.key);
   if (commandFields.length > 0)
     return { ok: false, code: 'INVALID_COMMANDS', fields: commandFields };
-  // A host action of the room settings (ADR-0008) sends a declared host command with an empty payload.
+  // A host action (ADR-0008) sends a declared host command: with an empty payload, or with the chosen option of its
+  // list (ADR-0020), and the options of the default configuration must be ones the command accepts.
+  const defaults = definition.configurationSchema.safeParse({});
   const actionFields = (manifest.data.hostActions ?? []).flatMap((action, index) => {
     const declared = definition.commands[action.command];
-    const ok =
-      declared !== undefined &&
-      declared.actors.includes('host') &&
-      declared.payload.safeParse({}).success;
-    return ok ? [] : [`manifest.hostActions.${String(index)}.command`];
+    const path = `manifest.hostActions.${String(index)}`;
+    if (declared === undefined || !declared.actors.includes('host')) return [`${path}.command`];
+    if (!action.choice) return declared.payload.safeParse({}).success ? [] : [`${path}.command`];
+    if (typeof definition.hostActionOptions !== 'function') return [`${path}.choice`];
+    if (!defaults.success) return [];
+    return hostActionOptionsOf(definition, defaults.data, action).ok ? [] : [`${path}.choice`];
   });
   if (actionFields.length > 0) return { ok: false, code: 'INVALID_MANIFEST', fields: actionFields };
   const eventFields = invalidEventPaths(definition, manifest.data.key);
