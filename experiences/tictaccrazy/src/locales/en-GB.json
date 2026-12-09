@@ -101,6 +101,8 @@
   "tictaccrazy.reaction.fire": "Fire",
   "tictaccrazy.reaction.oops": "Oops",
   "tictaccrazy.reaction.nice": "Nice!",
+  "tictaccrazy.game.hinted": "suggested by your team",
+  "tictaccrazy.game.hintTip": "Tap an entry or cell to suggest the move to your partner.",
   "tictaccrazy.lobby.NO_HUMAN_PLAYER": "At least one person has to play.",
   "tictaccrazy.game.sound": "Sound effects",
   "tictaccrazy.lobby.game.label": "Game",

@@ -2,7 +2,7 @@
 // mark in an empty cell. The mark that will vanish with the next placement of the team of the turn is drawn
 // translucent with a dashed outline; the mark that just vanished fades out. Like the push board it changes the existing
 // nodes for the selection, because rebuilding the board under the cursor would lose the click.
-import type { GamePublicState, Team } from '../../contracts.js';
+import type { GamePublicState, Hint, Team } from '../../contracts.js';
 import { moveCellSelection, type NavigationKey } from '../controller-model.js';
 import { el } from '../dom.js';
 import type { Translate } from '../types.js';
@@ -19,6 +19,7 @@ export const GHOST_BOARD_CSS = `
 .vm-cell-button.vm-mark-O:disabled { color: var(--vm-o); }
 .vm-cell-button.vm-preview-X:disabled { color: color-mix(in srgb, var(--vm-x) 45%, transparent); }
 .vm-cell-button.vm-preview-O:disabled { color: color-mix(in srgb, var(--vm-o) 45%, transparent); }
+.vm-cell-button.vm-hint { outline: 3px dashed var(--vm-highlight); outline-offset: -3px; background: var(--vm-highlight-soft); }
 .vm-vanishing { opacity: .45; outline: 3px dashed var(--vm-text-muted); outline-offset: -3px; }
 @keyframes vm-vanish { from { opacity: .45; transform: scale(1); } to { opacity: 0; transform: scale(.6); } }
 .vm-vanished { animation: vm-vanish .45s ease-in forwards; pointer-events: none; }
@@ -39,6 +40,11 @@ export interface GhostBoardOptions {
   preview: boolean;
   t: Translate;
   onPlace: (cell: number) => void;
+  /** The partner of the player of the turn may point at a cell without placing a mark. */
+  canHint: boolean;
+  /** The cell the player or their partner pointed at for this turn. */
+  hint: Hint | null;
+  onHint: (hint: Hint) => void;
 }
 
 export interface GhostBoard {
@@ -91,7 +97,9 @@ export function createGhostBoard(doc: Document, options: GhostBoardOptions): Gho
     if (drawing && move.landedAt === at) classes.push('vm-new');
     const node = el(doc, 'button', classes.join(' '), mark ?? '');
     node.type = 'button';
-    node.disabled = !canMove || mark !== null;
+    node.disabled = (!canMove && !options.canHint) || mark !== null;
+    const hinted = options.hint !== null && 'cell' in options.hint && options.hint.cell === at;
+    if (hinted) node.classList.add('vm-hint');
     node.dataset.cell = String(at);
     const label = t('tictaccrazy.game.cell', {
       row: row + 1,
@@ -100,10 +108,17 @@ export function createGhostBoard(doc: Document, options: GhostBoardOptions): Gho
     });
     node.setAttribute(
       'aria-label',
-      vanishing ? `${label} ${t('tictaccrazy.game.vanishing')}` : label,
+      [
+        label,
+        vanishing ? t('tictaccrazy.game.vanishing') : '',
+        hinted ? `(${t('tictaccrazy.game.hinted')})` : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     );
     node.addEventListener('click', () => {
-      options.onPlace(at);
+      if (canMove) options.onPlace(at);
+      else options.onHint({ cell: at });
     });
     node.addEventListener('pointerenter', () => {
       select(at);

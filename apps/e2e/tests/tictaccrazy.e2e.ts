@@ -255,6 +255,18 @@ test('four players: unbalanced sides block the start, then two pairs take turns 
   // Whoever opens, the teams alternate and each team's players take turns in seat order.
   const opensWithX = await hasTurn(ana);
   const order = opensWithX ? ['Ana', 'Bia', 'Caio', 'Duda'] : ['Bia', 'Ana', 'Duda', 'Caio'];
+
+  // The partner of the player of the turn points at an entry: the mover and the partner see it, the rivals do not.
+  const [firstMover, partner, rivals] = opensWithX
+    ? [ana, caio, [bia, duda]]
+    : [bia, duda, [ana, caio]];
+  await partner
+    .getByRole('button', { name: rt('tictaccrazy.game.edge.left', { number: 3 }) })
+    .click();
+  for (const screen of [firstMover, partner]) {
+    await expect(screen.locator('.vm-hint')).toHaveCount(1);
+  }
+  for (const screen of rivals) await expect(screen.locator('.vm-hint')).toHaveCount(0);
   for (const [move, nickname] of order.entries()) {
     const mover = screens[nickname as keyof typeof screens];
     await expect(mover.getByText(yourTurn)).toBeVisible();
@@ -266,6 +278,9 @@ test('four players: unbalanced sides block the start, then two pairs take turns 
       .click();
     await expect(mover.locator(`[data-cell="${String(move * 4)}"]`)).toHaveText(/^[XO]$/);
   }
+  // The hint went away with the turn.
+  for (const screen of Object.values(screens))
+    await expect(screen.locator('.vm-hint')).toHaveCount(0);
 });
 
 test('best of 3: the host picks the mode, the other team opens each next match and two wins take the series', async ({

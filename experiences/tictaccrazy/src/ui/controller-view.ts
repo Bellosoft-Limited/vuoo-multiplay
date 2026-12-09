@@ -53,6 +53,9 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     chooseBotLevel: (seat, level) => {
       void context.sendCommand(GAME_COMMANDS.setBotLevel, { seat, level });
     },
+    sendHint: (hint) => {
+      void context.sendCommand(GAME_COMMANDS.setHint, hint);
+    },
     sendReaction: (reaction) => {
       void context.sendCommand(GAME_COMMANDS.sendReaction, { reaction });
     },
@@ -162,6 +165,7 @@ export function mountGameController(element: HTMLElement, context: Context): () 
           isPlayer,
           isHost,
           animate,
+          hint: snapshot.privateState?.hint ?? null,
           selection: previousSelection,
           preview: {
             enabled: previewOn,

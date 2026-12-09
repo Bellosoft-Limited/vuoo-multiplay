@@ -25,6 +25,8 @@ const options: ConformanceOptions = {
     { type: 'tictaccrazy.bot.remove', actor: 'participant', payload: { side: 'O' } },
     { type: 'tictaccrazy.bot.level', actor: 'participant', payload: { seat: 1, level: 'hard' } },
     { type: 'tictaccrazy.reaction.send', actor: 'participant', payload: { reaction: 'fire' } },
+    { type: 'tictaccrazy.hint.set', actor: 'participant', payload: { edge: 'left', index: 1 } },
+    { type: 'tictaccrazy.hint.set', actor: 'participant', payload: { cell: 4 } },
   ],
   invalidCommands: [
     // The client never says who it is, which team moves or the result: only the intention.
@@ -56,6 +58,8 @@ const options: ConformanceOptions = {
     { type: 'tictaccrazy.bot.level', actor: 'participant', payload: { seat: 1, level: 'insane' } },
     { type: 'tictaccrazy.reaction.send', actor: 'participant', payload: { reaction: 'hello' } },
     { type: 'tictaccrazy.reaction.send', actor: 'participant', payload: { text: 'free text' } },
+    { type: 'tictaccrazy.hint.set', actor: 'participant', payload: { cell: 4, index: 1 } },
+    { type: 'tictaccrazy.hint.set', actor: 'participant', payload: { edge: 'left', index: 9 } },
   ],
 };
 

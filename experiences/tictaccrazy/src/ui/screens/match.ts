@@ -1,5 +1,5 @@
 // The match screen: headline, team, turn timer, board and, for the game host, restart and back to the lobby.
-import type { GamePublicState } from '../../contracts.js';
+import type { GamePublicState, Hint } from '../../contracts.js';
 import { button } from '../components/button.js';
 import { createBoard } from '../components/board.js';
 import { createGhostBoard } from '../components/ghost-board.js';
@@ -31,6 +31,8 @@ export interface MatchOptions {
   preview: { enabled: boolean; onChange: (enabled: boolean) => void };
   /** The player's own sound preference, and what to do when they change it. */
   sound: { enabled: boolean; onChange: (enabled: boolean) => void };
+  /** The move the player or their partner pointed at for this turn. */
+  hint: Hint | null;
   t: Translate;
   actions: Actions;
 }
@@ -111,6 +113,17 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
     timer = createTimer(doc, (seconds) => t('tictaccrazy.game.nextIn', { seconds }), -1);
     nodes.push(timer.node);
   }
+  // The partner of the player of the turn (a person on the same team) may point at a move.
+  const mover = state.turn === null ? undefined : state.players[state.turn];
+  const canHint =
+    state.phase === 'playing' &&
+    !myTurn &&
+    me?.side != null &&
+    !me.bot &&
+    mover !== undefined &&
+    !mover.bot &&
+    mover.side === me.side;
+  if (canHint) nodes.push(el(doc, 'p', 'vm-muted', t('tictaccrazy.game.hintTip')));
   const board: BoardLike =
     state.game === 'ghost'
       ? createGhostBoard(doc, {
@@ -122,6 +135,9 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
           preview: options.preview.enabled,
           t,
           onPlace: options.actions.place,
+          canHint,
+          hint: options.hint,
+          onHint: options.actions.sendHint,
         })
       : createBoard(doc, {
           state,
@@ -132,6 +148,9 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
           preview: options.preview.enabled,
           t,
           onPush: options.actions.push,
+          canHint,
+          hint: options.hint,
+          onHint: options.actions.sendHint,
         });
   nodes.push(board.node);
   if (options.isPlayer) {

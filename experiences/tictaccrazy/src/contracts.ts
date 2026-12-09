@@ -54,6 +54,8 @@ export const GAME_COMMANDS = {
   removeBot: 'tictaccrazy.bot.remove',
   /** Show a quick reaction to the whole room, at most one every 2 s per player. */
   sendReaction: 'tictaccrazy.reaction.send',
+  /** Suggest a move to the partner whose turn it is: the other player of the team of the turn. */
+  setHint: 'tictaccrazy.hint.set',
 } as const;
 
 export const GAME_EVENTS = {
@@ -131,6 +133,29 @@ export const REACTION_SHOWN_MS = 3_000;
 
 /** `tictaccrazy.reaction.send`: one of the fixed reactions. */
 export const reactionPayloadSchema = z.strictObject({ reaction: z.enum(REACTIONS) });
+
+/** How long a hint stays on the partner's screen. */
+export const HINT_SHOWN_MS = 5_000;
+
+/** What a hint points at: an entry (push game) or a cell (Ghost game). */
+export type Hint = { edge: Edge; index: number } | { cell: number };
+
+/** `tictaccrazy.hint.set`: an entry or a cell. It changes no rule: the move is still the partner's to make. */
+export const hintPayloadSchema = z.union([
+  z.strictObject({
+    edge: edgeSchema,
+    index: z
+      .int()
+      .min(0)
+      .max(MAX_BOARD_SIZE - 1),
+  }),
+  z.strictObject({
+    cell: z
+      .int()
+      .min(0)
+      .max(MAX_BOARD_SIZE * MAX_BOARD_SIZE - 1),
+  }),
+]);
 
 /** `tictaccrazy.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
@@ -250,6 +275,8 @@ export interface GamePrivateState {
   side: Team | null;
   /** Whether this participant is the game host: the first seat, who starts, restarts and leaves the match. */
   host: boolean;
+  /** The move the player or their partner pointed at for the turn in progress; `null` when there is none. */
+  hint: Hint | null;
 }
 
 export type {

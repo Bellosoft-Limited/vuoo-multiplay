@@ -90,6 +90,12 @@ const react = (participantId: string, reaction: string): ExperienceCommand => ({
   actor: { role: 'participant', participantId },
   payload: { reaction },
 });
+const hint = (participantId: string, payload: object): ExperienceCommand => ({
+  type: 'tictaccrazy.hint.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload,
+});
 const setSize = (participantId: string, size: 3 | 4 | 5): ExperienceCommand => ({
   type: 'tictaccrazy.size.set',
   commandId: id(),
@@ -181,15 +187,15 @@ describe('lobby', () => {
         { nickname: 'Bia', side: null, online: true },
       ],
     });
-    expect(priv(ANA.participantId)).toEqual({ index: 0, side: null, host: true });
-    expect(priv(BIA.participantId)).toEqual({ index: 1, side: null, host: false });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: null, host: true, hint: null });
+    expect(priv(BIA.participantId)).toEqual({ index: 1, side: null, host: false, hint: null });
   });
 
   it('lets a participant pick and change sides and tells the start state', async () => {
     const { game, pub, priv } = await opened();
     await game.handleCommand(choose(ANA.participantId, 'X'));
     expect(pub().players[0]?.side).toBe('X');
-    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true, hint: null });
     await game.handleCommand(choose(BIA.participantId, 'X'));
     expect(pub().startRefusal).toBe('NOT_ENOUGH_PLAYERS');
     await game.handleCommand(choose(BIA.participantId, 'O'));
@@ -219,10 +225,10 @@ describe('lobby', () => {
     const { game, pub, priv } = await opened();
     await game.participantJoined?.(CAIO);
     expect(pub().players.map((p) => p.nickname)).toEqual(['Ana', 'Bia', 'Caio']);
-    expect(priv(CAIO.participantId)).toEqual({ index: 2, side: null, host: false });
+    expect(priv(CAIO.participantId)).toEqual({ index: 2, side: null, host: false, hint: null });
     await game.participantLeft?.(ANA.participantId);
     expect(pub().players.map((p) => p.nickname)).toEqual(['Bia', 'Caio']);
-    expect(priv(CAIO.participantId)).toEqual({ index: 1, side: null, host: false });
+    expect(priv(CAIO.participantId)).toEqual({ index: 1, side: null, host: false, hint: null });
   });
 });
 
@@ -256,7 +262,7 @@ describe('starting a match', () => {
     const { game, pub, priv } = await playing();
     await game.participantJoined?.(CAIO);
     expect(pub().players[2]).toMatchObject({ nickname: 'Caio', side: null });
-    expect(priv(CAIO.participantId)).toEqual({ index: 2, side: null, host: false });
+    expect(priv(CAIO.participantId)).toEqual({ index: 2, side: null, host: false, hint: null });
     await expect(game.handleCommand(choose(CAIO.participantId, 'X'))).rejects.toMatchObject({
       code: 'COMMAND_NOT_ALLOWED',
     });
@@ -336,7 +342,7 @@ describe('going back to the lobby', () => {
     await game.handleCommand(backToLobby());
     expect(pub()).toMatchObject({ phase: 'lobby', turn: null, winner: null, lastMove: null });
     expect(pub().board.every((cell) => cell === null)).toBe(true);
-    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true, hint: null });
     expect(pub().startRefusal).toBeNull();
   });
 
@@ -369,7 +375,7 @@ describe('connection', () => {
     expect(pub().players[0]).toMatchObject({ side: 'X', online: false });
     await game.participantReconnected?.(ANA);
     expect(pub().players[0]).toMatchObject({ side: 'X', online: true });
-    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true, hint: null });
   });
 
   it('refuses commands after stop', async () => {
@@ -434,7 +440,7 @@ describe('turn timer (20 s per move)', () => {
       notice: 'INACTIVITY',
       lastMove: null,
     });
-    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true, hint: null });
     expect(timers.active()).toHaveLength(0);
   });
 
@@ -514,7 +520,7 @@ describe('result screen (30 s)', () => {
     await timers.fire();
     expect(pub()).toMatchObject({ phase: 'lobby', winner: null, lastMove: null, notice: null });
     expect(pub().board.every((cell) => cell === null)).toBe(true);
-    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true, hint: null });
     expect(timers.active()).toHaveLength(0);
   });
 
@@ -1523,5 +1529,113 @@ describe('quick reactions', () => {
     await expect(room.game.handleCommand(react('bot-1', 'fire'))).rejects.toMatchObject({
       code: 'COMMAND_NOT_ALLOWED',
     });
+  });
+});
+
+describe('hint for the partner', () => {
+  const DUDA = { participantId: 'p-duda', nickname: 'Duda' };
+  /** Ana and Caio on X, Bia and Duda on O, match started: Ana (X) moves first and Caio is her partner. */
+  async function pairs(game: 'push' | 'ghost' = 'push') {
+    const room = await opened(0, [ANA, BIA, CAIO, DUDA]);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(choose(CAIO.participantId, 'X'));
+    await room.game.handleCommand(choose(DUDA.participantId, 'O'));
+    if (game === 'ghost') await room.game.handleCommand(setGame(ANA.participantId, 'ghost'));
+    await room.game.handleCommand(start());
+    return room;
+  }
+  const entry = { edge: 'left', index: 2 };
+
+  it('shows the hint to the partner and the one who gave it, never to the rival team', async () => {
+    const room = await pairs();
+    await room.game.handleCommand(hint(CAIO.participantId, entry));
+    expect(room.priv(CAIO.participantId)?.hint).toEqual(entry);
+    expect(room.priv(ANA.participantId)?.hint).toEqual(entry);
+    expect(room.priv(BIA.participantId)?.hint).toBeNull();
+    expect(room.priv(DUDA.participantId)?.hint).toBeNull();
+    expect(JSON.stringify(room.pub())).not.toContain('"hint"');
+  });
+
+  it('keeps only the last hint, and drops it after 5 seconds', async () => {
+    const room = await pairs();
+    await room.game.handleCommand(hint(CAIO.participantId, entry));
+    await room.game.handleCommand(hint(CAIO.participantId, { edge: 'top', index: 1 }));
+    expect(room.priv(ANA.participantId)?.hint).toEqual({ edge: 'top', index: 1 });
+    // The hint timer is the last one set.
+    expect(room.timers.active().at(-1)?.ms).toBe(5_000);
+    await room.timers.fire();
+    expect(room.priv(ANA.participantId)?.hint).toBeNull();
+    expect(room.priv(CAIO.participantId)?.hint).toBeNull();
+  });
+
+  it('goes away when the turn passes', async () => {
+    const room = await pairs();
+    await room.game.handleCommand(hint(CAIO.participantId, entry));
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.priv(ANA.participantId)?.hint).toBeNull();
+    expect(room.priv(CAIO.participantId)?.hint).toBeNull();
+  });
+
+  it('changes no rule: the mover can push anywhere, and the partner cannot push', async () => {
+    const room = await pairs();
+    await room.game.handleCommand(hint(CAIO.participantId, entry));
+    await expect(
+      room.game.handleCommand(push(CAIO.participantId, 'left', 2)),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await room.game.handleCommand(push(ANA.participantId, 'right', 3));
+    expect(room.pub().turn).toBe(1);
+  });
+
+  it('refuses a hint from the mover, from the rival team, outside a match and without a partner', async () => {
+    const room = await pairs();
+    for (const sender of [ANA, BIA, DUDA]) {
+      await expect(
+        room.game.handleCommand(hint(sender.participantId, entry)),
+      ).rejects.toMatchObject({
+        code: 'COMMAND_NOT_ALLOWED',
+      });
+    }
+    const lobby = await opened();
+    await expect(lobby.game.handleCommand(hint(ANA.participantId, entry))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    const alone = await playing();
+    await expect(alone.game.handleCommand(hint(BIA.participantId, entry))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('refuses a hint for a blocked entry, for an entry in the Ghost game and for a taken cell', async () => {
+    const room = await pairs();
+    // Ana pushes left 0 twice (Bia and Duda answer elsewhere): the third time is blocked for her team.
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(push(BIA.participantId, 'right', 3));
+    await room.game.handleCommand(push(CAIO.participantId, 'left', 0));
+    await room.game.handleCommand(push(DUDA.participantId, 'right', 2));
+    await expect(
+      room.game.handleCommand(hint(CAIO.participantId, { edge: 'left', index: 0 })),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await expect(
+      room.game.handleCommand(hint(CAIO.participantId, { cell: 3 })),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+
+    const ghost = await pairs('ghost');
+    await expect(ghost.game.handleCommand(hint(CAIO.participantId, entry))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await ghost.game.handleCommand(place(ANA.participantId, 5));
+    await ghost.game.handleCommand(place(BIA.participantId, 6));
+    await expect(
+      ghost.game.handleCommand(hint(ANA.participantId, { cell: 5 })),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await ghost.game.handleCommand(hint(ANA.participantId, { cell: 9 }));
+    expect(ghost.priv(CAIO.participantId)?.hint).toEqual({ cell: 9 });
   });
 });

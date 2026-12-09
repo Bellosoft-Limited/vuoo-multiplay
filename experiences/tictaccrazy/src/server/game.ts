@@ -12,10 +12,12 @@ import {
 import {
   GAME_COMMANDS,
   GAME_EVENTS,
+  HINT_SHOWN_MS,
   REACTION_COOLDOWN_MS,
   type GameConfiguration,
   type GamePrivateState,
   type GamePublicState,
+  type Hint,
   type MoveMadePayload,
   type Reaction,
 } from '../contracts.js';
@@ -144,6 +146,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   /** The last reaction of each person and when it was sent, for the cooldown and the public state. */
   const reactionOf = new Map<string, { reaction: Reaction; n: number; at: number }>();
   let reactionCount = 0;
+  /** The hint a player gave their partner for the turn in progress; it goes with the turn or after 5 s. */
+  let hint: { team: Team; target: Hint; cancel: () => void } | null = null;
   /** Identifies the timer in force, so one that already fired or was cancelled does nothing. */
   let timerId = 0;
 
@@ -258,7 +262,19 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     };
   }
 
+  /** Forgets the hint of the turn that ended and tells the two partners who could see it. */
+  function clearHint(): void {
+    if (!hint) return;
+    const { team } = hint;
+    hint.cancel();
+    hint = null;
+    for (const [id, player] of players) {
+      if (player.side === team) void publishPrivate(id).catch(() => undefined);
+    }
+  }
+
   function disarmTimer(): void {
+    clearHint();
     cancelTimer?.();
     cancelTimer = null;
     cancelBot?.();
@@ -369,6 +385,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       index: ids().indexOf(participantId),
       side: player.side,
       host: isGameHost(participantId),
+      hint: hint && hint.team === player.side ? hint.target : null,
     };
     try {
       await current().updateParticipantState(participantId, state);
@@ -560,6 +577,46 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await publish();
   }
 
+  async function setHint(command: ExperienceCommand): Promise<void> {
+    const participantId = requireParticipant(command);
+    const mover = match?.status === 'playing' ? match.order[match.turn] : undefined;
+    const sender = players.get(participantId);
+    if (!match || !mover || !sender || sender.bot || sender.side !== mover.team) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'hints go to the partner of the turn');
+    }
+    if (mover.id === participantId || players.get(mover.id)?.bot) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'there is no partner to hint');
+    }
+    const target = command.payload as Hint;
+    if ('cell' in target) {
+      if (
+        match.game !== 'ghost' ||
+        target.cell >= match.size * match.size ||
+        match.board[target.cell]
+      ) {
+        throw new ExperienceError('COMMAND_NOT_ALLOWED', 'not a free cell');
+      }
+    } else if (
+      match.game !== 'push' ||
+      target.index >= match.size ||
+      blockedEntries(match, mover.team).some(
+        (entry) => entry.edge === target.edge && entry.index === target.index,
+      )
+    ) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'not an entry that can be pushed');
+    }
+    hint?.cancel();
+    const team = mover.team;
+    const id = timerId;
+    const cancel = scheduler.after(HINT_SHOWN_MS, () => {
+      if (id === timerId) clearHint();
+    });
+    hint = { team, target, cancel };
+    for (const [playerId, player] of players) {
+      if (player.side === team) await publishPrivate(playerId);
+    }
+  }
+
   async function placeMarkCommand(command: ExperienceCommand): Promise<void> {
     const participantId = requireParticipant(command);
     if (!match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'no match running');
@@ -663,6 +720,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return setMoveLimit(command);
         case GAME_COMMANDS.setGame:
           return setGame(command);
+        case GAME_COMMANDS.setHint:
+          return setHint(command);
         case GAME_COMMANDS.sendReaction:
           return sendReaction(command);
         case GAME_COMMANDS.place:

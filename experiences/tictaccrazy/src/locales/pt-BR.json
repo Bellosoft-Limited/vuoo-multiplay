@@ -101,6 +101,8 @@
   "tictaccrazy.reaction.fire": "Fogo",
   "tictaccrazy.reaction.oops": "Ops",
   "tictaccrazy.reaction.nice": "Boa!",
+  "tictaccrazy.game.hinted": "Sugerido pelo time",
+  "tictaccrazy.game.hintTip": "Toque numa entrada ou célula para sugerir a jogada ao seu parceiro.",
   "tictaccrazy.lobby.NO_HUMAN_PLAYER": "Pelo menos uma pessoa precisa jogar.",
   "tictaccrazy.game.sound": "Efeitos sonoros",
   "tictaccrazy.lobby.game.label": "Jogo",
