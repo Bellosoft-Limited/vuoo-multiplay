@@ -35,6 +35,8 @@ export type { Translate } from './text.js';
 export interface TextKit {
   readonly t: Translate;
   readonly locale: Locale;
+  /** The room's levels (`levelSetOfRoom`), for their titles. */
+  readonly levels: readonly Level[];
 }
 
 export interface JoinInfo {
@@ -306,7 +308,7 @@ function lobby({ view, kit, timeMs, join }: OverlayInput): Shape[] {
     shapes.push(card(columnX - 0.6, 2.2, columnW + 1.2, 13.6, PALETTE.ui.gold));
   }
   shapes.push(
-    text(columnCX, 3.55, levelTitle(kit.t, view.levelIndex), {
+    text(columnCX, 3.55, levelTitle(kit.t, kit.levels, view.levelIndex), {
       size: 0.8,
       fill: PALETTE.ui.text,
       maxWidth: columnW,
@@ -532,7 +534,7 @@ function cleared({ view, kit, maxHearts, timeMs }: OverlayInput): Shape[] {
       glow: { color: 'rgba(255,209,102,0.6)', blur: 0.5 },
       maxWidth: 15.4,
     }),
-    text(CX, 4.95, levelTitle(kit.t, view.levelIndex), {
+    text(CX, 4.95, levelTitle(kit.t, kit.levels, view.levelIndex), {
       size: 0.5,
       weight: 700,
       fill: PALETTE.ui.muted,
@@ -632,7 +634,7 @@ function failed({ view, kit }: OverlayInput): Shape[] {
       fill: PALETTE.ui.danger,
       maxWidth: 14.4,
     }),
-    text(CX, 4.95, levelTitle(kit.t, view.levelIndex), {
+    text(CX, 4.95, levelTitle(kit.t, kit.levels, view.levelIndex), {
       size: 0.48,
       weight: 700,
       fill: PALETTE.ui.muted,
@@ -680,7 +682,7 @@ function finished({ view, kit, timeMs }: OverlayInput): Shape[] {
   const shapes: Shape[] = [
     veil(0.6),
     card(7, 1.8, 18, thanksY + 1 - 1.8, PALETTE.ui.gold),
-    text(CX, 3.05, finishedTitle(t, clears), {
+    text(CX, 3.05, finishedTitle(t, kit.levels, clears), {
       size: 0.92,
       fill: PALETTE.ui.gold,
       glow: { color: 'rgba(255,209,102,0.6)', blur: 0.5 },
@@ -716,7 +718,7 @@ function finished({ view, kit, timeMs }: OverlayInput): Shape[] {
         0,
         0,
         [
-          text(8.4, y, levelTitle(kit.t, clear.levelIndex), {
+          text(8.4, y, levelTitle(kit.t, kit.levels, clear.levelIndex), {
             size,
             fill: PALETTE.ui.text,
             align: 'left',

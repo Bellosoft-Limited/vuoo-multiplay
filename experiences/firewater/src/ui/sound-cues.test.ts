@@ -43,13 +43,13 @@ const play = (goTick: number, tick: number, overrides: Partial<FirewaterPublicSt
 
 /** The cues of each frame for a fresh director, drawn 16 ms apart; the first frame is the baseline. */
 function hear(...frames: ViewState[]): Cue[][] {
-  const director = createSoundDirector();
+  const director = createSoundDirector(BUILT_IN_LEVELS);
   return frames.map((frame, index) => director.frame(frame, index * 16));
 }
 
 /** The cues of each `[frame, local time]` for a fresh director. */
 function hearAt(...frames: (readonly [ViewState, number])[]): Cue[][] {
-  const director = createSoundDirector();
+  const director = createSoundDirector(BUILT_IN_LEVELS);
   return frames.map(([frame, timeMs]) => director.frame(frame, timeMs));
 }
 
@@ -70,7 +70,7 @@ const footfall = (n: number) => (n * Math.PI * 1000) / 14 + 1;
 
 describe('sound director: events', () => {
   it('chimes a gem in its element, opens a door, and sounds a death by what killed it', () => {
-    const director = createSoundDirector();
+    const director = createSoundDirector(BUILT_IN_LEVELS);
     const gem = { gemIndex: 0, collected: 1, total: 2 };
     expect(
       director.event(event(FIREWATER_EVENTS.gemCollected, { element: 'fire', ...gem })),
@@ -95,7 +95,7 @@ describe('sound director: events', () => {
   });
 
   it('is silent for payloads it cannot read and for events heard from the frames instead', () => {
-    const director = createSoundDirector();
+    const director = createSoundDirector(BUILT_IN_LEVELS);
     expect(
       director.event(event(FIREWATER_EVENTS.gemCollected, { element: 'fire', gemIndex: 'x' })),
     ).toEqual([]);
@@ -218,7 +218,7 @@ describe('sound director: frames', () => {
   });
 
   it('waits for a state before setting the baseline', () => {
-    const director = createSoundDirector();
+    const director = createSoundDirector(BUILT_IN_LEVELS);
     expect(director.frame(null, 0)).toEqual([]);
     expect(director.frame(countdown(end, 600), 16)).toEqual([]);
     expect(director.frame(countdown(end, 661), 32)).toEqual(['countdown']);

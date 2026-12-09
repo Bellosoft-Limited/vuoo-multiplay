@@ -40,6 +40,7 @@ import {
 import { totalClearTimeMs } from '../rules/state.js';
 import { maskOf, phoneViewOf, type PhoneView } from './controller-model.js';
 import { createInputSender } from './input-sender.js';
+import { levelSetOfRoom } from '../rules/levels/index.js';
 import { clockText, finishedTitle, levelTitle, type Translate } from './text.js';
 
 type Context = ExperienceUiContext<FirewaterPublicState, FirewaterPrivateState>;
@@ -175,6 +176,7 @@ const NO_CONTEXT_MENU = (event: Event) => {
 export function mountFirewaterController(element: HTMLElement, context: Context): () => void {
   const doc = element.ownerDocument;
   const t: Translate = (key, params) => context.t(key, params);
+  const levels = levelSetOfRoom(context.configuration);
   const { locale } = context;
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -521,7 +523,7 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
                 : {}),
             })),
           ),
-          el(doc, 'p', '', levelTitle(t, view.levelIndex)),
+          el(doc, 'p', '', levelTitle(t, levels, view.levelIndex)),
           status(
             view.bothReady ? 'firewater.lobby.waitingForHost' : 'firewater.lobby.waitingForPartner',
           ),
@@ -532,7 +534,7 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
         return [
           ...hero(),
           el(doc, 'h1', '', t('firewater.summary.clearedTitle')),
-          el(doc, 'p', '', levelTitle(t, view.levelIndex)),
+          el(doc, 'p', '', levelTitle(t, levels, view.levelIndex)),
           el(
             doc,
             'p',
@@ -560,7 +562,7 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
               ? t(FAIL_REASON_KEYS[view.outcome.reason])
               : t('firewater.summary.failedTitle'),
           ),
-          el(doc, 'p', '', levelTitle(t, view.levelIndex)),
+          el(doc, 'p', '', levelTitle(t, levels, view.levelIndex)),
           el(
             doc,
             'p',
@@ -573,7 +575,7 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
         ];
       case 'finished':
         return [
-          el(doc, 'h1', '', finishedTitle(t, view.clears)),
+          el(doc, 'h1', '', finishedTitle(t, levels, view.clears)),
           el(doc, 'h2', '', t('firewater.summary.finalTitle')),
           rows(
             [
@@ -585,7 +587,7 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
               ...[...view.clears]
                 .sort((a, b) => a.levelIndex - b.levelIndex)
                 .map((clear) => ({
-                  name: levelTitle(t, clear.levelIndex),
+                  name: levelTitle(t, levels, clear.levelIndex),
                   value: clockText(t, locale, clear.timeMs, 'down'),
                 })),
             ],

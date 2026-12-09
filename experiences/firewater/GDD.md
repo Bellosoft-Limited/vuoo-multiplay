@@ -28,8 +28,9 @@ Pillars:
 1. **Each one opens the other's path.** Levers, hold buttons and moving platforms make one player wait for, and rely
    on, the other. What researchers study: division of tasks, waiting and trust in the partner.
 2. **Readable at a glance.** The whole level fits the big screen. Fire and Water differ by shape as well as colour.
-3. **Levels are data.** Every level is JSON in one format checked by one validator. The MVP ships five built-in
-   levels; in phase 2 custom levels enter through the room form without code changes.
+3. **Levels are data.** Every level is JSON in one format checked by one validator. The game ships ten built-in
+   levels; a creator can add up to five of their own, made in the room form's level editor, which play after them,
+   without code changes.
 4. **No personal data.** Players are a character and the nickname they typed.
 
 ## 2. Platform fit
@@ -42,7 +43,7 @@ Pillars:
 | Presentation          | `{ display: 'required', creator: 'display' }`; no single-device (`none`) version in the MVP  |
 | Capabilities          | `multiplayer`, `controller` (no `pause`: the freeze on disconnect is the game's own phase, §3) |
 | Catalog               | `players: { min: 2, max: 2 }`, `order: 50`, `visibility: 'listed'`, `locales: ['pt-BR', 'en-GB']` |
-| Host actions          | Start level; Next level; Restart level (with confirmation); one per level, "Level 1: First Steps"… (§3); the platform offers them in the room settings and in Game controls on the creator's big screen |
+| Host actions          | Start level; Next level; Restart level (with confirmation); Play level, with a list of the room's levels (§3, ADR-0020); the platform offers them in the room settings and in Game controls on the creator's big screen |
 | Phone shows the level | No (`SHARED_ON_PHONE = false`)                                                               |
 
 **Seats and roles.** The first player to join is Fire, the second is Water; there is no swap. A third join is
@@ -57,7 +58,7 @@ LOBBY ──Start level──▶ COUNTDOWN ──3 s──▶ PLAYING ──both
                                              │                               └──(last level)──▶ FINISHED
                                              └──3rd death or clock at 0──▶ FAILED
 
-any phase ──Level N──▶ COUNTDOWN of level N (both players here), else LOBBY of level N
+any phase ──Play level N──▶ COUNTDOWN of level N (both players here), else LOBBY of level N
 ```
 
 - **Lobby.** The room opens here, at `startLevel`. The big screen shows the level, the join QR Code (large) and the
@@ -69,10 +70,10 @@ any phase ──Level N──▶ COUNTDOWN of level N (both players here), else 
   last heart, or the clock reaches zero) show the level summary (§8). Next level is accepted only after a clear and
   goes to the following level; after a failure, Restart level replays it.
 - **Finished.** Clearing the last level shows the final summary (§8). It stays until the host uses Restart level
-  (replays the last level), chooses a level, or uses the platform's room restart (back to the lobby at
+  (replays the last level), plays a level, or uses the platform's room restart (back to the lobby at
   `startLevel`).
-- **Level N** (host, one action per level): any level, from any phase; no level waits for the ones before it to be
-  cleared. With both roles seated and online, the level starts from its countdown with the level reset, full hearts
+- **Play level** (host): the host picks one of the room's levels from a list ("Level 3: The Crossing", or a custom
+  level under its own name) and plays it, from any phase; no level waits for the ones before it to be cleared. With both roles seated and online, the level starts from its countdown with the level reset, full hearts
   and a fresh clock (the same level again is a new attempt); otherwise its lobby opens and waits for the players.
   The clears so far stay for the final summary.
 - **Restart level** (host, with confirmation): from any phase except the lobby, back to the countdown of the same
@@ -192,7 +193,7 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests, O1):
 **Space.** A fixed grid of 32 × 18 tiles (16:9). The big screen scales it to fit. Coordinates are `[x, y]` in
 tiles, origin at the top left, y pointing down.
 
-**Format** (strict Zod schema in `src/rules/level.ts`):
+**Format** (strict Zod schema in `src/contracts.ts`, re-exported by `src/rules/level.ts`):
 
 ```json
 {
@@ -235,8 +236,14 @@ tiles, origin at the top left, y pointing down.
 Spawns, doors, gems and devices sit on cells. A door is 1 × 2 tiles and `at` is its lower cell. A mover's `from`
 and `to` are the top-left cell of its box.
 
-**Validation** (`validateLevel` in `src/rules/level.ts`; the built-in levels are checked by unit tests, and in
-phase 2 the same check refuses custom levels at room creation with `INVALID_CONFIGURATION`):
+A custom level (§9) has the same format plus its `name`, 1–40 characters typed by the creator. The name is content,
+shown as typed in every language; it is not a catalog entry. A room plays the ten built-in levels and then its
+custom levels, in the order of the form, as levels 11 to 15 (`levelSetOf` in `src/rules/levels`).
+
+**Validation** (`validateLevel` in `src/rules/level.ts`; the built-in levels are checked by unit tests, and the same
+check refuses a custom level at room creation with `INVALID_CONFIGURATION` and the path of each broken rule, such as
+`customLevels.1.spawns.fire`). Each issue carries a code from `LEVEL_ISSUE_CODES` and its numbers, so the level
+editor (§7) says it in the creator's language and marks it on the board:
 
 - exactly 18 rows of 32 characters, all from the legend;
 - exactly one spawn and one door per element, each on an empty cell with an empty cell above and solid or one-way
@@ -248,7 +255,8 @@ phase 2 the same check refuses custom levels at room creation with `INVALID_CONF
   its path, `speed` 0.5–8 tiles/s;
 - `timeLimitSeconds`, when present, 60–600.
 
-Not checked: whether a level can be solved. Playtests cover that for the built-in levels.
+Not checked: whether a level can be solved. Playtests cover that for the built-in levels; a creator checks their
+own.
 
 **Built-in levels** (`src/rules/levels/*.json`, played in this order). Their names are entries in the locale
 catalogs; the JSON holds no text.
@@ -259,7 +267,12 @@ catalogs; the JSON holds no text.
 | 2   | `hold-on`     | A hold button keeps a gate open for the partner; a lever moves a platform; each waits once       | 180 s |
 | 3   | `crossing`    | Acid, a moving platform to time, two hold buttons used in turns; every element                   | 180 s |
 | 4   | `up-and-over` | Climbing one-way steps; each lever opens the partner's gate; the top gate held open in turns     | 180 s |
-| 5   | `together`    | Finale: a ferry and a lift each sent by one player and fetched by the other; a gate to the doors | 240 s |
+| 5   | `together`    | A ferry and a lift each sent by one player and fetched by the other; a gate to the doors | 240 s |
+| 6   | `airlock`     | One hold button opens the outer gate and closes the inner one, so one player waits inside the airlock; a lever sends the partner up a lift; a held bridge | 180 s |
+| 7   | `counterweight` | One lever sends two lifts the opposite ways; a hold button keeps them there while the lever goes back; a held gate into the vault, whose lever opens the partner's gate | 180 s |
+| 8   | `ferries`     | A river crossing on two ferries, each called from both of its ends, in a set order; a lid over acid held by one player and kept down by the other | 240 s |
+| 9   | `relay`       | The players start apart, one corridor each, and clear each other's way with buttons and levers; then back together, a button and a lever on the last gate | 180 s |
+| 10  | `grand-finale` | Finale: a ferry, an airlock, a counterweight and a vault, one floor at a time; every tile | 300 s |
 
 The exact layouts are drawn during implementation and reviewed in playtests (O2).
 
@@ -281,8 +294,9 @@ The exact layouts are drawn during implementation and reviewed in playtests (O2)
   player"), the level's number and name, and a hint for the host to start the level from Game controls. During play
   the QR Code is small in a corner.
 - Overlays: the 3-2-1 countdown, "Waiting for <nickname>…" while paused, the level summary and the final summary.
-- The level layout is not in the state: the big screen looks it up from the public `levelIndex` with the same
-  `rules/levels` code as the server, and applies `context.configuration` for the time limit.
+- The level layout is not in the state: the big screen looks it up from the public `levelIndex` in the room's
+  levels (`levelSetOfRoom(context.configuration)` in `rules/levels`: the built-in ones, then the room's own, as the
+  server does), and applies `context.configuration` for the time limit. A custom level is titled with its own name.
 
 ### Sound
 
@@ -331,6 +345,42 @@ The background is the player's element colour, with the character's shape.
 
 Every string goes through `context.t()`.
 
+### Level editor (`ui/level-editor.ts`)
+
+The editor of the `customLevels` field in the room-creation form (SDK configuration editors, ADR-0017), in plain
+DOM, like Super Autorama's track editor. It only fills the field: it runs in the creator's browser, and the server
+checks the configuration again (§9).
+
+- **My levels**, in play order, numbered 11 to 15 after the ten built-in levels, as the room plays them; at most 5.
+  A level is added new (a floor with both starts and both doors, valid
+  as it is), as a copy of a built-in level, from the levels saved in this browser, or from a file; each row edits,
+  moves up or down, or removes its level. Export downloads every level as `fire-x-water-levels.json`; import takes
+  one level, a list or `{ "levels": [...] }`, names any level without a name, and stops at 5 levels.
+- **The board** draws the level with the big screen's scene and renderer, without the HUD, under a grid and the
+  editor's marks: where each platform or gate moves to (dashed), broken rules (red), the selected piece (yellow) and
+  the cell under the pointer. Above it are the level's name, its own time limit and the tools:
+
+  | Group      | Tools                                                    | A click on the board                                  |
+  | ---------- | -------------------------------------------------------- | ----------------------------------------------------- |
+  | Tiles      | Empty, Wall, One-way platform, Lava, Water, Acid         | Paints the tile; dragging paints a line               |
+  | Players    | Fire start, Water start, Fire door, Water door, gems     | Moves the start or door; adds a gem, or removes it    |
+  | Mechanisms | Lever, Button, Platform, Gate                            | Adds the piece and selects it, or selects one there   |
+  | Edit       | Select, Remove                                           | Selects a piece; removes a gem, device or mover       |
+
+  A new platform or gate then asks where it moves to: the next click sets the end, along its row or column (its own
+  place keeps it still), and Esc cancels. The panel under the board edits the selected piece: a platform's or gate's
+  kind, size, speed, end and the levers and buttons that move it; a lever's or button's platforms and gates; and
+  removes it. Each device has its colour, as on the big screen. Enlarge gives the board the whole window; Esc or
+  "Back to the form" returns.
+- **Checks.** Every edit runs `validateLevel`; each broken rule is listed in the creator's language, naming its piece
+  ("Lever 2", "Water's start"), and marked on the board, and a level without a name is listed too. Under the list,
+  the room's checks: Start level must be one of the room's levels (5 plus the custom ones), every level must follow
+  the rules, and the levels must fit the room-creation request (the server takes at most 16 KB; the levels keep
+  within 15 KB, and a meter shows their size). With no custom levels and nothing to fix, the checks are hidden.
+- **Saved levels.** "Save in this browser" keeps the level under its name in local storage (`firewater.savedLevels`,
+  at most 50 levels), never on the server; a level of the same name is replaced. Adding a saved level copies it into
+  the field, so a room never depends on the browser that made it.
+
 ## 8. Summaries
 
 - **Level cleared**: the level's name, its time (mm:ss) and the hearts each player has left.
@@ -343,17 +393,24 @@ Every string goes through `context.t()`.
 
 ## 9. Configuration
 
-One flat `configurationSchema` (strict Zod object) in `src/contracts.ts`, so the room-creation form can render it.
+One `configurationSchema` (strict Zod object) in `src/contracts.ts`, so the room-creation form can render it.
 Empty fields take the defaults. Each field's label and help (`.meta({ title, description })`) and each
-`startLevel` option label ("Level 1: First Steps"…, which also labels that level's host action) are keys of the game's
-catalogs, so the form shows them in the creator's language (ADR-0018); the conformance test checks them with
+`startLevel` option label ("Level 1: First Steps" to "Level 10: Grand Finale" for the built-in levels, then "Level 11" to
+"Level 15", since the form does not know a custom level's name) are keys of the game's catalogs, so the form shows them in the creator's language (ADR-0018); the conformance test checks them with
 `configLabelProblems`.
 
-| Field              | Form input | Default | Range / values                                                          |
-| ------------------ | ---------- | ------- | ----------------------------------------------------------------------- |
-| `startLevel`       | enum       | `'1'`   | `'1'` to `'5'` (strings: the form renders only string enums)            |
-| `hearts`           | integer    | 3       | 1–5, per player and per level                                           |
-| `timeLimitSeconds` | integer    | —       | 60–600; empty uses each level's own limit (180 s if it has none)        |
+| Field              | Form input           | Default     | Range / values                                                     |
+| ------------------ | -------------------- | ----------- | ------------------------------------------------------------------ |
+| `customLevels`     | level editor (§7)    | —           | 0–5 custom levels (§6), played after the ten built-in ones         |
+| `startLevel`       | enum                 | `'1'`       | `'1'` to `'15'`, one of the room's levels: at most 10 plus the custom levels (strings: the form renders only string enums) |
+| `hearts`           | integer              | 3           | 1–5, per player and per level                                      |
+| `timeLimitSeconds` | integer              | —           | 60–600; empty uses each level's own limit (180 s if it has none)   |
+
+The manifest's schema (`src/index.ts`) adds `validateLevel` for each custom level, so the room is refused at creation
+with the path of every broken rule (§6). Room settings do not change after creation, so a room keeps its levels for
+its whole life. The cap of 5 custom levels keeps the levels within the 16 KB room-creation request
+(`apps/server/src/http/rooms.ts`). The game names a custom level by its own name in titles, summaries and the Play
+level list.
 
 ## 10. Commands, events and state
 
@@ -363,7 +420,7 @@ catalogs, so the form shows them in the creator's language (ADR-0018); the confo
 | `firewater.level.start`   | command (host action) | host        | `{}`                                                         |
 | `firewater.level.next`    | command (host action) | host        | `{}`                                                         |
 | `firewater.level.restart` | command (host action) | host        | `{}`, with confirmation                                      |
-| `firewater.level.play1`…  | command (host action) | host        | `{}`; one per level, `play1` to `play5`                      |
+| `firewater.level.play`    | command (host action) | host        | `{ choice: '1'…'15' }`, picked from a list (ADR-0020)        |
 | `firewater.level.started` | event                 | —           | `{ levelIndex, attempt }`                                    |
 | `firewater.player.died`   | event                 | —           | `{ element, cause: 'lava' \| 'water' \| 'acid', heartsLeft }` |
 | `firewater.gem.collected` | event                 | —           | `{ element, gemIndex, collected, total }`                    |
@@ -378,10 +435,12 @@ Rejections, all `COMMAND_NOT_ALLOWED`:
 - `level.start` outside the lobby, or without both roles seated and online;
 - `level.next` outside Cleared (clearing the last level goes straight to Finished);
 - `level.restart` in the lobby, or with a role empty;
-- `level.playN` for a level the room's list does not have.
+- `level.play` for a level the room does not have.
 
-Every host action sends an empty payload, so the level is in the command's name; with Start, Next and Restart level
-the five levels fill the 8 host actions a manifest may declare.
+Play level declares a `choice` (ADR-0020): the definition's `hostActionOptions` gives the room's levels from its
+configuration, each with the value `'1'` to `'15'` and its title (a built-in level's catalog label, or
+`firewater.level.title` with the number and the custom level's name), and the platform shows them as a list beside
+the button. The other host actions send an empty payload.
 
 Events are for the screens (effects, sounds, vibration, toasts); the public state alone must be enough to draw the
 game.
@@ -400,7 +459,8 @@ game.
 - `outcome` of the current level (cleared or failed, the reason and the time) and the clears of this room session,
   for the summaries.
 
-It is published in full at 20 Hz, and at once on deaths, toggles, gem pickups and phase changes.
+It is published in full at 20 Hz, at once on deaths, toggles, gem pickups and phase changes, and after every
+accepted host action (Play level from one lobby to another changes the level without an event).
 
 **Private state** per player: role, phase, hearts, gems x/y, alive, respawn time left and the outcome: enough for a
 reloaded phone to resume.
@@ -424,13 +484,13 @@ Copied from `experiences/template` and renamed (`template` → `firewater`, `Tem
 
 ```text
 experiences/firewater/src/
-├── index.ts                 # manifest (§2), commands, events, create()
-├── contracts.ts             # configuration (§9), command/event schemas and wire state (§10)
+├── index.ts                 # manifest (§2), commands, events, Play level's options, create()
+├── contracts.ts             # configuration (§9), level format (§6), command/event schemas and wire state (§10)
 ├── catalogs.ts, locales/    # pt-BR, en-GB (including the built-in level names)
 ├── assets/icon.svg
 ├── rules/                   # pure: no timers, DOM or I/O
-│   ├── level.ts             # level schema, tile legend, validateLevel (§6)
-│   ├── levels/              # the five built-in levels as JSON, plus an index
+│   ├── level.ts             # tile legend, validateLevel and its issue codes (§6)
+│   ├── levels/              # the ten built-in levels as JSON, plus an index and the room's levels (§6, §9)
 │   ├── physics.ts           # one 60 Hz step: movement, collisions, movers, pools (§5.1–5.3); adapted from Stackles
 │   ├── input.ts             # button bitmask and press latching (§4)
 │   ├── game.ts              # seats and presence, input acceptance, phases, hearts and respawn, clock, outcome
@@ -446,14 +506,20 @@ experiences/firewater/src/
 │   ├── sound-board.ts       # Web Audio synthesis of every cue; the big screen's sound button drives it
 │   ├── controller.ts        # mount(); phone screens (§7)
 │   ├── input-sender.ts      # button sending (§4)
-│   └── text.ts              # level titles and m:ss times shared by both screens
+│   ├── text.ts              # level titles and m:ss times shared by both screens
+│   ├── editors.ts           # `./editors`: the room form's `levels` editor (§7, Level editor)
+│   ├── level-editor.ts      # the room's levels: list, adding, saving, import and export, checks
+│   ├── level-board.ts       # one level's board: tools, marks, panel and broken rules
+│   ├── level-editor-model.ts # pure: the edits of one level and its broken rules in words
+│   └── saved-levels.ts      # levels saved in the browser's local storage
 └── conformance.test.ts
 ```
 
 - The server loop follows Stackles: `setInterval` behind an injected `Scheduler`, a fixed 60 Hz step with an
   accumulator and bounded catch-up, publishing every third step, and timers cleared in `stop()` and `dispose()`.
   Tests drive it with a fake clock.
-- Registration: `apps/server/src/experiences.ts`, `apps/web/src/experiences.ts` (controller and display),
+- Registration: `apps/server/src/experiences.ts`, `apps/web/src/experiences.ts` (controller, display and the
+  `./editors` export in `experienceConfigEditors`),
   `apps/web/src/experience-catalogs.ts`, `apps/display/src/experiences.ts`; and `@vuoo/firewater` as a
   `workspace:*` dependency of `apps/server`, `apps/web`, `apps/e2e` and `apps/display`.
 
@@ -472,15 +538,7 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
 
 ## 13. Phase 2 (not in the MVP)
 
-- **Custom levels in the room form**: `levelSet` (`builtin` or `custom`) plus a `customLevels` JSON field with 1–5
-  levels in the §6 format, required if, and only if, `levelSet` is `custom`; `startLevel` becomes an integer up to
-  the number of levels. The room-creation request is limited to 16 KB (`apps/server/src/http/rooms.ts`) and a
-  level is about 1.5 KB of JSON, hence the cap of 5.
-- **Level editor**: an offline companion page in the game package (`experiences/firewater/editor/`), built into one
-  self-contained HTML file. It paints tiles, places and links pieces, validates with `validateLevel`, plays the
-  level on one keyboard with the same `rules/`, and imports and exports the JSON. The platform does not serve it:
-  `docs/product.md` §6 lists authoring tools as out of the platform's scope (O3).
-- More built-in levels.
+- **Try a level in the editor**: play it on one keyboard with the same `rules/` before creating the room.
 - A single-device (`presentation.display: 'none'`) version.
 - Pushable boxes and slopes.
 - Research metrics.
@@ -489,11 +547,9 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
 
 - **O1 — physics constants.** All values in §5.1 are starting points; check the jump height against the 32 × 18
   grid and the respawn delay in playtests.
-- **O2 — level layouts.** The five built-in levels are drawn during implementation; check that novice pairs finish
-  each within its limit (3 minutes; 4 for the finale).
-- **O3 — editor and product scope.** Confirm with Fernando, before phase 2, that the level editor ships as a
-  companion page outside the platform.
-- **O4 — presence at start (platform gap).** `ParticipantInfo` carries no presence, so on a manual experience start
+- **O2 — level layouts.** Each built-in level has a scripted solution (`solutions.test.ts`); check in playtests that
+  novice pairs finish each within its limit (3 minutes; 4 for Together and The Ferries; 5 for the Grand Finale).
+- **O3 — presence at start (platform gap).** `ParticipantInfo` carries no presence, so on a manual experience start
   the game seats every listed participant as online, including disconnected ones. Proposed SDK change: presence in
   `context.participants`, or a `participantDisconnected` notice after initialize.
 
@@ -514,12 +570,17 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
 - [ ] A disconnect freezes the level with "Waiting for <nickname>…"; reconnecting resumes it after 3-2-1; leaving
       returns to the lobby.
 - [ ] Next level is accepted only after a clear; Restart level works from play and from the summaries; clearing
-      level 5 shows the final summary with each time and the total.
-- [ ] Each level's host action plays that level from any phase, the final summary included, with none of the
-      others cleared.
+      the room's last level shows the final summary with each time and the total.
+- [ ] Play level plays the level picked from its list from any phase, the final summary included, with none of
+      the others cleared.
 - [ ] The phone shows the role, hearts and gems and the four controls in landscape, and vibrates on death.
 - [ ] Once its sound is turned on, the big screen plays the sounds of §7 (Sound); the phones stay silent.
 - [ ] `startLevel`, `hearts` and `timeLimitSeconds` change the game as specified.
-- [ ] The five built-in levels pass `validateLevel`.
+- [ ] A room with custom levels plays them after the ten built-in levels, as levels 11 to 15, under their names;
+      a sixth custom level, a level that breaks a rule, or a Start level beyond the levels is refused at room
+      creation.
+- [ ] The level editor paints, places, links and checks a level, saves it in the browser, and exports and imports
+      the levels file, in both locales.
+- [ ] The ten built-in levels pass `validateLevel`.
 - [ ] Conformance suite (`runExperienceConformance`), `rules/` unit tests, server tests with a fake clock, and an
       E2E in both locales pass.

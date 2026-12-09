@@ -368,6 +368,279 @@ const PLANS: Record<(typeof BUILT_IN_LEVEL_IDS)[number], Plan> = {
       goTo(29.5), // Water's door
     ],
   },
+
+  // Water holds the airlock button: the outer gate opens and the inner one closes, so Fire waits inside, on the lava
+  // floor, until Water lets go. Fire's lever beyond sends the lift up with Water; on the top floor Water holds the
+  // button that lowers the bridge over the water for Fire.
+  airlock: {
+    fire: [
+      goTo(8.5), // through the lava (gem [8, 15])
+      leap(11.4, 14.8), // over the water
+      leap(16.3, 21), // over the acid (gem [18, 13])
+      goTo(28.5),
+      jumpTo(29.3), // up the right shaft
+      jumpTo(28),
+      jumpTo(25.5), // the middle floor
+      jumpTo(23.5), // onto the lift, to get past it
+      goTo(20.5), // at the outer gate
+      waitUntil(moverAt(0, 'to')), // Water holds the button
+      goTo(16.5), // into the airlock, through the lava (gem [16, 10])
+      waitUntil((game) => moverAt(0, 'from')(game) && moverAt(1, 'from')(game)), // Water let go
+      goTo(9.5), // the lift lever
+      waitUntil(standsIn('water', 22, 25, 10)), // Water is on the lift
+      pull(), // the lift rises
+      goTo(2.5),
+      jumpTo(2.5), // up the left shaft
+      jumpTo(3.5),
+      jumpTo(6.5), // top floor
+      goTo(9), // through the lava (gem [9, 5])
+      goTo(13.5),
+      waitUntil(moverAt(3, 'to')), // Water holds the bridge button
+      goTo(27.5), // over the bridge, Fire's door
+    ],
+    water: [
+      leap(6.4, 9.6), // over the lava
+      goTo(13.5), // through the water (gem [13, 15])
+      leap(16.3, 21), // over the acid
+      goTo(28.5),
+      jumpTo(29.3), // gem [29, 13]
+      jumpTo(28),
+      jumpTo(25.5),
+      waitUntil((game) => centreX(game, 'fire') < 21), // Fire is at the outer gate
+      jumpTo(23.5),
+      goTo(21.5), // onto the airlock button
+      waitUntil((game) => centreX(game, 'fire') < 18.4), // Fire is inside
+      jumpTo(23.5), // off the button, onto the lift
+      waitUntil(moverAt(2, 'to')), // Fire pulls the lever (gem [23, 8] on the way up)
+      goTo(20.5), // onto the bridge button
+      waitUntil((game) => centreX(game, 'fire') > 21.5), // Fire is across
+      goTo(18.9), // off the button, clear of the bridge
+      waitUntil(moverAt(3, 'from')),
+      goTo(15.5), // through the water (gem [15, 5])
+      goTo(29.5), // Water's door
+    ],
+  },
+
+  // One lever moves both lifts, one up and the other down. Water's lever sends Fire up; Fire holds the button at the
+  // top, so Water can pull the lever back and step on the other lift; Fire lets go and Water rides up. Water holds the
+  // button that opens Fire's gate into the vault, where Fire's lever opens Water's.
+  counterweight: {
+    fire: [
+      goTo(7.5), // through the lava (gem [7, 15])
+      goTo(9.5),
+      jumpTo(10.5), // the step (gem [10, 13])
+      goTo(4.4),
+      jumpTo(2.5), // onto the west lift
+      waitUntil(moverAt(0, 'to')), // Water pulls the lever (gem [2, 11] on the way up)
+      goTo(4.5), // onto the button: the lifts stay
+      waitUntil(standsIn('water', 28, 31, 15)), // Water is on the east lift
+      leap(5.5, 9.5), // off the button, over the water (gem [7, 3])
+      waitUntil(moverAt(2, 'to')), // Water holds the gate button
+      goTo(16.5), // into the vault, at its lever
+      pull(), // Water's gate opens
+      goTo(14.5), // Fire's door
+    ],
+    water: [
+      goTo(20.5), // through the water (gem [20, 15])
+      goTo(22.5), // at the lever
+      waitUntil(standsIn('fire', 1, 4, 15)), // Fire is on the west lift
+      pull(), // the west lift rises, the east one comes down
+      waitUntil((game) => deviceOn(1)(game) && moverAt(1, 'to')(game)), // Fire holds the button
+      pull(), // the lever back: the button keeps the lifts where they are
+      goTo(26.5),
+      jumpTo(29.5), // onto the east lift (gem [26, 12])
+      waitUntil(moverAt(1, 'from')), // Fire lets go (gem [29, 11] on the way up)
+      leap(28.5, 23.5), // over the lava (gem [26, 3])
+      goTo(23.5), // onto the gate button
+      waitUntil(moverAt(3, 'to')), // Fire pulls the vault lever
+      goTo(18.5), // Water's door
+    ],
+  },
+
+  // A river crossing. Water holds the start button while the west ferry takes Fire to the islet; Fire's button there
+  // fetches Water; Fire holds the other button while Water boards the east ferry, then lets it go; Water's lever on
+  // the far bank sends it back for Fire and home again. On the top floor Fire holds the lid over the acid and Water's
+  // lever beyond keeps it down.
+  ferries: {
+    fire: [
+      jumpTo(6), // onto the west ferry
+      waitUntil(moverAt(0, 'to')), // Water holds the start button (gem [10, 14])
+      goTo(15.5), // onto the islet
+      waitUntil(standsIn('water', 5, 8, 15)), // Water is on the west ferry
+      goTo(16.5), // the islet's west button: the ferry fetches Water
+      waitUntil(standsIn('water', 15, 17, 16)), // Water is on the islet
+      goTo(15.5), // the islet's east button: the east ferry stays
+      waitUntil(standsIn('water', 17, 20, 15)), // Water is on the east ferry
+      goTo(16.5), // off it: the east ferry carries Water over
+      waitUntil(moverAt(1, 'to')), // Water pulls the far lever
+      jumpTo(18), // onto the east ferry
+      waitUntil(moverAt(1, 'from')),
+      goTo(28.5),
+      jumpTo(29.3), // up the right shaft
+      jumpTo(28),
+      jumpTo(25.5),
+      goTo(23.5), // through the lava (gem [21, 10])
+      goTo(16.6),
+      leap(16.4, 12.4), // over the water
+      leap(9.4, 6), // over the acid
+      goTo(2.5),
+      jumpTo(2.5), // up the left shaft (gem [2, 8])
+      jumpTo(3.5),
+      jumpTo(6.5), // top floor
+      goTo(8.5), // onto the lid button
+      waitUntil(deviceOn(5)), // Water pulls the lid lever
+      goTo(27.5), // gem [20, 5], Fire's door
+    ],
+    water: [
+      goTo(2.5), // onto the start button
+      waitUntil(standsIn('fire', 15, 17, 16)), // Fire is on the islet
+      goTo(4.4), // off the button: the ferry comes back
+      waitUntil(moverAt(0, 'from')),
+      jumpTo(6), // onto the west ferry
+      waitUntil(moverAt(0, 'to')), // Fire holds the islet's west button
+      goTo(15.5),
+      waitUntil(moverAt(1, 'to')), // the east ferry is at the islet
+      jumpTo(18), // onto the east ferry
+      waitUntil(moverAt(1, 'from')), // gem [21, 14]
+      goTo(28.5),
+      pull(), // the east ferry goes back for Fire
+      waitUntil(standsIn('fire', 17, 20, 15)), // Fire is on the east ferry
+      pull(),
+      jumpTo(29.3), // gem [29, 13]
+      jumpTo(28),
+      jumpTo(25.5),
+      leap(23.4, 19.5), // over the lava
+      goTo(14.5), // through the water (gem [14, 10])
+      goTo(10.5),
+      leap(9.4, 6), // over the acid
+      goTo(2.5),
+      jumpTo(2.5),
+      jumpTo(3.5),
+      jumpTo(6.5),
+      waitUntil(moverAt(2, 'to')), // Fire holds the lid button
+      goTo(15.5), // over the lid, at its lever
+      pull(),
+      goTo(29.5), // gem [24, 5], Water's door
+    ],
+  },
+
+  // Two corridors, one above the other, each with obstacles only the partner can clear: Water's button lowers the lid
+  // over Fire's water, Fire's button the lid over Water's lava; stepping stones over acid; each lever opens the
+  // other's gate. Both drop into the bottom corridor and run back; Fire holds the last gate for Water, whose lever
+  // keeps it open.
+  relay: {
+    fire: [
+      waitUntil(moverAt(0, 'to')), // Water holds its button
+      goTo(11.5), // over the lid (gem [7, 5]), onto the button
+      waitUntil(standsIn('water', 10, 12, 11)), // Water is past the lava
+      goTo(12.5),
+      jumpTo(15.5), // stepping stones (gem [14, 2])
+      jumpTo(18.5),
+      jumpTo(21.5), // gem [20, 2]
+      goTo(22.5),
+      pull(), // Water's gate opens
+      goTo(24.5),
+      waitUntil(moverAt(2, 'to')), // Water pulls its lever
+      goTo(28.5), // down the shaft to the bottom corridor
+      goTo(22.6), // through the lava (gem [24, 15])
+      leap(21.4, 17.2), // over the water
+      leap(16.4, 12.2), // over the acid
+      goTo(11.5), // onto the last button
+      waitUntil(deviceOn(5)), // Water pulls the last lever
+      goTo(2.5), // Fire's door
+    ],
+    water: [
+      goTo(4.5), // onto the button
+      waitUntil(deviceOn(1)), // Fire is on its button
+      waitUntil(moverAt(1, 'to')),
+      goTo(11.2), // over the lid (gem [8, 10])
+      jumpTo(14.5), // stepping stones (gem [13, 7])
+      jumpTo(17.5),
+      jumpTo(20.5), // gem [19, 7]
+      goTo(21.5),
+      pull(), // Fire's gate opens
+      goTo(23.5),
+      waitUntil(moverAt(3, 'to')), // Fire pulls its lever
+      goTo(28.5), // down the shaft
+      leap(26.4, 22.2), // over the lava
+      goTo(17.6), // through the water (gem [19, 15])
+      leap(16.4, 12.2), // over the acid
+      goTo(10.5),
+      waitUntil(moverAt(4, 'to')), // Fire holds the last button
+      goTo(7.5),
+      pull(),
+      goTo(4.5), // Water's door
+    ],
+  },
+
+  // The finale, one floor at a time. The ferry: Water holds the button, Fire's lever on the far bank brings Water over.
+  // The airlock: Water holds it for Fire. The counterweight: Fire's lever brings the east lift down for Water and
+  // sends it back up; Water holds the top button while the west lift brings Fire up. The vault: Water holds it open,
+  // Fire's lever inside keeps it open.
+  'grand-finale': {
+    fire: [
+      goTo(6.5), // through the lava (gem [6, 15])
+      leap(8.5, 11.4), // over the water
+      jumpTo(14), // onto the ferry
+      waitUntil(moverAt(0, 'to')), // Water holds the button (gem [16, 14])
+      goTo(23.5), // off the ferry, at its lever
+      waitUntil(standsIn('water', 13, 16, 15)), // Water is on the ferry
+      pull(), // the ferry carries Water over
+      goTo(28.5),
+      jumpTo(29.3), // up the right shaft
+      jumpTo(28),
+      jumpTo(25.5),
+      goTo(19.5), // at the outer gate
+      waitUntil(moverAt(1, 'to')), // Water holds the airlock button
+      goTo(15.5), // into the airlock (gem [15, 10])
+      waitUntil((game) => moverAt(1, 'from')(game) && moverAt(2, 'from')(game)), // Water let go
+      goTo(6.5), // the counterweight lever
+      waitUntil(standsIn('water', 22.6, 25, 11)), // Water is beside the east lift
+      pull(), // the east lift comes down
+      waitUntil(standsIn('water', 20, 23, 10)), // Water is on it
+      pull(), // it carries Water up; the west lift comes down
+      waitUntil(moverAt(3, 'from')),
+      jumpTo(2.5), // onto the west lift
+      waitUntil(moverAt(3, 'to')), // Water holds the counterweight button
+      goTo(5.5),
+      jumpTo(9.5), // stepping stones (gem [8, 2])
+      jumpTo(12.5),
+      jumpTo(15.5), // gem [14, 2]
+      waitUntil((game) => moverAt(4, 'from')(game) && moverAt(5, 'to')(game)), // Water holds the vault open
+      goTo(25.5), // into the vault, at its lever
+      pull(),
+      goTo(27.5), // Fire's door
+    ],
+    water: [
+      leap(5.4, 9.6), // over the lava
+      goTo(10.5), // through the water (gem [10, 15])
+      waitUntil(standsIn('fire', 13, 16, 15)), // Fire is on the ferry
+      goTo(12.5), // onto the button
+      waitUntil((game) => centreX(game, 'fire') > 22), // Fire is across
+      goTo(11.5), // off it: the ferry comes back
+      waitUntil(moverAt(0, 'from')),
+      jumpTo(14), // onto the ferry
+      waitUntil(moverAt(0, 'to')), // Fire pulls the lever (gem [19, 14])
+      goTo(28.5),
+      jumpTo(29.3), // gem [29, 13]
+      jumpTo(28),
+      jumpTo(25.5), // onto the airlock button
+      waitUntil((game) => centreX(game, 'fire') < 17.4), // Fire is inside
+      goTo(23.5), // beside the east lift
+      waitUntil(moverAt(4, 'to')), // Fire's lever brings it down
+      jumpTo(21.5), // onto the east lift
+      waitUntil(moverAt(4, 'from')), // Fire pulls the lever back (gem [21, 8] on the way up)
+      goTo(19.5), // beside the counterweight button
+      waitUntil(standsIn('fire', 1, 4, 10)), // Fire is on the west lift
+      goTo(18.5), // onto the button: the west lift carries Fire up
+      waitUntil((game) => centreX(game, 'fire') > 4.5 && feetY(game, 'fire') === 6), // Fire is off it
+      goTo(19.5), // off the button: the east lift comes back up
+      waitUntil(moverAt(4, 'from')),
+      goTo(23.5), // onto the vault button
+      waitUntil(deviceOn(6)), // Fire pulls the vault lever
+      goTo(29.5), // gem [26, 5], Water's door
+    ],
+  },
 };
 
 describe.each(BUILT_IN_LEVEL_IDS.map((id, index) => [id, index] as const))(

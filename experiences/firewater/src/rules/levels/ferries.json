@@ -1,0 +1,127 @@
+{
+  "id": "ferries",
+  "tiles": [
+    "################################",
+    "#..............................#",
+    "#..............................#",
+    "#..............................#",
+    "#..............................#",
+    "#..............................#",
+    "#....#####AAAA##################",
+    "#.---..........................#",
+    "#..............................#",
+    "#---...........................#",
+    "#..............................#",
+    "#######AA####WWW####LLL####....#",
+    "#..........................---.#",
+    "#..............................#",
+    "#...........................---#",
+    "#..............................#",
+    "#####AAAAAAAAAA##AAAAAAAAAA#####",
+    "################################"
+  ],
+  "spawns": {
+    "fire": [4, 15],
+    "water": [1, 15]
+  },
+  "doors": {
+    "fire": [27, 5],
+    "water": [29, 5]
+  },
+  "gems": [
+    {
+      "element": "fire",
+      "at": [10, 14]
+    },
+    {
+      "element": "water",
+      "at": [21, 14]
+    },
+    {
+      "element": "water",
+      "at": [29, 13]
+    },
+    {
+      "element": "fire",
+      "at": [21, 10]
+    },
+    {
+      "element": "water",
+      "at": [14, 10]
+    },
+    {
+      "element": "fire",
+      "at": [2, 8]
+    },
+    {
+      "element": "fire",
+      "at": [20, 5]
+    },
+    {
+      "element": "water",
+      "at": [24, 5]
+    }
+  ],
+  "devices": [
+    {
+      "id": "button-start",
+      "kind": "button",
+      "at": [2, 15]
+    },
+    {
+      "id": "button-islet-east",
+      "kind": "button",
+      "at": [15, 15]
+    },
+    {
+      "id": "button-islet-west",
+      "kind": "button",
+      "at": [16, 15]
+    },
+    {
+      "id": "lever-far",
+      "kind": "lever",
+      "at": [28, 15]
+    },
+    {
+      "id": "button-lid",
+      "kind": "button",
+      "at": [8, 5]
+    },
+    {
+      "id": "lever-lid",
+      "kind": "lever",
+      "at": [15, 5]
+    }
+  ],
+  "movers": [
+    {
+      "id": "ferry-west",
+      "kind": "platform",
+      "size": [3, 1],
+      "from": [5, 15],
+      "to": [12, 15],
+      "speed": 3,
+      "triggeredBy": ["button-start", "button-islet-west"]
+    },
+    {
+      "id": "ferry-east",
+      "kind": "platform",
+      "size": [3, 1],
+      "from": [24, 15],
+      "to": [17, 15],
+      "speed": 3,
+      "triggeredBy": ["button-islet-east", "lever-far"]
+    },
+    {
+      "id": "lid",
+      "kind": "platform",
+      "size": [4, 1],
+      "from": [10, 2],
+      "to": [10, 6],
+      "speed": 4,
+      "triggeredBy": ["button-lid", "lever-lid"]
+    }
+  ],
+  "timeLimitSeconds": 240
+}

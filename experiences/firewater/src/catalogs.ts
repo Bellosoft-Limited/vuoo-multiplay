@@ -41,6 +41,11 @@ export const LEVEL_NAME_KEYS: Readonly<Record<BuiltInLevelId, FirewaterKey>> = {
   crossing: 'firewater.level.name.crossing',
   'up-and-over': 'firewater.level.name.upAndOver',
   together: 'firewater.level.name.together',
+  airlock: 'firewater.level.name.airlock',
+  counterweight: 'firewater.level.name.counterweight',
+  ferries: 'firewater.level.name.ferries',
+  relay: 'firewater.level.name.relay',
+  'grand-finale': 'firewater.level.name.grandFinale',
 };
 
 export const FAIL_REASON_KEYS: Readonly<Record<FailReason, FirewaterKey>> = {

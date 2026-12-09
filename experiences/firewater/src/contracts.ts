@@ -1,7 +1,7 @@
-// Fire x Water contracts under the `firewater.*` namespace (GDD §9, §10): configuration, commands, events and the
-// public/private state on the wire, plus the space and time units the wire uses. Schemas, types and constants only,
-// no game rules: UIs import from here without pulling in server code.
-import { CONFIG_OPTION_LABELS_META_KEY } from '@vuoo/experience-sdk';
+// Fire x Water contracts under the `firewater.*` namespace (GDD §6, §9, §10): the level format, configuration, commands,
+// events and the public/private state on the wire, plus the space and time units the wire uses. Schemas, types and
+// constants only, no game rules: UIs import from here without pulling in server code.
+import { CONFIG_EDITOR_META_KEY, CONFIG_OPTION_LABELS_META_KEY } from '@vuoo/experience-sdk';
 import { z } from 'zod';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -74,18 +74,123 @@ export const MAX_GEMS_PER_ELEMENT = 20;
 export const MAX_GEMS = MAX_GEMS_PER_ELEMENT * ELEMENTS.length;
 export const MAX_DEVICES = 10;
 export const MAX_MOVERS = 10;
-/** Upper bound of a level set: 3 built-in levels now, up to 5 custom ones in phase 2 (GDD §13). */
-export const MAX_LEVELS = 10;
+/** The most levels a room plays: the 10 built-in ones and up to 5 custom ones (GDD §9); bounds levelIndex on the wire. */
+export const MAX_LEVELS = 15;
 
 const MAX_INT32 = 2_147_483_647;
 const MAX_TIME_MS = MAX_TIME_LIMIT_SECONDS * 1000;
 
 // ---------------------------------------------------------------------------------------------------------------
-// Configuration (GDD §9). Flat, so the room-creation form renders it. Each field's label and help, and each option of
-// `startLevel`, are keys of the game's catalogs, which the form translates (ADR-0018). Empty fields take the defaults.
+// Level format (GDD §6): the strict shape of a level, built-in (`rules/levels/*.json`) or custom (the configuration's
+// `customLevels`). Loose caps on sizes only: `validateLevel` (`rules/level.ts`) checks the GDD rules and says what is
+// wrong in words.
 
-/** `startLevel` values: the form renders only string enums. One per built-in level, in play order. */
-export const START_LEVELS = ['1', '2', '3', '4', '5'] as const;
+/** A cell `[x, y]` in tiles, origin at the top left, y pointing down. */
+const cellSchema = z.tuple([z.int().min(0).max(255), z.int().min(0).max(255)]);
+export type Cell = z.infer<typeof cellSchema>;
+
+const idSchema = z
+  .string()
+  .min(1)
+  .max(32)
+  .regex(/^[a-z0-9][a-z0-9-]*$/, 'lowercase letters, digits and hyphens');
+
+export const DEVICE_KINDS = ['lever', 'button'] as const;
+export type DeviceKind = (typeof DEVICE_KINDS)[number];
+
+/** Platforms and gates move the same way; the kind only names its role in the level (GDD §5.3). */
+export const MOVER_KINDS = ['platform', 'gate'] as const;
+export type MoverKind = (typeof MOVER_KINDS)[number];
+
+const gemSchema = z.strictObject({ element: elementSchema, at: cellSchema });
+export type Gem = z.infer<typeof gemSchema>;
+
+/** A lever (Action toggles it) or a hold button (active while a character stands on it); sits on its cell. */
+const deviceSchema = z.strictObject({
+  id: idSchema,
+  kind: z.enum(DEVICE_KINDS),
+  at: cellSchema,
+});
+export type Device = z.infer<typeof deviceSchema>;
+
+/**
+ * A solid box of `size` tiles moving in a straight line between `from` and `to` (top-left cells of the box) at
+ * `speed` tiles/s: toward `to` while any of its `triggeredBy` devices is active, back toward `from` when none is.
+ */
+const moverSchema = z.strictObject({
+  id: idSchema,
+  kind: z.enum(MOVER_KINDS),
+  /** `[width, height]` in tiles. */
+  size: z.tuple([z.int().min(0).max(255), z.int().min(0).max(255)]),
+  from: cellSchema,
+  to: cellSchema,
+  speed: z.number().min(0).max(1000),
+  triggeredBy: z.array(idSchema).max(32),
+});
+export type Mover = z.infer<typeof moverSchema>;
+
+export const levelSchema = z.strictObject({
+  id: idSchema,
+  /** `GRID_H` rows of `GRID_W` characters from the legend (`TILES` in `rules/level.ts`), top row first. */
+  tiles: z.array(z.string().max(64)).max(64),
+  /** Where each character appears (and reappears after a death): it stands on this cell. */
+  spawns: z.strictObject({ fire: cellSchema, water: cellSchema }),
+  /** Each element's door, 1 × 2 tiles; `at` is its lower cell. */
+  doors: z.strictObject({ fire: cellSchema, water: cellSchema }),
+  gems: z.array(gemSchema).max(64),
+  devices: z.array(deviceSchema).max(32),
+  movers: z.array(moverSchema).max(32),
+  /** Own time limit; the configuration's `timeLimitSeconds` overrides it (GDD §5.6). */
+  timeLimitSeconds: z.int().min(0).max(100_000).optional(),
+});
+export type Level = z.infer<typeof levelSchema>;
+
+/** Length of a custom level's name, which the screens show as it is: it is the creator's text, not a catalog key. */
+export const LEVEL_NAME_LENGTH = { min: 1, max: 40 } as const;
+export const levelNameSchema = z
+  .string()
+  .trim()
+  .min(LEVEL_NAME_LENGTH.min)
+  .max(LEVEL_NAME_LENGTH.max);
+
+/** A level made in the room form's level editor: the format plus its name. */
+export const customLevelSchema = levelSchema.extend({ name: levelNameSchema });
+export type CustomLevel = z.infer<typeof customLevelSchema>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Configuration (GDD §9). Flat, so the room-creation form renders it. Each field's label and help, and each option of
+// an enum, are keys of the game's catalogs, which the form translates (ADR-0018). Empty fields take the defaults. This
+// schema checks the structure; `index.ts` also checks every custom level with `validateLevel`, so screens can parse
+// the configuration cheaply. `customLevels` names the game's `levels` editor (`ui/editors.ts`), which the form mounts
+// in place of a JSON input.
+
+/** Every room plays the built-in levels first (`rules/levels`, GDD §6); `levels.test.ts` checks the count. */
+export const BUILT_IN_LEVEL_COUNT = 10;
+
+/** The creator's own levels a room adds after the built-in ones (GDD §9). */
+export const CUSTOM_LEVELS = { max: 5 } as const;
+
+/**
+ * `startLevel` values, one per level a room can have, in play order (the form renders only string enums): the
+ * built-in levels, then up to `CUSTOM_LEVELS.max` custom ones. Also the values of Play level's list (GDD §10).
+ */
+export const START_LEVELS = [
+  '1',
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  '10',
+  '11',
+  '12',
+  '13',
+  '14',
+  '15',
+] as const;
 export type StartLevel = (typeof START_LEVELS)[number];
 
 /** The catalog keys of a field's label and help in the room-creation form. */
@@ -94,25 +199,51 @@ const formText = (field: string) => ({
   description: `firewater.config.${field}.description`,
 });
 
-export const firewaterConfigurationSchema = z.strictObject({
-  startLevel: z
-    .enum(START_LEVELS)
-    .default('1')
-    .meta({
-      ...formText('startLevel'),
-      [CONFIG_OPTION_LABELS_META_KEY]: Object.fromEntries(
-        START_LEVELS.map((level) => [level, `firewater.config.startLevel.option.${level}`]),
-      ),
-    }),
-  hearts: z.int().min(MIN_HEARTS).max(MAX_HEARTS).default(DEFAULT_HEARTS).meta(formText('hearts')),
-  timeLimitSeconds: z
-    .int()
-    .min(MIN_TIME_LIMIT_SECONDS)
-    .max(MAX_TIME_LIMIT_SECONDS)
-    .optional()
-    .meta(formText('timeLimitSeconds')),
-});
+export const firewaterConfigurationSchema = z
+  .strictObject({
+    customLevels: z
+      .array(customLevelSchema)
+      .max(CUSTOM_LEVELS.max)
+      .optional()
+      .meta({ ...formText('customLevels'), [CONFIG_EDITOR_META_KEY]: 'levels' }),
+    startLevel: z
+      .enum(START_LEVELS)
+      .default('1')
+      .meta({
+        ...formText('startLevel'),
+        [CONFIG_OPTION_LABELS_META_KEY]: Object.fromEntries(
+          START_LEVELS.map((level) => [level, `firewater.config.startLevel.option.${level}`]),
+        ),
+      }),
+    hearts: z
+      .int()
+      .min(MIN_HEARTS)
+      .max(MAX_HEARTS)
+      .default(DEFAULT_HEARTS)
+      .meta(formText('hearts')),
+    timeLimitSeconds: z
+      .int()
+      .min(MIN_TIME_LIMIT_SECONDS)
+      .max(MAX_TIME_LIMIT_SECONDS)
+      .optional()
+      .meta(formText('timeLimitSeconds')),
+  })
+  .superRefine((config, ctx) => {
+    const count = levelCountOf(config);
+    if (startLevelIndex(config) >= count) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['startLevel'],
+        message: `Start level ${config.startLevel}, but the room has ${String(count)} levels.`,
+      });
+    }
+  });
 export type FirewaterConfiguration = z.infer<typeof firewaterConfigurationSchema>;
+
+/** How many levels a room plays: the built-in ones and its own. */
+export function levelCountOf(configuration: Pick<FirewaterConfiguration, 'customLevels'>): number {
+  return BUILT_IN_LEVEL_COUNT + (configuration.customLevels?.length ?? 0);
+}
 
 /** 0-based index of the level the room opens on. */
 export function startLevelIndex(configuration: Pick<FirewaterConfiguration, 'startLevel'>): number {
@@ -131,20 +262,9 @@ export const FIREWATER_COMMANDS = {
   levelNext: 'firewater.level.next',
   /** Host action (with confirmation): the current level again, from its countdown, with full hearts. */
   levelRestart: 'firewater.level.restart',
+  /** Host action with a list of the room's levels (ADR-0020): play the chosen level from any phase. */
+  levelPlay: 'firewater.level.play',
 } as const;
-
-/**
- * Host actions: play level 1, 2… (`START_LEVELS`, in play order) from any phase. One command per level, because a host
- * action sends an empty payload; with Start, Next and Restart level they fill the manifest's 8 host actions.
- */
-export const levelPlayCommand = (level: StartLevel) => `firewater.level.play${level}` as const;
-export const LEVEL_PLAY_COMMANDS = START_LEVELS.map(levelPlayCommand);
-
-/** The level a play command opens (0-based), or `null` for any other command. */
-export function levelOfPlayCommand(type: string): number | null {
-  const index = (LEVEL_PLAY_COMMANDS as readonly string[]).indexOf(type);
-  return index < 0 ? null : index;
-}
 
 export const FIREWATER_EVENTS = {
   /**
@@ -164,8 +284,15 @@ export const BUTTONS = { left: 1, right: 2, jump: 4, action: 8 } as const;
 export type ButtonName = keyof typeof BUTTONS;
 export const BUTTONS_MASK = BUTTONS.left | BUTTONS.right | BUTTONS.jump | BUTTONS.action;
 
-/** Payload of commands that carry no data. Host actions always have an empty payload (ADR-0008). */
+/** Payload of commands that carry no data, such as the host actions without a list (ADR-0008). */
 export const emptyPayloadSchema = z.strictObject({});
+
+/**
+ * `firewater.level.play`: the level chosen in Play level's list (ADR-0020), its number as `startLevel` writes it. The
+ * game refuses a level the room does not have.
+ */
+export const levelPlayPayloadSchema = z.strictObject({ choice: z.enum(START_LEVELS) });
+export type LevelPlayPayload = z.infer<typeof levelPlayPayloadSchema>;
 
 /**
  * `firewater.input.set`: the full button state after a change, and a per-phone sequence number that restarts at 1 on
@@ -245,10 +372,10 @@ export type LevelFailedPayload = z.infer<typeof levelFailedPayloadSchema>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // State on the wire (GDD §10, "Public state"). The public state alone is enough to draw the game; events only add
-// effects. The level layout is not in it: screens look the level up by `levelIndex` with the same `rules/levels`
-// code as the server. Every array that follows the level (`devices`, `movers`, `gems`) is in level order, the
-// order of the matching array in the level JSON. Published in full at 20 Hz and at once on deaths, toggles, gem
-// pickups and phase changes.
+// effects. The level layout is not in it: screens look the level up by `levelIndex` in the room's levels, from the
+// configuration, with the same `rules/levels` code as the server (`levelSetOfRoom`). Every array that follows the
+// level (`devices`, `movers`, `gems`) is in level order, the order of the matching array in the level JSON. Published
+// in full at 20 Hz and at once on deaths, toggles, gem pickups and phase changes.
 
 const wireXSchema = z
   .int()
@@ -307,7 +434,7 @@ export type ClearWire = z.infer<typeof clearWireSchema>;
 /** Public state (`updateState`): every screen receives it, the big screen and both phones. */
 export const firewaterPublicStateSchema = z.strictObject({
   phase: z.enum(PHASES),
-  /** 0-based absolute index into the level list (`BUILT_IN_LEVELS`), not relative to `startLevel`. */
+  /** 0-based index into the room's levels (`levelSetOf`: built-in or custom), not relative to `startLevel`. */
   levelIndex: levelIndexSchema,
   /** Attempt at this level: 0 in the lobby, 1 on its first countdown, +1 on every restart; 1 again on the next level. */
   attempt: z.int().min(0).max(MAX_INT32),

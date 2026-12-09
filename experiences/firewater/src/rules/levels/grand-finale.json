@@ -1,0 +1,167 @@
+{
+  "id": "grand-finale",
+  "tiles": [
+    "################################",
+    "#......................###.....#",
+    "#......................#.#.....#",
+    "#......................#.#.....#",
+    "#..............................#",
+    "#..............................#",
+    "#...###AA#AA#AA#####...#########",
+    "#..........#.#####.#...........#",
+    "#..........#.#####.#...........#",
+    "#..............................#",
+    "#..............................#",
+    "##############LLL##########....#",
+    "#..........................---.#",
+    "#..............................#",
+    "#...........................---#",
+    "#..............................#",
+    "######LL#WW##AAAAAAAAA##########",
+    "################################"
+  ],
+  "spawns": {
+    "fire": [2, 15],
+    "water": [4, 15]
+  },
+  "doors": {
+    "fire": [27, 5],
+    "water": [29, 5]
+  },
+  "gems": [
+    {
+      "element": "fire",
+      "at": [6, 15]
+    },
+    {
+      "element": "water",
+      "at": [10, 15]
+    },
+    {
+      "element": "fire",
+      "at": [16, 14]
+    },
+    {
+      "element": "water",
+      "at": [19, 14]
+    },
+    {
+      "element": "water",
+      "at": [29, 13]
+    },
+    {
+      "element": "fire",
+      "at": [15, 10]
+    },
+    {
+      "element": "water",
+      "at": [21, 8]
+    },
+    {
+      "element": "fire",
+      "at": [8, 2]
+    },
+    {
+      "element": "fire",
+      "at": [14, 2]
+    },
+    {
+      "element": "water",
+      "at": [26, 5]
+    }
+  ],
+  "devices": [
+    {
+      "id": "button-ferry",
+      "kind": "button",
+      "at": [12, 15]
+    },
+    {
+      "id": "lever-ferry",
+      "kind": "lever",
+      "at": [23, 15]
+    },
+    {
+      "id": "button-airlock",
+      "kind": "button",
+      "at": [25, 10]
+    },
+    {
+      "id": "lever-counterweight",
+      "kind": "lever",
+      "at": [6, 10]
+    },
+    {
+      "id": "button-counterweight",
+      "kind": "button",
+      "at": [18, 5]
+    },
+    {
+      "id": "button-vault",
+      "kind": "button",
+      "at": [23, 5]
+    },
+    {
+      "id": "lever-vault",
+      "kind": "lever",
+      "at": [25, 5]
+    }
+  ],
+  "movers": [
+    {
+      "id": "ferry",
+      "kind": "platform",
+      "size": [3, 1],
+      "from": [13, 15],
+      "to": [19, 15],
+      "speed": 3,
+      "triggeredBy": ["button-ferry", "lever-ferry"]
+    },
+    {
+      "id": "gate-outer",
+      "kind": "gate",
+      "size": [1, 2],
+      "from": [18, 9],
+      "to": [18, 7],
+      "speed": 4,
+      "triggeredBy": ["button-airlock"]
+    },
+    {
+      "id": "gate-inner",
+      "kind": "gate",
+      "size": [1, 2],
+      "from": [12, 7],
+      "to": [12, 9],
+      "speed": 4,
+      "triggeredBy": ["button-airlock"]
+    },
+    {
+      "id": "lift-west",
+      "kind": "platform",
+      "size": [3, 1],
+      "from": [1, 10],
+      "to": [1, 6],
+      "speed": 3,
+      "triggeredBy": ["lever-counterweight", "button-counterweight"]
+    },
+    {
+      "id": "lift-east",
+      "kind": "platform",
+      "size": [3, 1],
+      "from": [20, 6],
+      "to": [20, 10],
+      "speed": 3,
+      "triggeredBy": ["lever-counterweight", "button-counterweight"]
+    },
+    {
+      "id": "gate-vault",
+      "kind": "gate",
+      "size": [1, 2],
+      "from": [24, 4],
+      "to": [24, 2],
+      "speed": 4,
+      "triggeredBy": ["button-vault", "lever-vault"]
+    }
+  ],
+  "timeLimitSeconds": 300
+}

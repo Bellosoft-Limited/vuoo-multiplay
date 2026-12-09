@@ -1,0 +1,145 @@
+{
+  "id": "relay",
+  "tiles": [
+    "################################",
+    "#.......................###....#",
+    "#.......................#.#....#",
+    "#.......................#.#....#",
+    "#..............................#",
+    "#..............................#",
+    "#####WWWW####AA#AA#AA######....#",
+    "#......................#.#.....#",
+    "#......................#.#.....#",
+    "#..............................#",
+    "#..............................#",
+    "######LLLL##AA#AA#AA#######....#",
+    "#.......#.#....................#",
+    "#.......#.#....................#",
+    "#..............................#",
+    "#..............................#",
+    "#############AAA##WWW##LLL######",
+    "################################"
+  ],
+  "spawns": {
+    "fire": [2, 5],
+    "water": [2, 10]
+  },
+  "doors": {
+    "fire": [2, 15],
+    "water": [4, 15]
+  },
+  "gems": [
+    {
+      "element": "fire",
+      "at": [7, 5]
+    },
+    {
+      "element": "water",
+      "at": [8, 10]
+    },
+    {
+      "element": "fire",
+      "at": [14, 2]
+    },
+    {
+      "element": "water",
+      "at": [13, 7]
+    },
+    {
+      "element": "fire",
+      "at": [20, 2]
+    },
+    {
+      "element": "water",
+      "at": [19, 7]
+    },
+    {
+      "element": "fire",
+      "at": [24, 15]
+    },
+    {
+      "element": "water",
+      "at": [19, 15]
+    }
+  ],
+  "devices": [
+    {
+      "id": "button-lid-water",
+      "kind": "button",
+      "at": [4, 10]
+    },
+    {
+      "id": "button-lid-lava",
+      "kind": "button",
+      "at": [11, 5]
+    },
+    {
+      "id": "lever-gate-fire",
+      "kind": "lever",
+      "at": [21, 10]
+    },
+    {
+      "id": "lever-gate-water",
+      "kind": "lever",
+      "at": [22, 5]
+    },
+    {
+      "id": "button-gate-last",
+      "kind": "button",
+      "at": [11, 15]
+    },
+    {
+      "id": "lever-gate-last",
+      "kind": "lever",
+      "at": [7, 15]
+    }
+  ],
+  "movers": [
+    {
+      "id": "lid-water",
+      "kind": "platform",
+      "size": [4, 1],
+      "from": [5, 2],
+      "to": [5, 6],
+      "speed": 4,
+      "triggeredBy": ["button-lid-water"]
+    },
+    {
+      "id": "lid-lava",
+      "kind": "platform",
+      "size": [4, 1],
+      "from": [6, 7],
+      "to": [6, 11],
+      "speed": 4,
+      "triggeredBy": ["button-lid-lava"]
+    },
+    {
+      "id": "gate-fire",
+      "kind": "gate",
+      "size": [1, 2],
+      "from": [25, 4],
+      "to": [25, 2],
+      "speed": 4,
+      "triggeredBy": ["lever-gate-fire"]
+    },
+    {
+      "id": "gate-water",
+      "kind": "gate",
+      "size": [1, 2],
+      "from": [24, 9],
+      "to": [24, 7],
+      "speed": 4,
+      "triggeredBy": ["lever-gate-water"]
+    },
+    {
+      "id": "gate-last",
+      "kind": "gate",
+      "size": [1, 2],
+      "from": [9, 14],
+      "to": [9, 12],
+      "speed": 4,
+      "triggeredBy": ["button-gate-last", "lever-gate-last"]
+    }
+  ],
+  "timeLimitSeconds": 180
+}

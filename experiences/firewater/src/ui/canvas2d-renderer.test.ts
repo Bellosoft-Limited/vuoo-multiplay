@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { catalogs } from '../catalogs.js';
 import { levelTimeLimitMs } from '../rules/level.js';
+import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
 import { builtInLevel, lobbyPublicState } from '../rules/test-support.js';
 import { createCanvas2dRenderer } from './canvas2d-renderer.js';
 import { viewOf } from './interpolation.js';
@@ -43,7 +44,7 @@ const scene = () =>
     ),
     timeMs: 1000,
     effects: [],
-    kit: { t: (key, params) => t(key, params), locale: 'en-GB' },
+    kit: { t: (key, params) => t(key, params), locale: 'en-GB', levels: BUILT_IN_LEVELS },
     maxHearts: 3,
     join: { url: 'https://vuoo.test/j/ABC234', publicCode: 'ABC234' },
     miniQr: false,
