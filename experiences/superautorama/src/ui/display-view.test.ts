@@ -11,10 +11,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { catalogs } from '../catalogs.js';
 import type { CarWire, SuperautoramaPublicState } from '../contracts.js';
+import { buildTrack } from '../rules/track.js';
+import { TRACK_PRESETS } from '../rules/tracks/index.js';
 import { mount } from './display.js';
 import { mountSuperautoramaDisplay } from './display-view.js';
 import type { Renderer } from './renderer.js';
-import type { Scene } from './scene.js';
+import { COLORS, type Scene } from './scene.js';
 import type { SoundBoard, SoundStatus } from './sound-board.js';
 import type { Cue, EngineVoice, MusicMode } from './sound-cues.js';
 
@@ -35,6 +37,7 @@ function car(overrides: Partial<CarWire>): CarWire {
     powerUp: null,
     shieldTicks: 0,
     boostTicks: 0,
+    outTick: null,
     ...overrides,
   };
 }
@@ -212,7 +215,7 @@ describe('display', () => {
     const big = q('superautorama-join');
     expect(visible(big)).toBe(true);
     expect(big?.querySelector('svg')).not.toBeNull();
-    expect(big?.textContent).toContain('Room code: ABC 234');
+    expect(big?.textContent).toContain('Room code: ABC\u00a0234');
     expect(visible(q('superautorama-join-mini'))).toBe(false);
   });
 
@@ -271,6 +274,7 @@ describe('display', () => {
             raceMs: 61_000,
             bestLapMs: 19_500,
             points: null,
+            outLap: null,
           },
           {
             participantId: '',
@@ -280,6 +284,7 @@ describe('display', () => {
             raceMs: null,
             bestLapMs: null,
             points: null,
+            outLap: null,
           },
         ],
       }),
@@ -290,6 +295,95 @@ describe('display', () => {
     const rows = [...(results?.querySelectorAll('tbody tr') ?? [])].map((row) => row.textContent);
     expect(rows).toEqual(['1Bia1:01.00019.500 s', '2OrangeDid not finish—']);
     expect(results?.textContent).toContain('Back to the lobby in 5 seconds');
+  });
+
+  describe('elimination', () => {
+    const ELIMINATION = { lanes: 3, mode: 'elimination' };
+    const racing = (tick: number) =>
+      publicState({
+        phase: 'racing',
+        raceId: 1,
+        tick,
+        goTick: 180,
+        laps: 2,
+        cars: [
+          car({ lane: 0, participantId: 'p-ana', position: 1, lap: 1 }),
+          car({ lane: 1, participantId: 'p-bia', position: 2, lap: 1 }),
+          car({
+            lane: 2,
+            participantId: 'p-cai',
+            position: 3,
+            lap: 0,
+            status: 'out',
+            outTick: 900,
+          }),
+        ],
+        seats: [
+          { participantId: 'p-ana', nickname: 'Ana', lane: 0, online: true },
+          { participantId: 'p-bia', nickname: 'Bia', lane: 1, online: true },
+          { participantId: 'p-cai', nickname: 'Cai', lane: 2, online: true },
+        ],
+      });
+
+    it('names the mode in the lobby', () => {
+      mount(document.body, harness(publicState(), { configuration: ELIMINATION }).context);
+      expect(q('superautorama-phase')?.textContent).toBe('Elimination race: waiting for the start');
+    });
+
+    it('counts the cars left, marks the one out and names it for a moment', () => {
+      const game = harness(racing(950), { configuration: ELIMINATION });
+      mount(document.body, game.context);
+      expect(q('superautorama-phase')?.textContent).toBe('Lap 2/2 · 2 cars left');
+      const rows = [...document.querySelectorAll<HTMLElement>('.sa-tower li')];
+      expect(rows.map((row) => row.textContent)).toEqual([
+        '1AnaLap 2',
+        '2BiaLap 2',
+        '3CaiEliminated',
+      ]);
+      expect(rows[2]?.dataset.status).toBe('out');
+      const banner = document.querySelector<HTMLElement>('.sa-banner');
+      expect(visible(banner)).toBe(true);
+      expect(banner?.textContent).toBe('Cai is out!');
+
+      game.update(racing(900 + 3 * 60));
+      expect(visible(document.querySelector<HTMLElement>('.sa-banner'))).toBe(false);
+    });
+
+    it('results: the lap each car went out on', () => {
+      const row = (participantId: string, nickname: string, lane: number, position: number) => ({
+        participantId,
+        nickname,
+        lane,
+        position,
+        raceMs: position === 1 ? 40_000 : null,
+        bestLapMs: 19_000,
+        points: null,
+        outLap: position === 1 ? null : 4 - position,
+      });
+      mount(
+        document.body,
+        harness(
+          publicState({
+            phase: 'results',
+            raceId: 1,
+            tick: 1000,
+            resultsEndTick: 1300,
+            results: [
+              row('p-ana', 'Ana', 0, 1),
+              row('p-bia', 'Bia', 1, 2),
+              row('p-cai', 'Cai', 2, 3),
+            ],
+          }),
+          { configuration: ELIMINATION },
+        ).context,
+      );
+      const rows = [...document.querySelectorAll('[data-testid="superautorama-results"] tbody tr')];
+      expect(rows.map((tr) => tr.textContent)).toEqual([
+        '1Ana40.000 s19.000 s',
+        '2BiaOut on lap 219.000 s',
+        '3CaiOut on lap 119.000 s',
+      ]);
+    });
   });
 
   describe('cup', () => {
@@ -359,6 +453,7 @@ describe('display', () => {
               raceMs: 61_000,
               bestLapMs: 19_500,
               points: 10,
+              outLap: null,
             },
           ],
         }),
@@ -428,6 +523,38 @@ describe('display', () => {
     expect(cars?.shapes.length).toBeGreaterThan(0);
     unmount();
     expect(fake.calls).toEqual(['mount', 'destroy']);
+  });
+
+  it('moves the track clear of the race cards, and keeps it there between races', () => {
+    const fake = fakeRenderer();
+    const game = harness(publicState());
+    mountSuperautoramaDisplay(document.body, game.context, () => fake.renderer);
+    const rect = (x: number, y: number, width: number, height: number) => () =>
+      ({ x, y, left: x, top: y, width, height, right: x + width, bottom: y + height }) as DOMRect;
+    const root = q('superautorama-display');
+    const tower = document.querySelector<HTMLElement>('.sa-tower');
+    if (!root || !tower) throw new Error('no display');
+    root.getBoundingClientRect = rect(0, 0, 1920, 1080);
+    // A tower over the whole left half of the screen.
+    tower.getBoundingClientRect = rect(0, 0, 960, 1080);
+    const view = () => fake.scenes.at(-1)?.view;
+    vi.advanceTimersByTime(50);
+    // The lobby before any race: the whole track at full size (1.2 CSS px per virtual px), grass to the edges.
+    expect(view()?.width).toBeCloseTo(1920 / 1.2);
+    expect(fake.scenes.at(-1)?.background).toBe(COLORS.grass);
+    game.update(RACING);
+    vi.advanceTimersByTime(50);
+    const racing = view();
+    if (!racing) throw new Error('no view');
+    // Smaller, with all the asphalt in the right half of the screen.
+    const scale = 1920 / racing.width;
+    expect(scale).toBeLessThan(1.2);
+    const track = buildTrack(TRACK_PRESETS.classic, 3);
+    const left = Math.min(...track.samples.map((p) => (p.x - racing.x - track.halfWidth) * scale));
+    expect(left).toBeGreaterThanOrEqual(960);
+    game.update({ ...RACING, phase: 'results' });
+    vi.advanceTimersByTime(50);
+    expect(view()).toEqual(racing);
   });
 
   it('parks the seated players on the grid in the lobby', () => {

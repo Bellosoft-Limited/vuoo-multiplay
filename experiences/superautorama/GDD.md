@@ -62,15 +62,16 @@ LOBBY ──Start race (host)──▶ COUNTDOWN ──3 s──▶ RACING ─�
 ```
 
 In a cup (§14) the lobby between races also shows the cup standings and the next track, and the last race's results
-lead to the cup podium instead of the lobby.
+lead to the cup podium instead of the lobby. In the elimination mode (§15) the last car across the line on each lap is
+out, and the race ends when one car is left.
 
 - **Lobby.** The room opens here (the platform starts the experience when the room opens). The big screen shows
   the track, the join QR Code (large), the lanes with their players and the best-lap leaderboard. Start race needs
   at least one player in a lane; otherwise it is `COMMAND_NOT_ALLOWED`.
 - **Countdown.** Lights 3-2-1-go. All cars sit side by side on the start line (§5 explains why no stagger is
   needed). There is no false start: throttle sent during the countdown is stored and applies from "go".
-- **Racing.** `laps` laps. A lap is counted each time a car's distance passes a multiple of the track length.
-- **End rule** (`finish`):
+- **Racing.** `laps` laps (an elimination race, §15: one lap less than the cars on the grid). A lap is counted each time a car's distance passes a multiple of the track length.
+- **End rule** (`finish`; an elimination race has none, §15):
   - `first`: the race ends when the first car finishes.
   - `grace`: after the first car finishes, the others have `graceMs` to finish.
   - `all`: the race ends when every car still in it has finished. The host's Abort race is how researchers end
@@ -100,9 +101,10 @@ else.
 With power-ups on (§13), a smaller **power-up button** sits above the trigger or slider. It shows the power-up the car
 holds and sends `superautorama.powerup.use {}` when tapped; it is empty and disabled while the car holds none.
 
-Off the track (§5) the control stays live, so the player can set the throttle to come back with. The trigger shrinks
-under the penalty message; the slider keeps its size, because its level comes from where the finger is on it, and
-the power-up button is hidden while off to leave the message room.
+Off the track (§5) the control stays live, so the player can set the throttle to come back with. While the control is
+live (countdown, off the track), the message is a card over the controls that touches pass through: the trigger,
+the slider and the power-up button (disabled while off) keep their size and place, and the card goes away when the
+car is back on the track. The slider must keep its size, because its level comes from where the finger is on it.
 
 - Sent only when the level changes; the client coalesces to at most 8 commands per second (125 ms minimum gap,
   latest value wins), below the platform limit of 10 per second per participant.
@@ -192,9 +194,16 @@ issue is a diagnostic for developers.
 comes later in point order goes over. The bridge is drawn on top with a shadow. There is no collision and no flat
 crossing.
 
-**Scenery.** Kerbs on the tightest curves, red/white tyre rows on the outside of fast curves, trees and grass tufts
-on free ground. All are placed by `ui/scene.ts` from the geometry with a seed derived from the track, so every
-screen draws the same scenery. None of it is configured.
+**Lanes.** Each lane shows its slot down the centre: a steel braid with a dark groove. Dashed white dividers run
+between the lanes.
+
+**Kerbs.** Red/white kerbs run on both edges of the track exactly where a car at top speed flies off: where the
+curve limit (§5) drops below top speed at the room's difficulty. They follow the difficulty, so a bend taken flat out
+has none, and a player sees where to lift and where to go flat out again. A kerb on a bridge is drawn on the deck.
+
+**Scenery.** Red/white tyre rows on the outside of fast curves, trees and grass tufts on free ground. All are placed
+by `ui/scene.ts` from the geometry with a seed derived from the track, so every screen draws the same scenery. None
+of it is configured.
 
 **Presets.** Five built-in tracks in `rules/tracks/`, each validated by tests:
 
@@ -245,9 +254,10 @@ editors, ADR-0017). The form mounts it in place of the JSON input of `track`; a 
 JSON, to paste a value. It only helps to fill the field: the server validates the configuration as above.
 
 - **Preview.** The real look (grass, asphalt, kerbs, bridges, scenery) drawn by `buildStaticScene` and the canvas
-  renderer, 16:9, as wide as the form, for the form's `lanes`. Point 1 is the start/finish line (a dark handle) and
-  arrows show the race direction. A track too tight or too tangled to measure crossings is drawn without bridges;
-  with fewer than four points, or points too far apart, only the control polygon is drawn.
+  renderer, 16:9, as wide as the form, for the form's `lanes` and `difficulty` (the kerbs). Point 1 is the
+  start/finish line (a dark handle) and arrows show the race direction. A track too tight or too tangled to measure
+  crossings is drawn without bridges; with fewer than four points, or points too far apart, only the control polygon
+  is drawn.
 - **What it shows.** The editor always previews the track the form's Track field selects. With a preset, it draws
   that preset with its direction arrows and no handles, and says that choosing Custom lets the creator draw one
   (starting from the preset is one click). With Custom, it is the drawing board described below. With Cup, it only
@@ -257,8 +267,10 @@ JSON, to paste a value. It only helps to fill the field: the server validates th
   from point 1 in the order the points were added and the loop closes from the last point back to point 1. Drag a
   numbered handle to move it. A selected handle moves with the arrow keys (Shift: 10 px) and Delete or Backspace removes it. Points stay
   inside the 1600 × 900 space as whole numbers; at most 64.
-- **Toolbar.** Start from a preset or a saved track (a copy of its points to modify), Clear, Delete point, Reverse
-  direction (same start point, opposite way). Choosing an entry of Start from draws it at once.
+- **Toolbar.** Start from a preset or a saved track (a copy of its points to modify), Undo, Redo, Clear, Delete point,
+  Reverse direction (same start point, opposite way). Choosing an entry of Start from draws it at once. Undo and Redo
+  step through the last 100 changes of the drawing shown (a drag is one change); Ctrl+Z (Cmd+Z) and Ctrl+Y or
+  Ctrl+Shift+Z do the same while the board has focus. Showing another track starts a new history.
 - **Saved tracks** (`ui/saved-tracks.ts`). Below the toolbar, a name and **Save track** keep the drawing in the
   browser's local storage under that name (saving an existing name replaces it, after a confirmation in the editor);
   **Delete saved track** removes the saved track of that name. Saved tracks appear in Start from and in the cup
@@ -304,10 +316,19 @@ Track says, and notes that it is used only while Track is Cup.
   past for smooth motion (as Stackles does).
 - HUD: a standings tower (position, colour swatch, nickname, lap or status, and the power-up held when power-ups
   are on), the lap counter, the countdown lights, and the results overlay.
+- No asphalt under the HUD (`ui/track-view.ts`): the cards that stay up during a race (standings tower, phase card,
+  round card, sound button, small QR Code) are measured, and the track is scaled down and moved just enough to keep
+  clear of them, never below half size, as close to the centre as it can; the grass runs to the screen's edges. Each
+  card keeps the largest box it had in the current race, so the track moves at most when a card grows, and between
+  races (lobby, results) it stays where it was. Short-lived elements (countdown lights, banners) are left out.
+- Elimination (§15): the phase card says so in the lobby and counts the cars left during the race ("Lap 2/4 · 3 cars
+  left"); a car out is faded on the track and marked in the tower, and a banner names it for 2.5 s; the results give
+  the lap each car went out on in place of its race time.
 - Power-ups (§13): bananas lie on their lane; a shielded car has a ring around it; a boosted car has a glow and a
   trail, and no warning tell.
 - Lobby: the join QR Code large (from `context.join` with `createJoinQr`), the lanes with their players, and the
-  best-lap leaderboard. During a race the QR Code is small in a corner.
+  best-lap leaderboard. During a race the QR Code is small in a corner, stacked above "Scan to race" and the room
+  code in a narrow card.
 - Cup (§14): the phase card names the round and its track ("Round 2 of 4 · Rectangle"); the lobby adds the cup standings;
   the results add the points each car scored; the podium shows the final standings with the points of every round.
   The canvas draws the track of the current round.
@@ -325,6 +346,7 @@ API (`ui/sound-board.ts`), so the game ships no audio files. What to play is dec
 | Each red countdown light; green          | A beep; a higher, longer one ("go")                 |
 | `lap.completed`                          | A chime; a bell twice when the leader starts the last lap; an arpeggio on the line |
 | `car.deslotted`                          | Tyre screech and a tumble into the grass            |
+| `car.eliminated`                         | A falling "wah-wah-wah-waaah"                       |
 | `banana.resolved`: `hit` / `blocked`     | A slip; a clang on the shield (`eased` is silent)   |
 | `powerup.awarded` / `powerup.used`       | A pickup arpeggio; a shimmer (shield), a whoosh (boost) or a toss (banana) |
 | `race.finished` / `race.aborted`         | A short fanfare; a falling tone                     |
@@ -353,6 +375,7 @@ The background is the player's car colour. It shows:
 | Racing             | The trigger (or slider), lap x/N, position, and the power-up button (§13) |
 | Deslotted          | The penalty counting down; vibration on entry; "Banana!" when one did it  |
 | Finished / DNF     | Position and race time, until the lobby returns; in a cup, the points scored |
+| Out (§15)          | "Eliminated", the position and the lap it went out on, until the lobby returns |
 | Podium (cup)       | The player's cup position and points               |
 
 In a cup, the lobby and race screens also show the round ("Round 2 of 4") and the player's cup points and position.
@@ -383,6 +406,7 @@ every one exists in both locales.
 | `track`           | track editor (§6), JSON as fallback | — | `{ "points": [[x, y], …] }`; required if, and only if, `trackPreset` is `custom` |
 | `cup`             | cup editor (§6), JSON as fallback | — | `{ "rounds": [round, …] }`, 2–8 rounds, each `{ "preset": <preset> }` or `{ "name": 1–40 characters, "points": [[x, y], …] }`; required if, and only if, `trackPreset` is `cup` |
 | `lanes`           | integer    | 5          | 1–5                                                                              |
+| `mode`            | enum       | `laps`     | `laps`, `elimination` (§15; ignores `laps`, `finish` and `graceMs`)              |
 | `laps`            | integer    | 7 (see O1) | 1–20                                                                             |
 | `difficulty`      | number     | 1.0        | 0.5–2.0                                                                          |
 | `deslotPenaltyMs` | integer    | 2000       | 0–10000                                                                          |
@@ -407,11 +431,12 @@ of its points (`cup.rounds.<i>.points`). The fields name the game's editors with
 | `superautorama.cup.end`       | command (host action) | host        | `{}`                                                                                          |
 | `superautorama.race.started`  | event                 | —           | `{ raceId, round \| null, lanes: [{ participantId, lane }] }`                                 |
 | `superautorama.car.deslotted` | event                 | —           | `{ raceId, participantId, lane, lap, s, cause: 'curve' \| 'banana' }`                         |
+| `superautorama.car.eliminated` | event                | —           | `{ raceId, participantId, lane, lap, position }` (§15)                                        |
 | `superautorama.powerup.awarded` | event               | —           | `{ raceId, participantId, lane, powerUp }`                                                    |
 | `superautorama.powerup.used`  | event                 | —           | `{ raceId, participantId, lane, powerUp, targetLane \| null }`                                |
 | `superautorama.banana.resolved` | event               | —           | `{ raceId, lane, outcome: 'hit' \| 'blocked' \| 'eased' }`                                     |
 | `superautorama.lap.completed` | event                 | —           | `{ raceId, participantId, lap, lapMs }`                                                       |
-| `superautorama.race.finished` | event                 | —           | `{ raceId, results: [{ participantId, lane, position, raceMs \| null, bestLapMs \| null, points \| null }] }` |
+| `superautorama.race.finished` | event                 | —           | `{ raceId, results: [{ participantId, lane, position, raceMs \| null, bestLapMs \| null, points \| null, outLap \| null }] }` |
 | `superautorama.race.aborted`  | event                 | —           | `{ raceId }`                                                                                  |
 | `superautorama.cup.finished`  | event                 | —           | `{ cupId, rounds, complete, standings: [{ participantId, lane, position, points }] }`         |
 
@@ -430,11 +455,12 @@ metrics events. The rules keep `s`, `v` and the throttle level per step, so reco
 without changing them.
 
 **State.** Public state (readable keys: five cars make it small; distances as integers), defined in `src/contracts.ts`: phase, race id, tick, countdown/end ticks, the
-lane map (participant id, lane, nickname), and per car `s`, `v`, lap, status (`run`, `off`, `fin`, `dnf`), the
-warning flag, the penalty's remaining ticks, the power-up held and the shield and boost ticks left; the bananas on the
+lane map (participant id, lane, nickname), and per car `s`, `v`, lap, status (`run`, `off`, `fin`, `dnf`, `out`), the
+warning flag, the penalty's remaining ticks, the power-up held, the shield and boost ticks left and the tick it went
+out of an elimination race; the bananas on the
 track (lane and distance); the results and leaderboard when relevant; and in a cup, the cup (id, round, rounds, the
 standings and when the podium ends). Private state per player: lane, phase, lap, position, status, penalty remaining
-and its cause, the power-up held, shield and boost ticks left, result (with points in a cup) and, in a cup, the round
+and its cause, the lap it went out on (§15), the power-up held, shield and boost ticks left, result (with points in a cup) and, in a cup, the round
 and the player's cup position and points: enough for a reloaded phone to resume.
 
 ## 11. Architecture mapping
@@ -459,6 +485,7 @@ experiences/superautorama/src/
 ├── ui/
 │   ├── display.ts           # mount(); HUD, QR Code, interpolation buffer
 │   ├── scene.ts             # pure: (track, state, time) → Scene
+│   ├── track-view.ts        # pure: the view that keeps the track clear of the HUD cards (§7)
 │   ├── renderer.ts          # Renderer interface
 │   ├── canvas2d-renderer.ts # the only Renderer for now
 │   ├── controller.ts        # mount(); phone screens (§7)
@@ -488,7 +515,8 @@ The renderer is replaceable (p5.js, Pixi, WebGL) without touching the game:
 1. `ui/scene.ts` is pure. It turns the track, the interpolated state and the time into a `Scene`: layers (grass,
    track below bridges, bridges, scenery, cars, overlays), each a list of plain shapes with car poses already
    resolved. It can be unit-tested without a canvas.
-2. `ui/renderer.ts` declares `Renderer { mount(host), draw(scene), resize(), destroy() }`.
+2. `ui/renderer.ts` declares `Renderer { mount(host), draw(scene), resize(), destroy() }`. A scene may name the
+   part of the virtual space to show (`view`); the renderer fits that to the surface instead of the whole space.
 3. `ui/canvas2d-renderer.ts` implements it with the 2D canvas API (paths, circles, rects, `setLineDash`,
    transforms): everything the sketch used, without a dependency.
 
@@ -580,7 +608,25 @@ player who takes a lane freed by another gets their own entry.
 | `PODIUM_TICKS` | 15 s               |
 | Rounds         | 2–8                |
 
-## 15. Open questions
+## 15. Elimination
+
+A race mode for "last one standing": the room turns it on with `mode: 'elimination'` (§9). The rules are in
+`rules/race.ts`.
+
+- **Laps.** The race lasts one lap less than the cars on the grid when it starts (5 cars: 4 laps); a lone car races
+  one lap. `laps`, `finish` and `graceMs` are not used. The lobby shows the laps the seated players would race.
+- **Who goes out.** Laps are judged in order. Once every car still in but one has completed the lap being judged,
+  that one is out (`car.eliminated`); when the last ones complete it on the same step, the one with the least distance
+  goes out, and cars level there are picked by the race's random generator, never by lane. One car goes out per lap.
+- **A car out** stops being driven and rolls to a stop, faded; it loses its power-up and any banana on its lane, cannot
+  use one, and no longer holds the race open. A car stopped by a lost connection is simply last across the next line.
+- **The winner** is the car left when every other one is out or its player left the room. It finishes when it
+  crosses the last line, or at once when it is the only car left before that.
+- **Ranking.** The winner first, then cars out by the lap they went out on, the last to go out first, then cars whose
+  player left during the race. A player who leaves after going out keeps their place.
+- **Cup.** Every round of a cup (§14) is an elimination race; points go by this ranking (10, 8, 6, 4, 2).
+
+## 16. Open questions
 
 - **O1 — laps against match length.** The default is 7 laps. Laps take a few seconds each at the default
   difficulty, so a race lasts about a minute plus the countdown and results; rooms that want the ticket's 2–3
@@ -595,7 +641,7 @@ player who takes a lane freed by another gets their own entry.
   language and marks where they are. A configuration sent without the editor (raw JSON) is still refused with the
   field path only.
 
-## 16. Acceptance checklist
+## 17. Acceptance checklist
 
 ### MVP
 
@@ -611,7 +657,7 @@ player who takes a lane freed by another gets their own entry.
 - [ ] All five presets render, including bridges on `figure8` and `grandprix`; an invalid `custom` track is refused
       at room creation.
 - [ ] The track editor draws a custom track in the room-creation form (add, drag, delete, start from a preset,
-      reverse) with points in the order they were added, shows why a track is invalid in both locales, suggests a
+      reverse, undo and redo) with points in the order they were added, shows why a track is invalid in both locales, suggests a
       change towards a valid track that **Apply suggestion** carries out, and the room races on the drawn track.
 - [ ] `throttleMode: 'analog'` shows the slider and drives the car proportionally.
 - [ ] Conformance suite (`runExperienceConformance`), `rules/` unit tests, server tests with a fake clock, and an
@@ -650,3 +696,15 @@ player who takes a lane freed by another gets their own entry.
 - [ ] The phone shows the round, the player's cup points and position, the points scored in a round and the final
       cup position.
 - [ ] A room without a cup races exactly as before.
+
+### Elimination
+
+- [ ] With `mode: 'elimination'`, the race lasts one lap less than the cars on the grid, whatever `laps` and `finish`
+      say; the lobby and the lap counter show it.
+- [ ] On each lap the last car across the line is out: faded on the track, marked in the tower, named in a banner,
+      heard as a falling tone; its phone shows "Eliminated" with the position and the lap.
+- [ ] The race ends when one car is left; the results rank the winner, then the cars out from the last to go, with
+      the lap each went out on.
+- [ ] A player who leaves, or whose phone loses its connection, never stalls the race.
+- [ ] In a cup, every round is an elimination race scored by that ranking.
+- [ ] A `laps` room races exactly as before.

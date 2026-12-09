@@ -33,6 +33,7 @@ export interface TrackValue {
 
 /** Lanes when the form's `lanes` field is empty or does not parse: the schema default. */
 export const DEFAULT_LANES = superautoramaConfigurationSchema.parse({}).lanes;
+export const DEFAULT_DIFFICULTY = superautoramaConfigurationSchema.parse({}).difficulty;
 
 const clamp = (value: number, max: number): number => Math.min(max, Math.max(0, Math.round(value)));
 
@@ -155,6 +156,12 @@ export function lanesOf(values: Readonly<Record<string, unknown>>): number {
   return typeof lanes === 'number' && Number.isInteger(lanes) && lanes >= 1 && lanes <= MAX_LANES
     ? lanes
     : DEFAULT_LANES;
+}
+
+/** The `difficulty` field of the form, or the default when it is empty or out of range. */
+export function difficultyOf(values: Readonly<Record<string, unknown>>): number {
+  const parsed = superautoramaConfigurationSchema.shape.difficulty.safeParse(values.difficulty);
+  return parsed.success ? parsed.data : DEFAULT_DIFFICULTY;
 }
 
 /** Track when the form's field is empty: the schema default. */

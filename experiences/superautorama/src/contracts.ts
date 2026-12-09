@@ -27,6 +27,9 @@ export const TRACK_CHOICES = [...TRACK_PRESET_NAMES, 'custom', 'cup'] as const;
 export type TrackChoice = (typeof TRACK_CHOICES)[number];
 export const THROTTLE_MODES = ['hold', 'analog'] as const;
 export const FINISH_RULES = ['first', 'grace', 'all'] as const;
+/** `laps`: the race runs `laps` laps; `elimination`: the last car of each lap is out until one is left (GDD §15). */
+export const RACE_MODES = ['laps', 'elimination'] as const;
+export type RaceMode = (typeof RACE_MODES)[number];
 export const MAX_LANES = 5;
 /** Power-ups (GDD §13), when the room turns them on. */
 export const POWER_UPS = ['shield', 'banana', 'boost'] as const;
@@ -94,6 +97,10 @@ export const superautoramaConfigurationSchema = z
       .meta({ ...formText('track'), [CONFIG_EDITOR_META_KEY]: 'track' }),
     cup: cupSpecSchema.optional().meta({ ...formText('cup'), [CONFIG_EDITOR_META_KEY]: 'cup' }),
     lanes: z.int().min(1).max(MAX_LANES).default(MAX_LANES).meta(formText('lanes')),
+    mode: z
+      .enum(RACE_MODES)
+      .default('laps')
+      .meta({ ...formText('mode'), ...optionLabels('mode', RACE_MODES) }),
     laps: z.int().min(1).max(20).default(7).meta(formText('laps')),
     difficulty: z.number().min(0.5).max(2).default(1).meta(formText('difficulty')),
     deslotPenaltyMs: z.int().min(0).max(10_000).default(2000).meta(formText('deslotPenaltyMs')),
@@ -167,6 +174,7 @@ export const SUPERAUTORAMA_EVENTS = {
   powerUpUsed: 'superautorama.powerup.used',
   bananaResolved: 'superautorama.banana.resolved',
   cupFinished: 'superautorama.cup.finished',
+  carEliminated: 'superautorama.car.eliminated',
 } as const;
 
 /** Throttle steps: `hold` sends 0 or `THROTTLE_MAX`; `analog` any step in between. */
@@ -229,6 +237,18 @@ export const lapCompletedPayloadSchema = z.strictObject({
 });
 export type LapCompletedPayload = z.infer<typeof lapCompletedPayloadSchema>;
 
+/** Elimination mode (GDD §15): the car was the last across the line on `lap` and is out of the race. */
+export const carEliminatedPayloadSchema = z.strictObject({
+  raceId: raceIdSchema,
+  participantId: participantIdSchema,
+  lane: laneSchema,
+  /** The lap it was the last to complete, from 1. */
+  lap: z.int().min(1),
+  /** The position it ends the race in. */
+  position: z.int().min(1),
+});
+export type CarEliminatedPayload = z.infer<typeof carEliminatedPayloadSchema>;
+
 export const raceResultRowSchema = z.strictObject({
   /** `''` for a car whose player left the room (ADR-0012). */
   participantId: z.string().max(64),
@@ -239,6 +259,8 @@ export const raceResultRowSchema = z.strictObject({
   bestLapMs: z.int().min(0).nullable(),
   /** Cup points this race gave the car; `null` in a room without a cup. */
   points: z.int().min(0).nullable(),
+  /** Elimination mode: the lap the car went out on; `null` for a car that did not go out, and in a laps race. */
+  outLap: z.int().min(1).nullable(),
 });
 export type RaceResultRow = z.infer<typeof raceResultRowSchema>;
 
@@ -314,8 +336,11 @@ export const WIRE_SCALE = 4;
 /** `podium`: the final standings of a cup (GDD §14). */
 export type RacePhase = 'lobby' | 'countdown' | 'racing' | 'results' | 'podium';
 
-/** `run` racing, `off` deslotted (serving the penalty), `fin` finished, `dnf` did not finish. */
-export type CarStatus = 'run' | 'off' | 'fin' | 'dnf';
+/**
+ * `run` racing, `off` deslotted (serving the penalty), `fin` finished, `dnf` did not finish, `out` last across the line
+ * on a lap of an elimination race (GDD §15).
+ */
+export type CarStatus = 'run' | 'off' | 'fin' | 'dnf' | 'out';
 
 /** A player with a lane for the room session. */
 export interface SeatWire {
@@ -357,6 +382,8 @@ export interface CarWire {
   shieldTicks: number;
   /** Ticks left of an active boost (deslot-immune); 0 when none. */
   boostTicks: number;
+  /** Tick when the car went out of an elimination race; `null` while it is in. */
+  outTick: number | null;
 }
 
 /** A banana on the track (GDD §13): only the car of `lane` can reach it. */
@@ -416,6 +443,7 @@ export interface SuperautoramaPublicState {
   graceEndTick: number | null;
   /** Tick when the results screen returns to the lobby; `null` outside results. */
   resultsEndTick: number | null;
+  /** Laps of the race; in an elimination race (GDD §15), one less than the cars on the grid. */
   laps: number;
   seats: SeatWire[];
   waiting: WaitingWire[];
@@ -448,6 +476,8 @@ export interface SuperautoramaPrivateState {
   penaltyTicks: number;
   /** While `off`: what deslotted the car. */
   offCause: DeslotCause | null;
+  /** Elimination mode: the lap the car went out on; `null` while it is in. */
+  outLap: number | null;
   /** Power-up held, not yet used. */
   powerUp: PowerUp | null;
   shieldTicks: number;

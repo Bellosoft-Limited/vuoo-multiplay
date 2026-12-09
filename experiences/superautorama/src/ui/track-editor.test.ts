@@ -336,6 +336,82 @@ describe('track editor', () => {
     expect(handles()).toHaveLength(0);
   });
 
+  it('undoes and redoes edits with the buttons, and a new edit forgets the redo', () => {
+    const h = harness();
+    mount(h);
+    const stage = sizeStage();
+    const undo = q('superautorama-editor-undo') as HTMLButtonElement | null;
+    const redo = q('superautorama-editor-redo') as HTMLButtonElement | null;
+    if (!undo || !redo) throw new Error('no undo or redo');
+    expect(undo.disabled).toBe(true);
+    expect(redo.disabled).toBe(true);
+    const click = (x: number, y: number) => {
+      stage.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+    };
+    click(100, 100);
+    click(700, 100);
+    click(400, 400);
+    expect(handles()).toHaveLength(3);
+    expect(undo.disabled).toBe(false);
+    undo.click();
+    undo.click();
+    expect(handles()).toHaveLength(1);
+    expect(h.changes.at(-1)).toEqual({ points: [[200, 200]] });
+    expect(redo.disabled).toBe(false);
+    redo.click();
+    expect(h.changes.at(-1)).toEqual({
+      points: [
+        [200, 200],
+        [1400, 200],
+      ],
+    });
+    undo.click();
+    undo.click();
+    expect(h.changes.at(-1)).toBeUndefined();
+    expect(undo.disabled).toBe(true);
+    redo.click();
+    click(600, 300);
+    expect(redo.disabled).toBe(true);
+    expect(h.changes.at(-1)).toEqual({
+      points: [
+        [200, 200],
+        [1200, 600],
+      ],
+    });
+  });
+
+  it('undoes with Ctrl+Z and redoes with Ctrl+Y or Ctrl+Shift+Z; a drag is one step', () => {
+    const h = harness({ value: ELLIPSE });
+    mount(h);
+    sizeStage();
+    const board = q('superautorama-editor-stage')?.parentElement;
+    const handle = handles()[4];
+    if (!board || !handle) throw new Error('no board');
+    const key = (init: KeyboardEventInit, target: Element = board) => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+      target.dispatchEvent(event);
+      return event;
+    };
+    pointer(handle, 'pointerdown', 400, 225);
+    pointer(handle, 'pointermove', 410, 230);
+    pointer(handle, 'pointermove', 420, 240);
+    pointer(handle, 'pointerup', 420, 240);
+    expect(key({ key: 'z', ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(h.changes.at(-1)).toEqual(ELLIPSE);
+    key({ key: 'y', ctrlKey: true });
+    expect((h.changes.at(-1) as { points: number[][] }).points[4]).toEqual([840, 480]);
+    key({ key: 'z', metaKey: true });
+    expect(h.changes.at(-1)).toEqual(ELLIPSE);
+    key({ key: 'Z', ctrlKey: true, shiftKey: true }, handle);
+    expect((h.changes.at(-1) as { points: number[][] }).points[4]).toEqual([840, 480]);
+    // The name field keeps the browser's own undo.
+    const name = q('superautorama-editor-name');
+    if (!name) throw new Error('no name');
+    const changes = h.changes.length;
+    expect(key({ key: 'z', ctrlKey: true }, name).defaultPrevented).toBe(false);
+    expect(h.changes).toHaveLength(changes);
+  });
+
   it('says when the drawn track is not used and follows the other fields', async () => {
     const h = harness({ value: ELLIPSE, values: { trackPreset: 'rectangle', lanes: 5 } });
     const fake = fakeRenderer();

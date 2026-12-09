@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import { TRACK_PRESET_NAMES, TRACK_SPACE } from '../contracts.js';
-import { buildTrack, poseAt, type TrackSpec } from '../rules/track.js';
+import {
+  buildTrack,
+  laneOffset,
+  poseAt,
+  sampleAt,
+  curvatureAt,
+  wrapS,
+  type TrackSpec,
+} from '../rules/track.js';
+import { speedLimit, V_MAX } from '../rules/physics.js';
 import { TRACK_PRESETS } from '../rules/tracks/index.js';
 import { laneColor } from './colors.js';
 import {
@@ -12,6 +21,7 @@ import {
   buildScene,
   buildStaticScene,
   countdownLights,
+  deslotRuns,
   FLY_OFF_MS,
   resolveCar,
   type GroupShape,
@@ -29,6 +39,12 @@ const FIGURE_EIGHT: TrackSpec = {
     return [800 + (640 * Math.cos(t)) / d, 450 + (960 * Math.sin(t) * Math.cos(t)) / d] as const;
   }),
 };
+
+/** The kerb stripes among `shapes`. */
+const kerbs = (shapes: readonly Shape[]) =>
+  shapes.filter(
+    (shape): shape is PolylineShape => shape.kind === 'polyline' && shape.fill === COLORS.kerb,
+  );
 
 const car = (lane: number, s: number, extra: Partial<SceneCar> = {}): SceneCar => ({
   lane,
@@ -142,9 +158,104 @@ describe('static scene', () => {
     expect(oy - iy).toBeCloseTo(BRIDGE_SHADOW.dy * reach);
   });
 
+  it('draws a slot down the centre of every lane and dashed white dividers between lanes', () => {
+    const track = buildTrack(TRACK_PRESETS.classic, 4);
+    const road = buildStaticScene(track, 1).road.shapes;
+    const strokes = (color: string) =>
+      road.filter(
+        (shape): shape is PolylineShape =>
+          shape.kind === 'polyline' && shape.stroke?.color === color,
+      );
+    const start = sampleAt(track, 0);
+    const at = (line: PolylineShape, offset: number) => {
+      expect(line.points[0]).toBeCloseTo(start.x + start.nx * offset);
+      expect(line.points[1]).toBeCloseTo(start.y + start.ny * offset);
+    };
+    const slots = strokes(COLORS.slot);
+    expect(slots).toHaveLength(4);
+    expect(strokes(COLORS.braid)).toHaveLength(4);
+    slots.forEach((slot, lane) => {
+      at(slot, laneOffset(4, lane));
+    });
+    const dividers = strokes(COLORS.divider);
+    expect(dividers).toHaveLength(3);
+    dividers.forEach((divider, i) => {
+      expect(divider.stroke?.dash).toBeDefined();
+      at(divider, (laneOffset(4, i) + laneOffset(4, i + 1)) / 2);
+    });
+  });
+
+  it('runs the kerbs exactly where a car at top speed flies off', () => {
+    const track = buildTrack(TRACK_PRESETS.classic, 3);
+    const runs = deslotRuns(track, 1);
+    expect(runs.length).toBeGreaterThan(0);
+    const step = track.length / track.samples.length;
+    for (const run of runs) {
+      // Inside the run a car at top speed flies off; one sample outside it does not.
+      expect(speedLimit(curvatureAt(track, (run.from + run.to) / 2), 1)).toBeLessThan(V_MAX);
+      expect(speedLimit(curvatureAt(track, run.from - step), 1)).toBe(V_MAX);
+      expect(speedLimit(curvatureAt(track, run.to), 1)).toBe(V_MAX);
+    }
+    // Each kerb starts on the inner edge of the track exactly where its run starts.
+    const stripes = kerbs(buildStaticScene(track, 1).road.shapes);
+    for (const run of runs) {
+      const start = sampleAt(track, run.from);
+      const starts = stripes.some((stripe) =>
+        [-1, 1].some(
+          (side) =>
+            Math.hypot(
+              (stripe.points[0] ?? 0) - (start.x + start.nx * side * track.halfWidth),
+              (stripe.points[1] ?? 0) - (start.y + start.ny * side * track.halfWidth),
+            ) < 1e-6,
+        ),
+      );
+      expect(starts).toBe(true);
+    }
+  });
+
+  it('puts kerbs on more of the track at a higher difficulty and none where every bend is flat out', () => {
+    const track = buildTrack(TRACK_PRESETS.classic, 3);
+    const kerbed = (difficulty: number) =>
+      deslotRuns(track, difficulty).reduce((total, run) => total + run.to - run.from, 0);
+    expect(kerbed(2)).toBeGreaterThan(kerbed(1) * 1.5);
+    // At 0.5 every bend the validation allows is taken at top speed.
+    expect(deslotRuns(track, 0.5)).toHaveLength(0);
+    expect(kerbs(buildStaticScene(track, 0.5).road.shapes)).toHaveLength(0);
+  });
+
+  it('draws kerbs on a bridge deck where a car can fly off on it', () => {
+    const track = buildTrack(FIGURE_EIGHT, 3);
+    const onDeck = (difficulty: number) =>
+      kerbs(buildStaticScene(track, difficulty).bridges.shapes);
+    expect(onDeck(0.5)).toHaveLength(0);
+    const runs = deslotRuns(track, 2);
+    const [crossing] = track.crossings;
+    if (!crossing) throw new Error('no crossing');
+    const covered = runs.some(
+      (run) => wrapS(crossing.sOver - run.from, track.length) < run.to - run.from,
+    );
+    expect(onDeck(2).length > 0).toBe(covered);
+  });
+
   it('keeps kerb stripes the same length on the inside and the outside of a hairpin', () => {
-    const road = buildStaticScene(buildTrack(TRACK_PRESETS.hairpins, 5)).road.shapes;
-    const stripes = road.filter((shape) => shape.kind === 'polyline' && shape.fill === COLORS.kerb);
+    const track = buildTrack(TRACK_PRESETS.hairpins, 5);
+    // Kerbs of at least 100 px: a shorter one cannot fit stripes of about the nominal length.
+    const long = deslotRuns(track, 1).filter((run) => run.to - run.from >= 100);
+    expect(long.length).toBeGreaterThan(2);
+    const onLongKerb = (stripe: PolylineShape) => {
+      const [x = 0, y = 0] = stripe.points;
+      let nearest = track.samples[0];
+      for (const sample of track.samples) {
+        if (
+          !nearest ||
+          Math.hypot(sample.x - x, sample.y - y) < Math.hypot(nearest.x - x, nearest.y - y)
+        )
+          nearest = sample;
+      }
+      const s = nearest?.s ?? 0;
+      return long.some((run) => wrapS(s - run.from, track.length) <= run.to - run.from);
+    };
+    const stripes = kerbs(buildStaticScene(track, 1).road.shapes).filter(onLongKerb);
     expect(stripes.length).toBeGreaterThan(10);
     const pathLength = (points: readonly number[]) => {
       let total = 0;
@@ -157,7 +268,6 @@ describe('static scene', () => {
       return total;
     };
     for (const stripe of stripes) {
-      if (stripe.kind !== 'polyline') continue;
       // Near edge, then far edge reversed: the band's middle length is their mean.
       const half = stripe.points.length / 2;
       const middle =

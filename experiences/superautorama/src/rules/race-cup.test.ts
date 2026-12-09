@@ -51,6 +51,7 @@ const SETTINGS: RaceSettings = {
   graceMs: 2000,
   throttleMode: 'analog',
   powerUps: false,
+  mode: 'laps',
 };
 
 function cup(tracks = [SMALL, LARGE], players = [ana, bia]): Race {

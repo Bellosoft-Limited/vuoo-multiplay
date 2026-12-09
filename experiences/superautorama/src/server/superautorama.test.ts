@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   bananaResolvedPayloadSchema,
   carDeslottedPayloadSchema,
+  carEliminatedPayloadSchema,
   cupFinishedPayloadSchema,
   lapCompletedPayloadSchema,
   powerUpAwardedPayloadSchema,
@@ -57,6 +58,7 @@ const schemas: Record<string, { parse: (value: unknown) => unknown }> = {
   [SUPERAUTORAMA_EVENTS.powerUpAwarded]: powerUpAwardedPayloadSchema,
   [SUPERAUTORAMA_EVENTS.powerUpUsed]: powerUpUsedPayloadSchema,
   [SUPERAUTORAMA_EVENTS.bananaResolved]: bananaResolvedPayloadSchema,
+  [SUPERAUTORAMA_EVENTS.carEliminated]: carEliminatedPayloadSchema,
   [SUPERAUTORAMA_EVENTS.cupFinished]: cupFinishedPayloadSchema,
 };
 
@@ -104,6 +106,7 @@ async function running(
     finish: 'first',
     graceMs: 2000,
     powerUps: false,
+    mode: 'laps',
     ...options.configuration,
   };
   const { context, recorded } = createTestContext({
@@ -192,6 +195,7 @@ describe('lobby', () => {
       status: null,
       penaltyTicks: 0,
       offCause: null,
+      outLap: null,
       powerUp: null,
       shieldTicks: 0,
       boostTicks: 0,
@@ -395,6 +399,7 @@ describe('a full race', () => {
           raceMs: lapMs,
           bestLapMs: lapMs,
           points: null,
+          outLap: null,
         },
         {
           participantId: 'p-bia',
@@ -403,6 +408,7 @@ describe('a full race', () => {
           raceMs: null,
           bestLapMs: null,
           points: null,
+          outLap: null,
         },
       ],
     });
@@ -493,6 +499,35 @@ describe('a full race', () => {
     for (const event of game.recorded.events) {
       expect(() => schemas[event.type]?.parse(event.payload), event.type).not.toThrow();
       expect(schemas[event.type], event.type).toBeDefined();
+    }
+  });
+});
+
+describe('elimination', () => {
+  it('puts out the last car of each lap until one is left, with every event on its schema', async () => {
+    const game = await running({
+      participants: [ana, bia, cai],
+      configuration: { mode: 'elimination', laps: 20, finish: 'all' },
+    });
+    expect(game.lastPublic().laps).toBe(2);
+    await game.send(SUPERAUTORAMA_COMMANDS.raceStart, {});
+    await game.throttle(ana, SAFE);
+    await game.throttle(bia, SAFE - 2);
+    await game.throttle(cai, SLOWER);
+    await game.until((state) => state.phase === 'results');
+    expect(game.eventsOf(SUPERAUTORAMA_EVENTS.carEliminated)).toEqual([
+      { raceId: 1, participantId: 'p-cai', lane: 2, lap: 1, position: 3 },
+      { raceId: 1, participantId: 'p-bia', lane: 1, lap: 2, position: 2 },
+    ]);
+    expect(game.lastPublic().results?.map((row) => [row.nickname, row.outLap])).toEqual([
+      ['Ana', null],
+      ['Bia', 2],
+      ['Cai', 1],
+    ]);
+    expect(game.lastPrivate(cai)).toMatchObject({ status: 'out', outLap: 1 });
+    for (const event of game.recorded.events) {
+      expect(schemas[event.type], event.type).toBeDefined();
+      expect(() => schemas[event.type]?.parse(event.payload), event.type).not.toThrow();
     }
   });
 });

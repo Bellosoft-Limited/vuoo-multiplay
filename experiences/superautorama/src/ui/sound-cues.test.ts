@@ -65,6 +65,13 @@ describe('sound director: events', () => {
         null,
       ),
     ).toEqual(['deslot']);
+    expect(
+      director.event(
+        event(SUPERAUTORAMA_EVENTS.carEliminated, { ...base, lap: 1, position: 3 }),
+        null,
+      ),
+    ).toEqual(['eliminated']);
+    expect(director.event(event(SUPERAUTORAMA_EVENTS.carEliminated, {}), null)).toEqual([]);
     const banana = (outcome: string) =>
       director.event(
         event(SUPERAUTORAMA_EVENTS.bananaResolved, { raceId: 1, lane: 0, outcome }),

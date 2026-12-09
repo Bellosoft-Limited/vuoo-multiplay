@@ -96,6 +96,7 @@ function simulate({
       graceMs: 1000,
       throttleMode: 'analog',
       powerUps: false,
+      mode: 'laps',
       ...settings,
     },
     track,

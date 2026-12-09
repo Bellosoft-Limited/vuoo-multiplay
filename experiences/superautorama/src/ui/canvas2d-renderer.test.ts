@@ -13,8 +13,9 @@ function recordingContext() {
   const ctx = new Proxy(target, {
     get(object, key: string) {
       if (key in object) return object[key];
-      return () => {
-        calls.push(key);
+      // Where the drawing goes is checked from the arguments of these two.
+      return (...args: unknown[]) => {
+        calls.push(key === 'setTransform' || key === 'rect' ? `${key}(${args.join(',')})` : key);
       };
     },
     set(object, key: string, value) {
@@ -91,6 +92,35 @@ describe('canvas 2D renderer', () => {
     renderer.resize();
     renderer.draw(scene());
     expect(contexts).toHaveLength(3);
+    renderer.destroy();
+  });
+
+  it("fits the scene's view instead of the whole space, and clips to it", () => {
+    const contexts: ReturnType<typeof recordingContext>[] = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => {
+      const recording = recordingContext();
+      contexts.push(recording);
+      return recording.ctx as unknown as CanvasRenderingContext2D;
+    });
+    const host = document.createElement('div');
+    Object.defineProperty(host, 'clientWidth', { value: 800 });
+    Object.defineProperty(host, 'clientHeight', { value: 450 });
+    document.body.append(host);
+    const renderer = createCanvas2dRenderer(document);
+    renderer.mount(host);
+    // 2000 × 1125 virtual px from x = -200: 0.4 device px each, the space's origin 80 px in.
+    renderer.draw({ ...scene(), view: { x: -200, y: 0, width: 2000, height: 1125 } });
+    const [main, firstRun] = contexts;
+    expect(main?.calls).toContain('rect(0,0,800,450)');
+    expect(main?.calls).toContain('setTransform(0.4,0,0,0.4,80,0)');
+    expect(firstRun?.calls).toContain('setTransform(0.4,0,0,0.4,80,0)');
+    // Another view redraws the static layers at the new place.
+    renderer.draw({ ...scene(), view: { x: 0, y: 0, width: 2000, height: 1125 } });
+    expect(
+      contexts
+        .slice(1)
+        .some((recording) => recording.calls.includes('setTransform(0.4,0,0,0.4,0,0)')),
+    ).toBe(true);
     renderer.destroy();
   });
 

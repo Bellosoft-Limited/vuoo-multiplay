@@ -87,6 +87,14 @@ export function curveLimit(curvature: number, difficulty: number): number {
   return Math.sqrt(GRIP / curvature) / difficulty;
 }
 
+/**
+ * Curvature (1 / radius) above which a car can leave the slot at `difficulty`: where the curve limit drops below
+ * `V_MAX`. A car never goes faster than `V_MAX`, so a gentler stretch is flat out.
+ */
+export function deslotCurvature(difficulty: number): number {
+  return GRIP / (difficulty * difficulty * V_MAX * V_MAX);
+}
+
 /** GDD §5: `limit(s) = min(vMax, sqrt(GRIP / κ(s)) / difficulty)`. */
 export function speedLimit(curvature: number, difficulty: number): number {
   return Math.min(V_MAX, curveLimit(curvature, difficulty));

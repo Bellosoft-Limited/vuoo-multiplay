@@ -20,6 +20,7 @@ function wireCar(overrides: Partial<CarWire> = {}): CarWire {
     powerUp: null,
     shieldTicks: 0,
     boostTicks: 0,
+    outTick: null,
     ...overrides,
   };
 }

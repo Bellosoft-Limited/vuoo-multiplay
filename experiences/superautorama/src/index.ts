@@ -5,6 +5,7 @@ import { defineExperience, SDK_VERSION } from '@vuoo/experience-sdk';
 import {
   bananaResolvedPayloadSchema,
   carDeslottedPayloadSchema,
+  carEliminatedPayloadSchema,
   cupFinishedPayloadSchema,
   emptyPayloadSchema,
   lapCompletedPayloadSchema,
@@ -55,7 +56,7 @@ export function defineSuperautorama(options: SuperautoramaOptions = {}) {
     manifest: {
       key: 'vuoo.superautorama',
       name: 'Super Autorama',
-      version: '0.3.0',
+      version: '0.4.0',
       sdkVersion: SDK_VERSION,
       locales: ['pt-BR', 'en-GB'],
       catalog: {
@@ -115,6 +116,7 @@ export function defineSuperautorama(options: SuperautoramaOptions = {}) {
       [SUPERAUTORAMA_EVENTS.powerUpUsed]: { payload: powerUpUsedPayloadSchema },
       [SUPERAUTORAMA_EVENTS.bananaResolved]: { payload: bananaResolvedPayloadSchema },
       [SUPERAUTORAMA_EVENTS.cupFinished]: { payload: cupFinishedPayloadSchema },
+      [SUPERAUTORAMA_EVENTS.carEliminated]: { payload: carEliminatedPayloadSchema },
     },
     create: () => createSuperautorama(options),
   });

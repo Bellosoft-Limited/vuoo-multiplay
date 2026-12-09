@@ -26,6 +26,8 @@ export type PhoneScreen =
   | 'off'
   | 'finished'
   | 'dnf'
+  /** Last across the line on a lap of an elimination race (GDD §15): watching the rest. */
+  | 'out'
   /** The final standings of a cup (GDD §14). */
   | 'podium';
 
@@ -41,6 +43,8 @@ export interface PhoneView {
   readonly penaltyMs: number;
   readonly raceMs: number | null;
   readonly bestLapMs: number | null;
+  /** Elimination mode: the lap the car went out on. */
+  readonly outLap: number | null;
   /** Throttle input is live (countdown, racing, off the track). */
   readonly throttleLive: boolean;
   readonly raceId: number;
@@ -71,6 +75,7 @@ function screenOf(state: SuperautoramaPrivateState): PhoneScreen {
   if (state.lane === null) return 'full';
   if (state.phase === 'lobby' || state.phase === 'podium') return 'lobby';
   if (!state.inRace) return 'nextRace';
+  if (state.status === 'out') return 'out';
   if (state.phase === 'results') {
     if (state.result) return state.result.raceMs === null ? 'dnf' : 'finished';
     return state.status === 'fin' ? 'finished' : 'dnf';
@@ -97,6 +102,7 @@ export function phoneViewOf(snapshot: Snapshot, isHost: boolean): PhoneView {
       penaltyMs: 0,
       raceMs: null,
       bestLapMs: null,
+      outLap: null,
       throttleLive: false,
       raceId: shared?.raceId ?? 0,
       reconnecting,
@@ -128,6 +134,7 @@ export function phoneViewOf(snapshot: Snapshot, isHost: boolean): PhoneView {
     penaltyMs: Math.max(0, (state.penaltyTicks * 1000) / TICKS_PER_SECOND),
     raceMs: state.result?.raceMs ?? null,
     bestLapMs: state.result?.bestLapMs ?? null,
+    outLap: state.outLap,
     throttleLive: screen === 'countdown' || screen === 'racing' || screen === 'off',
     raceId: state.raceId,
     reconnecting,

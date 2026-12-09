@@ -3,9 +3,11 @@
 // `Renderer` only draws shapes, so the engine can be replaced without touching the game.
 //
 // The look follows the "Slot Circuit Sketch": grass with tufts, a stroked track (soft shadow, white border, kerbs,
-// asphalt, lane separators, dashed lane centres), a checkered start line, tyre rows, trees and flat toy cars.
+// asphalt, dashed lane dividers, a slot down each lane), a checkered start line, tyre rows, trees and flat toy cars.
+// Kerbs run exactly where a car at top speed flies off at the room's difficulty.
 // Scenery is placed from a seed derived from the track, so every screen draws the same scenery.
-import { TRACK_SPACE, type CarStatus } from '../contracts.js';
+import { superautoramaConfigurationSchema, TRACK_SPACE, type CarStatus } from '../contracts.js';
+import { deslotCurvature } from '../rules/physics.js';
 import {
   laneOffset,
   poseAt,
@@ -99,9 +101,22 @@ export interface Layer {
   readonly static: boolean;
 }
 
+/** A rectangle of the virtual space, in virtual pixels. */
+export interface ViewRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface Scene {
   readonly width: number;
   readonly height: number;
+  /**
+   * The part of the virtual space to show, fitted to the surface (letterboxed); the whole space when absent. It may
+   * reach past the space: what lies there is `background`.
+   */
+  readonly view?: ViewRect;
   /** Background outside the virtual space (letterboxing). */
   readonly background: string;
   /** Drawn in order: grass, track, cars under bridges, bridges, scenery, cars, overlays. */
@@ -118,8 +133,9 @@ export const COLORS = {
   border: 'rgb(245,245,245)',
   kerb: 'rgb(214,40,40)',
   asphalt: 'rgb(62,64,68)',
-  separator: 'rgb(35,35,35)',
-  dash: 'rgb(235,235,235)',
+  divider: 'rgb(235,235,235)',
+  braid: 'rgb(150,154,160)',
+  slot: 'rgb(16,16,18)',
   rail: 'rgb(132,137,146)',
   checkerDark: 'rgb(20,20,20)',
   checkerLight: 'rgb(250,250,250)',
@@ -158,7 +174,15 @@ export const SHADOWS = {
 export const BRIDGE_SHADOW = { color: 'rgba(0,0,0,0.036)', dx: 10, dy: 16, bands: 16 } as const;
 /** Length of one kerb stripe, measured along the edge it sits on. */
 const KERB_STRIPE = 14;
-const LANE_DASH = [16, 16] as const;
+/** Width of the steel braid on each lane's centre line, and of the dark slot down its middle. */
+const BRAID_WIDTH = 7;
+const SLOT_WIDTH = 2.5;
+const DIVIDER_DASH = [16, 16] as const;
+/** Curvature (1 / radius) from which a stretch is a real bend: it gets tyre rows. */
+const BEND_CURVATURE = 1 / 450;
+const BEND_MIN_LENGTH = 60;
+/** Difficulty when none is given: the configuration's default. */
+const DEFAULT_DIFFICULTY = superautoramaConfigurationSchema.parse({}).difficulty;
 export const CAR_LENGTH = 32;
 export const CAR_WIDTH = 17;
 const TYRE_R = 9;
@@ -223,7 +247,7 @@ function offsetSpan(track: TrackGeometry, from: number, to: number, offset: numb
   return points;
 }
 
-/** Offsets of the lines between neighbouring lanes. */
+/** Offsets of the dashed lines between neighbouring lanes. */
 function separatorOffsets(lanes: number): number[] {
   const offsets: number[] = [];
   for (let i = 0; i < lanes - 1; i++) {
@@ -232,7 +256,10 @@ function separatorOffsets(lanes: number): number[] {
   return offsets;
 }
 
-/** Asphalt, lane separators and dashed lane centres for one path builder. */
+/**
+ * Asphalt, dashed lane dividers and the slot down each lane (a steel braid with a dark groove in the middle) for one
+ * path builder.
+ */
 function surfaceShapes(
   lanes: number,
   width: number,
@@ -248,16 +275,25 @@ function surfaceShapes(
       kind: 'polyline',
       points: path(offset),
       closed,
-      stroke: { color: COLORS.separator, width: 2, cap: 'butt' },
+      stroke: { color: COLORS.divider, width: 2.5, dash: DIVIDER_DASH, cap: 'butt' },
     });
   }
   for (let lane = 0; lane < lanes; lane++) {
-    shapes.push({
-      kind: 'polyline',
-      points: path(laneOffset(lanes, lane)),
-      closed,
-      stroke: { color: COLORS.dash, width: 2.5, dash: LANE_DASH, cap: 'butt' },
-    });
+    const points = path(laneOffset(lanes, lane));
+    shapes.push(
+      {
+        kind: 'polyline',
+        points,
+        closed,
+        stroke: { color: COLORS.braid, width: BRAID_WIDTH, cap: 'butt' },
+      },
+      {
+        kind: 'polyline',
+        points,
+        closed,
+        stroke: { color: COLORS.slot, width: SLOT_WIDTH, cap: 'butt' },
+      },
+    );
   }
   return shapes;
 }
@@ -306,6 +342,19 @@ export function curveRuns(track: TrackGeometry, threshold: number, minLength = 4
     }
   }
   return runs;
+}
+
+/**
+ * The stretches where a car at top speed flies off at `difficulty`: the curve limit (GDD §5) is below `V_MAX`. A bend
+ * exactly at the limit is still flat out, so it is not one. A lap that is all such stretch is one run over the lap.
+ */
+export function deslotRuns(track: TrackGeometry, difficulty: number): CurveRun[] {
+  const threshold = deslotCurvature(difficulty) * (1 + 1e-9);
+  if (track.samples.every((sample) => Math.abs(sample.curvature) >= threshold)) {
+    const peak = Math.max(...track.samples.map((sample) => Math.abs(sample.curvature)));
+    return [{ from: 0, to: track.length, sign: 1, peak }];
+  }
+  return curveRuns(track, threshold, 0);
 }
 
 /** Smallest distance from a point to the centre line (coarse: every other sample). */
@@ -387,12 +436,6 @@ function checkeredLine(track: TrackGeometry): Shape {
   return { kind: 'group', x: start.x, y: start.y, angle: start.heading, children };
 }
 
-/** Curvature above which a bend gets kerbs: the tightest bends of this track. */
-function kerbThreshold(track: TrackGeometry): number {
-  const peak = Math.max(...track.samples.map((sample) => Math.abs(sample.curvature)));
-  return Math.max(peak * 0.7, 1 / 260);
-}
-
 /**
  * Red kerb stripes over the white border on both edges of a bend, as filled quads. Stripes are measured along each
  * edge, not the centre line, so they keep the same length on the outside and the inside of a tight bend; each edge
@@ -417,8 +460,8 @@ function kerbStripes(track: TrackGeometry, from: number, to: number): Shape[] {
       previous = sample;
     }
     const total = walked[steps] ?? 0;
-    let count = Math.max(1, Math.round(total / KERB_STRIPE));
-    if (count % 2 === 0) count += 1;
+    // The odd count nearest the stripe length, so the kerb starts and ends red.
+    const count = 2 * Math.max(0, Math.round((total / KERB_STRIPE - 1) / 2)) + 1;
     const stripe = total / count;
     // Arc length on the centre line where the edge has walked `length`.
     let cursor = 0;
@@ -442,7 +485,7 @@ function kerbStripes(track: TrackGeometry, from: number, to: number): Shape[] {
   return shapes;
 }
 
-function roadLayer(track: TrackGeometry): Layer {
+function roadLayer(track: TrackGeometry, kerbs: readonly CurveRun[]): Layer {
   const width = track.halfWidth * 2;
   const loop = (offset: number) => offsetLoop(track, offset);
   const centre = loop(0);
@@ -455,9 +498,7 @@ function roadLayer(track: TrackGeometry): Layer {
       shadow: SHADOWS.track,
     },
   ];
-  for (const run of curveRuns(track, kerbThreshold(track))) {
-    shapes.push(...kerbStripes(track, run.from - 16, run.to + 16));
-  }
+  for (const run of kerbs) shapes.push(...kerbStripes(track, run.from, run.to));
   shapes.push(...surfaceShapes(track.lanes, width, loop, true, 'round'));
   shapes.push(checkeredLine(track));
   return { name: 'track', shapes, static: true };
@@ -501,7 +542,27 @@ function bridgeShadow(track: TrackGeometry, centre: number, half: number): Shape
   return shapes;
 }
 
-function bridgesLayer(track: TrackGeometry): Layer {
+/** The parts of `runs` on the arc-length span `from`..`to` (which may start before 0 or end past the lap). */
+function runsWithin(
+  track: TrackGeometry,
+  runs: readonly CurveRun[],
+  from: number,
+  to: number,
+): { from: number; to: number }[] {
+  const parts: { from: number; to: number }[] = [];
+  for (const run of runs) {
+    // The run's copy that starts just before `from`, and the next lap's.
+    const start = from - wrapS(from - run.from, track.length);
+    for (const copy of [start, start + track.length]) {
+      const lo = Math.max(copy, from);
+      const hi = Math.min(copy + (run.to - run.from), to);
+      if (hi > lo) parts.push({ from: lo, to: hi });
+    }
+  }
+  return parts;
+}
+
+function bridgesLayer(track: TrackGeometry, kerbs: readonly CurveRun[]): Layer {
   const width = track.halfWidth * 2;
   const shapes: Shape[] = [];
   for (const crossing of track.crossings) {
@@ -517,6 +578,10 @@ function bridgesLayer(track: TrackGeometry): Layer {
         closed: false,
         stroke: { color: COLORS.border, width: width + BORDER * 2, cap: 'butt' },
       },
+      // Kerbs on the deck are drawn again over it, or the deck would hide them.
+      ...runsWithin(track, kerbs, from, to).flatMap((part) =>
+        kerbStripes(track, part.from, part.to),
+      ),
       ...surfaceShapes(track.lanes, width, span, false, 'butt'),
     );
     // Guard rails just outside the white edge lines, so the edge lines run unbroken over the bridge.
@@ -571,7 +636,8 @@ function tyreRow(track: TrackGeometry, run: CurveRun): Shape[] {
 function sceneryLayer(track: TrackGeometry, random: () => number): Layer {
   const shapes: Shape[] = [];
   // Tyre rows on the outside of every real bend (radius under about 450 px).
-  for (const run of curveRuns(track, 1 / 450, 60)) shapes.push(...tyreRow(track, run));
+  for (const run of curveRuns(track, BEND_CURVATURE, BEND_MIN_LENGTH))
+    shapes.push(...tyreRow(track, run));
   const occupied = shapes
     .filter((shape): shape is GroupShape | CircleShape => shape.kind !== 'polyline')
     .map((shape) => ({ x: shape.x, y: shape.y, r: shape.kind === 'circle' ? shape.r : TYRE_R }));
@@ -662,16 +728,23 @@ export function lightsPlacement(track: TrackGeometry): { x: number; y: number } 
   return best;
 }
 
-/** Everything that depends only on the track: build once per configuration and reuse on every frame. */
-export function buildStaticScene(track: TrackGeometry): StaticScene {
+/**
+ * Everything that depends only on the track and the room's `difficulty` (where the kerbs run): build once per
+ * configuration and reuse on every frame.
+ */
+export function buildStaticScene(
+  track: TrackGeometry,
+  difficulty: number = DEFAULT_DIFFICULTY,
+): StaticScene {
+  const kerbs = deslotRuns(track, difficulty);
   const random = seededRandom(trackSeed(track.spec, track.lanes));
   const grass = grassLayer(track, random);
   const scenery = sceneryLayer(track, random);
   return {
     track,
     grass,
-    road: roadLayer(track),
-    bridges: bridgesLayer(track),
+    road: roadLayer(track, kerbs),
+    bridges: bridgesLayer(track, kerbs),
     scenery,
     lightsAt: lightsPlacement(track),
   };
@@ -769,7 +842,7 @@ export function resolveCar(track: TrackGeometry, car: SceneCar, timeMs: number):
     y,
     heading,
     under: underBridge(track, car.s),
-    alpha: car.status === 'dnf' ? 0.45 : 1,
+    alpha: car.status === 'dnf' || car.status === 'out' ? 0.45 : 1,
   };
 }
 
