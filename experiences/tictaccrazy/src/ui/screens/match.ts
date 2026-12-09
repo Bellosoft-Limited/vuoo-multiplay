@@ -12,7 +12,8 @@ import { el } from '../dom.js';
 import { winLengthFor } from '../../rules/board.js';
 import { marksPerTeam } from '../../rules/ghost.js';
 import { FAST_URGENT_SECONDS } from '../../rules/match.js';
-import type { Actions, Translate } from '../types.js';
+import { createPowersPanel } from '../components/powers.js';
+import type { Actions, PowerPick, Translate } from '../types.js';
 
 export const MATCH_CSS = `
 .vm-win-length { margin: 0; color: var(--vm-text-muted); font-size: .95rem; }
@@ -33,6 +34,8 @@ export interface MatchOptions {
   sound: { enabled: boolean; onChange: (enabled: boolean) => void };
   /** The move the player or their partner pointed at for this turn. */
   hint: Hint | null;
+  /** Powers game: the power this player is aiming, with the targets picked; `null` when not aiming. */
+  powerPick: PowerPick | null;
   t: Translate;
   actions: Actions;
 }
@@ -72,6 +75,21 @@ function headline(options: MatchOptions): string {
     ? `${mover.nickname}${mover.bot ? ` ${t('tictaccrazy.lobby.bot.label')}` : ''}`
     : '';
   return t('tictaccrazy.game.turnOf', { nickname: name });
+}
+
+/** The cells a power can take now: rival marks to remove; for a swap, marks that differ from the one already picked. */
+function pickableCells(
+  state: GamePublicState,
+  side: GamePublicState['players'][number]['side'],
+  aiming: PowerPick,
+): number[] {
+  const marked = state.board.flatMap((mark, at) => (mark ? [at] : []));
+  if (aiming.power === 'remove') return marked.filter((at) => state.board[at] !== side);
+  if (aiming.power !== 'swap') return [];
+  const [first] = aiming.cells;
+  return first === undefined
+    ? marked
+    : marked.filter((at) => at !== first && state.board[at] !== state.board[first]);
 }
 
 export function renderMatch(doc: Document, options: MatchOptions): Match {
@@ -124,6 +142,21 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
     !mover.bot &&
     mover.side === me.side;
   if (canHint) nodes.push(el(doc, 'p', 'vm-muted', t('tictaccrazy.game.hintTip')));
+  if (state.powers) {
+    const held = me?.side ? state.powers[me.side] : undefined;
+    nodes.push(
+      createPowersPanel(doc, {
+        state,
+        mySide: me?.side ?? null,
+        usable: myTurn && held !== undefined && !held.used,
+        pick: myTurn && held && !held.used ? options.powerPick : null,
+        t,
+        onStart: options.actions.startPower,
+        onCancel: options.actions.cancelPower,
+      }),
+    );
+  }
+  const aiming = myTurn ? options.powerPick : null;
   const board: BoardLike =
     state.game === 'ghost'
       ? createGhostBoard(doc, {
@@ -148,6 +181,15 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
           preview: options.preview.enabled,
           t,
           onPush: options.actions.push,
+          pick: aiming
+            ? {
+                mode: aiming.power === 'double' ? 'entry' : 'cell',
+                pickableCells: pickableCells(state, me?.side ?? null, aiming),
+                chosenCells: aiming.cells,
+                chosenEntries: aiming.entries,
+                onPick: options.actions.pickPowerTarget,
+              }
+            : null,
           canHint,
           hint: options.hint,
           onHint: options.actions.sendHint,

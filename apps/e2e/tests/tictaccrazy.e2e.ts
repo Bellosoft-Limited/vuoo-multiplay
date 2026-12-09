@@ -821,3 +821,58 @@ test('quick reactions: a reaction shows on the other screen with the name, then 
   await bia.getByRole('button', { name: rt('tictaccrazy.reaction.wow') }).click();
   await expect(ana.locator('.vm-reaction-chip')).toHaveText('Bia 😮');
 });
+
+test('powers: the host picks the game, each team holds a public power and the mover uses it once', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const { ana, bia, name } = await joinAndPickSides({ page, newContext, t, rt }, 'powers');
+  await ana.getByRole('button', { name: rt('tictaccrazy.lobby.game.powers'), exact: true }).click();
+  await expect(bia.locator('.vm-summary')).toContainText(rt('tictaccrazy.lobby.game.powers'));
+  await hostStart(page, name, t);
+
+  const yourTurn = rt('tictaccrazy.game.yourTurn');
+  const hasTurn = async (screen: Page) => await screen.getByText(yourTurn).isVisible();
+  await expect.poll(async () => (await hasTurn(ana)) || (await hasTurn(bia))).toBe(true);
+  const mover = (await hasTurn(ana)) ? ana : bia;
+  const other = mover === ana ? bia : ana;
+  const moverTeam = mover === ana ? 'X' : 'O';
+  const edge = (side: string, number: number) => rt(`tictaccrazy.game.edge.${side}`, { number });
+
+  // Both screens see the two powers, and they are different ones.
+  for (const screen of [ana, bia]) await expect(screen.locator('.vm-power-chip')).toHaveCount(2);
+  const chips = await ana.locator('.vm-power-chip').allTextContents();
+  expect(new Set(chips.map((chip) => chip.split(':')[1])).size).toBe(2);
+  await expect(other.locator('[data-power]')).toHaveCount(0);
+
+  // One normal move each so there is an X and an O on the board, then the mover uses the power.
+  await mover.getByRole('button', { name: edge('left', 1) }).click();
+  await expect(other.getByText(yourTurn)).toBeVisible();
+  await other.getByRole('button', { name: edge('right', 3) }).click();
+  await expect(mover.getByText(yourTurn)).toBeVisible();
+  const use = mover.locator('[data-power]');
+  const kind = await use.getAttribute('data-power');
+  await use.click();
+  if (kind === 'double') {
+    await mover.getByRole('button', { name: edge('left', 2) }).click();
+    await mover.getByRole('button', { name: edge('top', 2) }).click();
+  } else if (kind === 'swap') {
+    // After the first mark only marks of the other team stay pickable.
+    await mover.locator('.vm-pickable').first().click();
+    await mover.locator('.vm-pickable').first().click();
+  } else {
+    await mover.locator('.vm-pickable').first().click();
+  }
+
+  // The power is spent on both screens, the turn passed, and the mover has no button left.
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator(`.vm-power-chip[data-team="${moverTeam}"]`)).toHaveAttribute(
+      'data-used',
+      'true',
+    );
+  }
+  await expect(other.getByText(yourTurn)).toBeVisible();
+  await expect(mover.locator('[data-power]')).toHaveCount(0);
+});

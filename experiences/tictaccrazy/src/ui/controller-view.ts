@@ -22,7 +22,7 @@ import { createReactionBar, createReactionFeed } from './components/reactions.js
 import { renderLobby } from './screens/lobby.js';
 import { renderMatch } from './screens/match.js';
 import { CSS } from './styles.js';
-import type { Actions } from './types.js';
+import type { Actions, PowerPick } from './types.js';
 
 type Context = ExperienceUiContext<GamePublicState, GamePrivateState>;
 
@@ -40,7 +40,55 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   const reactionFeed = createReactionFeed(doc);
   element.append(style, root, reactionFeed.node);
 
+  // The power this player is aiming and the targets picked so far: screen-only, the server hears one command.
+  let powerPick: PowerPick | null = null;
+
   const actions: Actions = {
+    startPower: (power) => {
+      powerPick = { power, cells: [], entries: [] };
+      render();
+    },
+    cancelPower: () => {
+      powerPick = null;
+      render();
+    },
+    pickPowerTarget: (target) => {
+      const state = context.getSnapshot().publicState;
+      const pick = powerPick;
+      if (!state || !pick) return;
+      if ('cell' in target) {
+        const mark = state.board[target.cell];
+        const mySide = state.players[context.getSnapshot().privateState?.index ?? -1]?.side;
+        if (pick.power === 'remove') {
+          if (!mark || mark === mySide) return;
+          powerPick = null;
+          void context.sendCommand(GAME_COMMANDS.usePower, { power: 'remove', cell: target.cell });
+        } else if (pick.power === 'swap') {
+          const [first] = pick.cells;
+          if (first === undefined) {
+            powerPick = { ...pick, cells: [target.cell] };
+          } else if (first !== target.cell && state.board[first] !== mark) {
+            powerPick = null;
+            void context.sendCommand(GAME_COMMANDS.usePower, {
+              power: 'swap',
+              cells: [first, target.cell],
+            });
+          } else return;
+        }
+      } else if (pick.power === 'double') {
+        const [first] = pick.entries;
+        if (!first) {
+          powerPick = { ...pick, entries: [target] };
+        } else if (first.edge !== target.edge || first.index !== target.index) {
+          powerPick = null;
+          void context.sendCommand(GAME_COMMANDS.usePower, {
+            power: 'double',
+            entries: [first, target],
+          });
+        } else return;
+      }
+      render();
+    },
     chooseSide: (side) => {
       void context.sendCommand(GAME_COMMANDS.chooseSide, { side });
     },
@@ -148,6 +196,13 @@ export function mountGameController(element: HTMLElement, context: Context): () 
       anchorState = state;
       anchorAt = Date.now();
     }
+    if (powerPick) {
+      const index = snapshot.privateState?.index ?? -1;
+      const side = state?.players[index]?.side ?? null;
+      const held = state && side ? state.powers?.[side] : undefined;
+      const myTurn = state !== null && state.phase === 'playing' && state.turn === index;
+      if (!myTurn || !held || held.used) powerPick = null;
+    }
     if (state) {
       const myIndex = snapshot.privateState?.index ?? -1;
       const isHost = snapshot.privateState?.host === true;
@@ -166,6 +221,7 @@ export function mountGameController(element: HTMLElement, context: Context): () 
           isHost,
           animate,
           hint: snapshot.privateState?.hint ?? null,
+          powerPick,
           selection: previousSelection,
           preview: {
             enabled: previewOn,

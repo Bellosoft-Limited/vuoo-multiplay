@@ -2040,3 +2040,139 @@ describe('hint for the partner', () => {
     expect(other.sendCommand).toHaveBeenCalledWith('tictaccrazy.mark.place', { cell: 6 });
   });
 });
+
+describe('powers game', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true, hint: null };
+  const rivalPrivate: GamePrivateState = { index: 1, side: 'O', host: false, hint: null };
+  const board = (marks: Record<number, 'X' | 'O'>) =>
+    Array.from({ length: 16 }, (_, at) => marks[at] ?? null);
+  const powered = (
+    power: 'remove' | 'swap' | 'double',
+    overrides: Partial<GamePublicState> = {},
+  ): GamePublicState =>
+    playing({
+      game: 'powers',
+      board: board({ 0: 'X', 5: 'O', 10: 'X', 15: 'O' }),
+      powers: {
+        X: { power, used: false },
+        O: { power: power === 'remove' ? 'swap' : 'remove', used: false },
+      },
+      ...overrides,
+    });
+  const useButton = () => document.querySelector<HTMLButtonElement>('[data-power]');
+  const cell = (at: number) => document.querySelector<HTMLElement>(`[data-cell="${String(at)}"]`);
+  const entry = (edge: string, index: number) =>
+    document.querySelector<HTMLButtonElement>(
+      `[data-edge="${edge}"][data-index="${String(index)}"]`,
+    );
+
+  it('offers Powers as the third game and lets the host pick it', () => {
+    const { context, sendCommand } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    const powersButton = [...document.querySelectorAll('button')].find(
+      (node) => node.textContent === 'Powers',
+    );
+    powersButton?.click();
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.game.set', { game: 'powers' });
+  });
+
+  it('shows the power of each team to everyone, and the use button only to the team of the turn', () => {
+    const { context } = harness(player, powered('remove'), hostPrivate);
+    mountGameController(document.body, context);
+    const chips = [...document.querySelectorAll('.vm-power-chip')].map((node) => node.textContent);
+    expect(chips).toEqual(['Team X: Remove (ready)', 'Team O: Swap (ready)']);
+    expect(useButton()?.textContent).toBe('Use power: Remove');
+
+    document.body.replaceChildren();
+    const rival = harness(
+      { participantId: 'p-bia', isHost: false },
+      powered('remove'),
+      rivalPrivate,
+    );
+    mountGameController(document.body, rival.context);
+    expect(document.querySelectorAll('.vm-power-chip')).toHaveLength(2);
+    expect(useButton()).toBeNull();
+  });
+
+  it('marks a used power and offers no button for it', () => {
+    const state = powered('remove');
+    const used = {
+      ...state,
+      powers: state.powers && { ...state.powers, X: { power: 'remove' as const, used: true } },
+    };
+    const { context } = harness(player, used, hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-power-chip[data-team="X"]')?.getAttribute('data-used')).toBe(
+      'true',
+    );
+    expect(useButton()).toBeNull();
+  });
+
+  it('remove: aims, takes a rival mark only, and sends one command', () => {
+    const { context, sendCommand } = harness(player, powered('remove'), hostPrivate);
+    mountGameController(document.body, context);
+    useButton()?.click();
+    expect(document.body.textContent).toContain('Tap a rival mark to remove it.');
+    // Pushing is off while aiming, and a mark of the own team is not a target.
+    expect(entry('left', 0)?.disabled).toBe(true);
+    cell(0)?.click();
+    expect(sendCommand).not.toHaveBeenCalled();
+    cell(5)?.click();
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.power.use', { power: 'remove', cell: 5 });
+  });
+
+  it('cancel goes back to pushing', () => {
+    const { context, sendCommand } = harness(player, powered('remove'), hostPrivate);
+    mountGameController(document.body, context);
+    useButton()?.click();
+    [...document.querySelectorAll('button')].find((node) => node.textContent === 'Cancel')?.click();
+    expect(document.querySelector('.vm-power-prompt')).toBeNull();
+    expect(entry('left', 0)?.disabled).toBe(false);
+    entry('left', 0)?.click();
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.move.push', { edge: 'left', index: 0 });
+  });
+
+  it('swap: takes two marks of different teams, ignoring the same team and the same mark twice', () => {
+    const { context, sendCommand } = harness(player, powered('swap'), hostPrivate);
+    mountGameController(document.body, context);
+    useButton()?.click();
+    cell(0)?.click();
+    expect(cell(0)?.classList.contains('vm-picked')).toBe(true);
+    // Same team and the same mark again are ignored; the aim keeps waiting for the second target.
+    cell(10)?.click();
+    cell(0)?.click();
+    expect(sendCommand).not.toHaveBeenCalled();
+    cell(15)?.click();
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.power.use', {
+      power: 'swap',
+      cells: [0, 15],
+    });
+  });
+
+  it('double: takes two different entries', () => {
+    const { context, sendCommand } = harness(player, powered('double'), hostPrivate);
+    mountGameController(document.body, context);
+    useButton()?.click();
+    expect(cell(5)?.classList.contains('vm-pickable')).toBe(false);
+    entry('left', 1)?.click();
+    entry('left', 1)?.click();
+    expect(sendCommand).not.toHaveBeenCalled();
+    entry('top', 2)?.click();
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.power.use', {
+      power: 'double',
+      entries: [
+        { edge: 'left', index: 1 },
+        { edge: 'top', index: 2 },
+      ],
+    });
+  });
+
+  it('drops the aim when the turn passes', () => {
+    const { context, update } = harness(player, powered('remove'), hostPrivate);
+    mountGameController(document.body, context);
+    useButton()?.click();
+    expect(document.querySelector('.vm-power-prompt')).not.toBeNull();
+    update({ publicState: powered('remove', { turn: 1 }) });
+    expect(document.querySelector('.vm-power-prompt')).toBeNull();
+  });
+});
