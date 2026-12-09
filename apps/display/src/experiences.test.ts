@@ -14,8 +14,10 @@ import { experienceUis } from './experiences.js';
  * removing a game never means editing this test.
  */
 function shippedExperiences(): { key: string; hasDisplay: boolean }[] {
+  // The Arena is a second experience of the tictaccrazy package, with a big screen of its own.
+  const extra = [{ key: 'vuoo.tictacarena', hasDisplay: true }];
   const root = fileURLToPath(new URL('../../../experiences/', import.meta.url));
-  return readdirSync(root, { withFileTypes: true })
+  const packages = readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name !== 'template')
     .map((entry) => {
       const manifest = JSON.parse(readFileSync(`${root}${entry.name}/package.json`, 'utf8')) as {
@@ -23,6 +25,7 @@ function shippedExperiences(): { key: string; hasDisplay: boolean }[] {
       };
       return { key: `vuoo.${entry.name}`, hasDisplay: Boolean(manifest.exports?.['./display']) };
     });
+  return [...packages, ...extra];
 }
 
 describe('display interface registry', () => {

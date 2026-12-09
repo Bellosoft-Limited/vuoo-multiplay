@@ -1,0 +1,21 @@
+{
+  "tictacarena.catalog.title": "Tic-Tac-Crazy Arena",
+  "tictacarena.catalog.description": "O Tic-Tac-Crazy para uma turma na tela grande: duas duplas jogam, quem perde vai para o fim da fila e o ranking da sala mostra quem mais vence.",
+  "tictacarena.display.joinTitle": "Leia para entrar",
+  "tictacarena.display.joinLabel": "QR Code para entrar: {url}",
+  "tictacarena.display.code": "Código da sala {code}",
+  "tictacarena.display.table": "Na mesa",
+  "tictacarena.display.turn": "Vez de {name}",
+  "tictacarena.display.streak": "{count} seguidas",
+  "tictacarena.display.connecting": "Esperando o jogo começar",
+  "tictacarena.host.start": "Começar",
+  "tictacarena.host.backToLobby": "Voltar ao saguão",
+  "tictacarena.host.backToLobbyConfirmTitle": "Voltar ao saguão?",
+  "tictacarena.host.backToLobbyConfirmBody": "O tabuleiro é limpo. Todos mantêm o seu lado.",
+  "tictacarena.host.backToLobbyConfirm": "Voltar ao saguão",
+  "tictacarena.host.restart": "Recomeçar partida",
+  "tictacarena.host.restartConfirmTitle": "Recomeçar a partida?",
+  "tictacarena.host.restartConfirmBody": "O tabuleiro é limpo e uma nova partida começa com os mesmos lados.",
+  "tictacarena.host.restartConfirm": "Recomeçar partida",
+  "tictacarena.host.nextMatch": "Próxima partida"
+}

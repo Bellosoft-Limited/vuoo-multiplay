@@ -18,6 +18,7 @@
     "@vuoo/realtime-client": "workspace:*",
     "@vuoo/stackles": "workspace:*",
     "@vuoo/superautorama": "workspace:*",
+    "@vuoo/tictaccrazy": "workspace:*",
     "@vuoo/typeshot": "workspace:*",
     "@vuoo/ui": "workspace:*",
     "react": "19.3.1",

@@ -97,6 +97,8 @@ export interface GameOptions {
   scheduler?: Scheduler;
   /** Server clock in integer ms; tests pass a fake. Default: `Date.now`. */
   now?: () => number;
+  /** The game type a new room starts with; the Arena experience starts in `arena`. Default: `single`. */
+  mode?: SeriesMode;
 }
 
 /** The most of a move a bot spends thinking, so fast turns stay playable. */
@@ -134,7 +136,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   /** The match in progress or just finished; `null` in the lobby. */
   let match: Match | null = null;
   /** Single match or best of 3, picked in the lobby by the game host. */
-  let mode: SeriesMode = 'single';
+  let mode: SeriesMode = options.mode ?? 'single';
   /** The Arena in progress (mode `arena`): who plays and who waits. */
   let arena: Arena | null = null;
   /** Wins of each person in the room's Arena; they stay between matches and in the lobby, not past the room. */

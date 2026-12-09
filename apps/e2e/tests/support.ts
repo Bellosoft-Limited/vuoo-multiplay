@@ -18,6 +18,7 @@ import {
 } from '@vuoo/i18n';
 import { catalogs as stacklesCatalogs } from '@vuoo/stackles/locales';
 import { catalogs as typeshotCatalogs } from '@vuoo/typeshot/locales';
+import { catalogs as tictacarenaCatalogs } from '@vuoo/tictaccrazy/arena-locales';
 import { catalogs as tictaccrazyCatalogs } from '@vuoo/tictaccrazy/locales';
 import jsQR from 'jsqr';
 import fs from 'node:fs';
@@ -42,6 +43,7 @@ export function createE2eTranslator(locale: Locale): Translator {
     ...typeshotCatalogs[target],
     ...stacklesCatalogs[target],
     ...tictaccrazyCatalogs[target],
+    ...tictacarenaCatalogs[target],
   });
   return createTranslator<string>(locale, {
     'en-GB': catalogFor('en-GB'),

@@ -13,6 +13,7 @@ export const experienceUis: ExperienceUiRegistry = {
   'vuoo.typeshot': () => import('@vuoo/typeshot/controller'),
   'vuoo.stackles': () => import('@vuoo/stackles/controller'),
   'vuoo.tictaccrazy': () => import('@vuoo/tictaccrazy/controller'),
+  'vuoo.tictacarena': () => import('@vuoo/tictaccrazy/arena-controller'),
   'vuoo.superautorama': () => import('@vuoo/superautorama/controller'),
   'vuoo.bandeja': () => import('@vuoo/bandeja/controller'),
   'vuoo.firewater': () => import('@vuoo/firewater/controller'),
@@ -24,6 +25,7 @@ export const experienceDisplayUis: ExperienceUiRegistry = {
   'vuoo.superautorama': () => import('@vuoo/superautorama/display'),
   'vuoo.bandeja': () => import('@vuoo/bandeja/display'),
   'vuoo.firewater': () => import('@vuoo/firewater/display'),
+  'vuoo.tictacarena': () => import('@vuoo/tictaccrazy/arena-display'),
 };
 
 export const experienceConfigEditors: ConfigEditorRegistry = {

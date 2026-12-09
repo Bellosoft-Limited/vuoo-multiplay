@@ -1,7 +1,7 @@
 import { expect, type BrowserContext, type Page } from '@playwright/test';
 import type { Translator } from '@vuoo/i18n';
 
-import { openRoomAsAdmin, openSettings, test, WEB_URL } from './support.js';
+import { openRoomAsAdmin, openSettings, readQrCode, test, WEB_URL } from './support.js';
 
 // Tic-Tac-Crazy end to end (no big screen): the creator opens the room and joins it as a player through the link
 // (the owner's join also carries host rights), a second player joins, both pick a side and the creator starts the
@@ -976,4 +976,82 @@ test('arena: six people, the losing team leaves for the queue and the first two 
       screen(nickname).getByText(rt('tictaccrazy.game.team', { team: winner })),
     ).toBeVisible();
   }
+});
+
+test('arena on a big screen: the creator watches, phones join by code, the display shows teams, queue and the first move', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const key = 'vuoo.tictacarena';
+  const name = `Tic-Tac-Crazy Arena E2E ${t.locale}`;
+  const { code } = await openRoomAsAdmin(page, name, t, key);
+  const joinUrl = `${WEB_URL}/?code=${code}`;
+  const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
+  const join = rt('tictaccrazy.lobby.join');
+
+  // "Open" shows the creator's screen: the big screen, with the join QR Code of the room.
+  const display = await page.context().newPage();
+  await display.goto(`/experiences/${key}`);
+  await display
+    .getByRole('listitem')
+    .filter({ hasText: name })
+    .getByRole('link', { name: t('admin.experience.rooms.openOwn') })
+    .click();
+  const screen = display.getByTestId('tictacarena-display');
+  await expect(screen).toBeVisible();
+  expect(await readQrCode(display.getByTestId('tictacarena-join').locator('svg'))).toMatch(
+    new RegExp(`/\\?code=${code}$`),
+  );
+
+  // Six phones join; four pick sides and two wait: the big screen shows both teams and the queue.
+  const people: Record<string, Page> = {};
+  for (const nickname of ['Ana', 'Bia', 'Caio', 'Duda', 'Eva', 'Fabi']) {
+    people[nickname] = await (await newContext()).newPage();
+    await joinAs(people[nickname] as Page, joinUrl, nickname, copy);
+  }
+  const team: Record<string, 'X' | 'O'> = { Ana: 'X', Bia: 'X', Caio: 'O', Duda: 'O' };
+  for (const [nickname, side] of Object.entries(team)) {
+    await (people[nickname] as Page)
+      .getByRole('button', { name: join })
+      .nth(side === 'X' ? 0 : 1)
+      .click();
+  }
+  await expect(screen.locator('.tcd-team-X li')).toHaveText(['Ana', 'Bia']);
+  await expect(screen.locator('.tcd-team-O li')).toHaveText(['Caio', 'Duda']);
+  await expect(
+    screen.getByText(rt('tictaccrazy.arena.queue', { names: 'Eva, Fabi' })),
+  ).toBeVisible();
+  await expect(screen.getByText(rt('tictaccrazy.lobby.ready'))).toBeVisible();
+
+  // The creator starts the match from the room settings; the board appears on the big screen with the first turn.
+  await openSettings(page, name, t, key);
+  await page
+    .getByTestId('room-settings')
+    .getByRole('button', { name: t('tictacarena.host.start'), exact: true })
+    .click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: t('tictacarena.host.start'), exact: true })
+    .last()
+    .click();
+  await expect(screen.locator('.tcd-cell')).toHaveCount(16);
+  await expect(screen.locator('.tcd-turn-active')).toHaveCount(1);
+
+  // The player of the turn pushes in from the left of row 1 and the mark shows on the big screen.
+  const yourTurn = rt('tictaccrazy.game.yourTurn');
+  let mover = '';
+  await expect
+    .poll(async () => {
+      for (const nickname of Object.keys(team)) {
+        if (await (people[nickname] as Page).getByText(yourTurn).isVisible()) mover = nickname;
+      }
+      return mover;
+    })
+    .not.toBe('');
+  await (people[mover] as Page)
+    .getByRole('button', { name: rt('tictaccrazy.game.edge.left', { number: 1 }) })
+    .click();
+  await expect(screen.locator('.tcd-cell-X, .tcd-cell-O')).toHaveCount(1);
 });
