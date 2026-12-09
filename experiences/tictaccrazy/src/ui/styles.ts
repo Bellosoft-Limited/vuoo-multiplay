@@ -2,6 +2,7 @@
 import { BOARD_CSS } from './components/board.js';
 import { GHOST_BOARD_CSS } from './components/ghost-board.js';
 import { BUTTON_CSS } from './components/button.js';
+import { ARENA_CSS } from './components/arena.js';
 import { SCOREBOARD_CSS } from './components/scoreboard.js';
 import { CHOICE_GROUP_CSS } from './components/choice-group.js';
 import { MOVES_LEFT_CSS } from './components/moves-left.js';
@@ -26,6 +27,7 @@ export const CSS = [
   CONFIRM_DIALOG_CSS,
   TIMER_CSS,
   SCOREBOARD_CSS,
+  ARENA_CSS,
   TOGGLE_CSS,
   REACTIONS_CSS,
   POWERS_CSS,

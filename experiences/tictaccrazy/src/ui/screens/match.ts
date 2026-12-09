@@ -4,6 +4,7 @@ import { button } from '../components/button.js';
 import { createBoard } from '../components/board.js';
 import { createGhostBoard } from '../components/ghost-board.js';
 import { createMovesLeft } from '../components/moves-left.js';
+import { createArenaPanel } from '../components/arena.js';
 import { createScoreboard } from '../components/scoreboard.js';
 import { createToggle } from '../components/toggle.js';
 import { createTimer, urgentAt, type Timer } from '../components/timer.js';
@@ -59,12 +60,15 @@ function headline(options: MatchOptions): string {
   const { state, myIndex, t } = options;
   const me = state.players[myIndex];
   if (state.series?.over && !state.series.champion) return t('tictaccrazy.game.seriesDraw');
-  if (state.draw) return t(state.series ? 'tictaccrazy.game.matchDraw' : 'tictaccrazy.game.draw');
+  if (state.draw)
+    return t(state.series || state.arena ? 'tictaccrazy.game.matchDraw' : 'tictaccrazy.game.draw');
   if (state.winner) {
     const team = state.winner.team;
     if (state.series?.champion) return t('tictaccrazy.game.seriesWin', { team });
     if (state.endedBy === 'limit') return t('tictaccrazy.game.limitWin', { team });
-    return t(state.series ? 'tictaccrazy.game.matchWin' : 'tictaccrazy.game.win', { team });
+    return t(state.series || state.arena ? 'tictaccrazy.game.matchWin' : 'tictaccrazy.game.win', {
+      team,
+    });
   }
   if (options.isPlayer && me && me.side === null) return t('tictaccrazy.game.watching');
   if (state.phase === 'playing' && myIndex >= 0 && state.turn === myIndex) {
@@ -117,6 +121,8 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
     );
   }
   if (state.series) nodes.push(createScoreboard(doc, state.series, t));
+  const arenaPanel = createArenaPanel(doc, state, t);
+  if (arenaPanel) nodes.push(arenaPanel);
   if (state.movesLeft) nodes.push(createMovesLeft(doc, state.movesLeft, t));
   let timer: Timer | null = null;
   if (state.phase === 'playing' && state.turnEndsInMs !== null) {
@@ -211,7 +217,7 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
   }
   if (options.isHost) {
     const controls = el(doc, 'div', 'vm-host-controls');
-    if (state.phase === 'finished' && state.series && !state.series.over) {
+    if (state.phase === 'finished' && (state.arena || (state.series && !state.series.over))) {
       controls.append(
         button(doc, {
           label: t('tictaccrazy.host.nextMatch'),
