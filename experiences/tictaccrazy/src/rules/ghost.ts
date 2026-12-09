@@ -3,8 +3,8 @@
 // In pairs the marks belong to the team, so the one that vanishes may be the partner's.
 import { winLengthFor, type Board, type Team } from './board.js';
 
-/** The games the host can pick in the lobby: pushing the line, or marks that vanish. */
-export const GAME_KINDS = ['push', 'ghost'] as const;
+/** The games the host can pick in the lobby: pushing the line, marks that vanish, or pushing with powers. */
+export const GAME_KINDS = ['push', 'ghost', 'powers'] as const;
 export type GameKind = (typeof GAME_KINDS)[number];
 
 /** How many marks a team keeps on a board of `size`. */

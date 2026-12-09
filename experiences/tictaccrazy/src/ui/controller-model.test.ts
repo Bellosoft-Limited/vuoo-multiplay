@@ -95,6 +95,7 @@ describe('effectsFor', () => {
     fallen: null,
     shifted: false,
     landedAt: 0,
+    power: null,
     vanished: null,
     ...overrides,
   });
@@ -170,10 +171,18 @@ describe('effectsFor in the Ghost game', () => {
 
   it('a placement is an insert, and a mark that vanished adds the low sound', () => {
     expect(
-      effectsFor({ lastMove: { ...placed, vanished: null }, phase: 'playing', winner: null }),
+      effectsFor({
+        lastMove: { ...placed, power: null, vanished: null },
+        phase: 'playing',
+        winner: null,
+      }),
     ).toEqual(['insert']);
     expect(
-      effectsFor({ lastMove: { ...placed, vanished: 0 }, phase: 'playing', winner: null }),
+      effectsFor({
+        lastMove: { ...placed, power: null, vanished: 0 },
+        phase: 'playing',
+        winner: null,
+      }),
     ).toEqual(['insert', 'fall']);
   });
 });

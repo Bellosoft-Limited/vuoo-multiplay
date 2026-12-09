@@ -11,7 +11,8 @@ import {
   type Team,
 } from './board.js';
 import { emptyCells, placeMark, type Marks } from './ghost.js';
-import { applyMove, applyPlace, type Match } from './match.js';
+import { applyMove, applyPlace, applyPower, type Match } from './match.js';
+import type { Power, PowerUse } from './powers.js';
 
 type Locale = 'pt-BR' | 'en-GB';
 
@@ -98,7 +99,10 @@ export function pickBotName(
 const other = (team: Team): Team => (team === 'X' ? 'O' : 'X');
 
 /** What the bot plays: an entry of the edge (push game) or an empty cell (Ghost game). */
-export type BotMove = { kind: 'push'; entry: Entry } | { kind: 'place'; cell: number };
+export type BotMove =
+  | { kind: 'push'; entry: Entry }
+  | { kind: 'place'; cell: number }
+  | { kind: 'power'; use: PowerUse };
 
 /** How many moves win at once for `team` after the bot moved (the real winner rule: the mover wins a tie). */
 function threats(after: Match, team: Team): number {
@@ -196,11 +200,11 @@ function chooseHard(match: Match, botId: string, random: () => number): BotMove 
  * avoids handing the win over, blocks the other team's winning moves and then prefers the best shape (ties at random).
  * The hard level looks two moves ahead. All three play both games.
  */
-export function chooseBotMove(
+function chooseBaseMove(
   match: Match,
   botId: string,
   random: () => number,
-  level: BotLevel = DEFAULT_BOT_LEVEL,
+  level: BotLevel,
 ): BotMove {
   if (level === 'hard') return chooseHard(match, botId, random);
   const team = match.order.find((seat) => seat.id === botId)?.team ?? 'O';
@@ -232,4 +236,57 @@ export function chooseBotMove(
 
 function pick<T>(items: readonly T[], random: () => number): T {
   return items[Math.floor(random() * items.length)] as T;
+}
+
+/** Every way the bot's team can use `power` now, with the match it leads to. */
+function powerUses(match: Match, botId: string, power: Power): { use: PowerUse; after: Match }[] {
+  const team = match.order.find((seat) => seat.id === botId)?.team ?? 'O';
+  const cells = match.board.map((_, at) => at);
+  const entries = entriesFor(match.size);
+  const uses: PowerUse[] =
+    power === 'remove'
+      ? cells.filter((cell) => match.board[cell] === other(team)).map((cell) => ({ power, cell }))
+      : power === 'swap'
+        ? cells.flatMap((a) =>
+            cells.filter((b) => b > a).map((b): PowerUse => ({ power, cells: [a, b] })),
+          )
+        : entries.flatMap((first) =>
+            entries.map((second): PowerUse => ({ power, entries: [first, second] })),
+          );
+  return uses.flatMap((use) => {
+    const result = applyPower(match, botId, use);
+    return result.ok ? [{ use, after: result.match }] : [];
+  });
+}
+
+/**
+ * The move of the bot (GDD decisions 33, 36 and 58). In the Powers game the bot uses its team's power only to win on
+ * the spot or to stop the other team from winning on its next move (the easy level only to win); otherwise it plays
+ * like in the push game.
+ */
+export function chooseBotMove(
+  match: Match,
+  botId: string,
+  random: () => number,
+  level: BotLevel = DEFAULT_BOT_LEVEL,
+): BotMove {
+  const base = chooseBaseMove(match, botId, random, level);
+  const team = match.order.find((seat) => seat.id === botId)?.team ?? 'O';
+  const held = match.powers?.[team];
+  if (match.game !== 'powers' || !held || held.used) return base;
+  const uses = powerUses(match, botId, held.power);
+  const planned = base.kind === 'push' ? applyMove(match, botId, base.entry) : null;
+  // A normal move that already wins keeps the power for later.
+  if (planned?.ok && planned.match.winner?.winner === team) return base;
+  const winning = uses.filter(({ after }) => after.winner?.winner === team);
+  if (winning.length > 0) return { kind: 'power', use: pick(winning, random).use };
+  if (level === 'easy' || !planned) return base;
+  const rival = other(team);
+  const exposed =
+    planned.ok && (planned.match.winner?.winner === rival || threats(planned.match, rival) > 0);
+  if (!exposed) return base;
+  const safe = uses.filter(
+    ({ after }) => after.status === 'playing' && threats(after, rival) === 0,
+  );
+  return safe.length > 0 ? { kind: 'power', use: pick(safe, random).use } : base;
 }

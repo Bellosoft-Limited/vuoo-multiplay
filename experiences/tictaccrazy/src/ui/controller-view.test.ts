@@ -26,6 +26,7 @@ const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   game: 'push',
   vanishing: null,
   blockedEntries: [],
+  powers: null,
   reactions: [],
   pushStyle: 'classic',
   series: null,
@@ -400,6 +401,7 @@ describe('slide animation', () => {
     fallen: null,
     shifted: true,
     landedAt: 4,
+    power: null,
     vanished: null,
   } as const;
 
@@ -437,6 +439,7 @@ describe('slide animation', () => {
           fallen: null,
           shifted: true,
           landedAt: 14,
+          power: null,
           vanished: null,
         },
       }),
@@ -778,6 +781,7 @@ describe('arrival of a new mark', () => {
           fallen: null,
           shifted: false,
           landedAt: Number(expected[0]),
+          power: null,
           vanished: null,
         },
       }),
@@ -1260,6 +1264,7 @@ describe('sliding push', () => {
           fallen: null,
           shifted: false,
           landedAt: 7,
+          power: null,
           vanished: null,
         },
       }),
@@ -1285,6 +1290,7 @@ describe('sliding push', () => {
           fallen: null,
           shifted: true,
           landedAt: 4,
+          power: null,
           vanished: null,
         },
       }),
@@ -1612,6 +1618,7 @@ describe('sound effects', () => {
     fallen: null,
     shifted: false,
     landedAt: 0,
+    power: null,
     vanished: null,
     ...overrides,
   });
@@ -1828,6 +1835,7 @@ describe('ghost game', () => {
       fallen: null,
       shifted: false,
       landedAt: 8,
+      power: null,
       vanished: 0,
     };
     update({

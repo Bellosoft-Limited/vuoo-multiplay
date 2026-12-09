@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type Board, type Cell, type Team } from './board.js';
+import { entriesFor, type Board, type Cell, type Team } from './board.js';
 import {
   BOT_LEVELS,
   BOT_NAMES,
@@ -9,7 +9,8 @@ import {
   pickBotName,
   type BotMove,
 } from './bot.js';
-import { applyMove, applyPlace, startMatch, type Match } from './match.js';
+import { applyMove, applyPlace, applyPower, startMatch, type Match } from './match.js';
+import type { Power } from './powers.js';
 
 const rows = (...lines: string[]): Board =>
   lines
@@ -26,7 +27,11 @@ const botTurn = (board: Board, limit: number | null = null): Match => ({
 });
 const low = () => 0;
 const playBot = (match: Match, move: BotMove) =>
-  move.kind === 'push' ? applyMove(match, 'bot', move.entry) : applyPlace(match, 'bot', move.cell);
+  move.kind === 'push'
+    ? applyMove(match, 'bot', move.entry)
+    : move.kind === 'place'
+      ? applyPlace(match, 'bot', move.cell)
+      : applyPower(match, 'bot', move.use);
 
 describe('the bot move (normal level)', () => {
   it('wins when a push completes its line', () => {
@@ -213,3 +218,92 @@ describe('bot and the repeated entry rule', () => {
     }
   });
 });
+
+describe('bot and powers', () => {
+  /** The bot (O) to move in a Powers game with its team holding `own` and Ana's team `rivalPower`. */
+  const powersTurn = (board: Board, own: Power, rivalPower: Power = 'double'): Match => ({
+    ...startMatch([ANA, BOT], 'O', 4, 'classic', null, 'powers', { X: rivalPower, O: own }),
+    board,
+  });
+
+  it('uses its power to win on the spot, at every level', () => {
+    // Swapping the X of cell 2 with the O of cell 4 completes row 0 for O. The only winning push (O from the top
+    // of column 2, replacing that X) is blocked: the team already used it twice in a row.
+    const base = powersTurn(rows('O O X O', 'O . . .', '. . . .', '. . X .'), 'swap');
+    const match: Match = {
+      ...base,
+      streak: { ...base.streak, O: { entry: { edge: 'top', index: 2 }, count: 2 } },
+    };
+    for (const level of BOT_LEVELS) {
+      const move = chooseBotMove(match, 'bot', () => 0, level);
+      expect(move.kind).toBe('power');
+      const result = move.kind === 'power' ? applyPower(match, 'bot', move.use) : null;
+      expect(result?.ok && result.match.winner?.winner).toBe('O');
+    }
+  });
+
+  it('keeps the power when a normal move wins', () => {
+    // O pushes from the left into row 0 and completes it; the power stays unused.
+    const match = powersTurn(rows('. O O O', '. . . .', 'X . . .', '. . . X'), 'remove');
+    expect(chooseBotMove(match, 'bot', () => 0, 'normal').kind).toBe('push');
+  });
+
+  it('does not spend the power without a need, and plays like the push game', () => {
+    const match = powersTurn(rows('. . . .', '. . . .', '. . . .', '. . . .'), 'double');
+    for (const level of BOT_LEVELS) {
+      expect(chooseBotMove(match, 'bot', () => 0, level).kind).toBe('push');
+    }
+  });
+
+  it('never plays a power out of its power, once used, or in another game', () => {
+    const used: Match = {
+      ...powersTurn(rows('O O X O', 'O . . .', '. . . .', '. . X .'), 'swap'),
+    };
+    const spent: Match = {
+      ...used,
+      powers: used.powers && { ...used.powers, O: { power: 'swap', used: true } },
+    };
+    expect(chooseBotMove(spent, 'bot', () => 0, 'hard').kind).toBe('push');
+    const plain = botTurn(rows('O O X O', 'O . . .', '. . . .', '. . X .'));
+    expect(chooseBotMove(plain, 'bot', () => 0, 'hard').kind).toBe('push');
+  });
+
+  it('uses a power to stop an immediate loss only when it leaves the other team no winning move', () => {
+    // Search many positions: whenever the bot spends its power without winning, no push of Ana's team wins next.
+    let seed = 7;
+    const next = () => {
+      seed = (seed * 1103515245 + 12345) % 2 ** 31;
+      return seed / 2 ** 31;
+    };
+    let prevented = 0;
+    for (let round = 0; round < 300; round += 1) {
+      const board: Board = Array.from({ length: 16 }, () => {
+        const draw = next();
+        return draw < 0.3 ? 'X' : draw < 0.55 ? 'O' : null;
+      });
+      const match = powersTurn(board, (['remove', 'swap', 'double'] as const)[round % 3] as Power);
+      if (resolveNow(match)) continue;
+      const move = chooseBotMove(match, 'bot', next, 'normal');
+      if (move.kind !== 'power') continue;
+      const result = applyPower(match, 'bot', move.use);
+      if (!result.ok) throw new Error(`illegal power ${result.reason}`);
+      if (result.match.winner?.winner === 'O') continue;
+      prevented += 1;
+      expect(result.match.status).toBe('playing');
+      const wins = entriesFor(4).some((entry) => {
+        const reply = applyMove(result.match, 'ana', entry);
+        return reply.ok && reply.match.winner?.winner === 'X';
+      });
+      expect(wins).toBe(false);
+    }
+    expect(prevented).toBeGreaterThan(0);
+  });
+});
+
+/** Whether the position already has a winner on the board (random boards can have lines). */
+function resolveNow(match: Match): boolean {
+  return entriesFor(match.size).some((entry) => {
+    const result = applyMove(match, 'bot', entry);
+    return result.ok && result.match.status === 'finished';
+  });
+}

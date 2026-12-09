@@ -13,6 +13,7 @@ import {
 } from './rules/match.js';
 import { BOT_LEVELS, type BotLevel } from './rules/bot.js';
 import type { GameKind } from './rules/ghost.js';
+import { POWERS, type Power, type TeamPowers } from './rules/powers.js';
 import type { SeriesMode } from './rules/series.js';
 
 /** Experience configuration, flat so the room form can render it. The MVP has no options (4 x 4 board). */
@@ -56,6 +57,8 @@ export const GAME_COMMANDS = {
   sendReaction: 'tictaccrazy.reaction.send',
   /** Suggest a move to the partner whose turn it is: the other player of the team of the turn. */
   setHint: 'tictaccrazy.hint.set',
+  /** Powers game: the team of the player of the turn uses its power, once, instead of a move. */
+  usePower: 'tictaccrazy.power.use',
 } as const;
 
 export const GAME_EVENTS = {
@@ -99,7 +102,7 @@ export const setTurnTimePayloadSchema = z.strictObject({
 });
 
 /** `tictaccrazy.game.set`: pushing the line or the Ghost game. */
-export const setGamePayloadSchema = z.strictObject({ game: z.enum(['push', 'ghost']) });
+export const setGamePayloadSchema = z.strictObject({ game: z.enum(['push', 'ghost', 'powers']) });
 
 /** `tictaccrazy.mark.place`: only the intention, an empty cell. The server decides what vanishes. */
 export const placePayloadSchema = z.strictObject({
@@ -157,6 +160,28 @@ export const hintPayloadSchema = z.union([
   }),
 ]);
 
+const cellSchema = z
+  .int()
+  .min(0)
+  .max(MAX_BOARD_SIZE * MAX_BOARD_SIZE - 1);
+const entrySchema = z.strictObject({
+  edge: edgeSchema,
+  index: z
+    .int()
+    .min(0)
+    .max(MAX_BOARD_SIZE - 1),
+});
+
+/**
+ * `tictaccrazy.power.use`: the power and the targets the player picked (a rival cell, two cells, or two entries). The
+ * server checks that it is the team's own, unused power and decides the result.
+ */
+export const powerPayloadSchema = z.discriminatedUnion('power', [
+  z.strictObject({ power: z.literal('remove'), cell: cellSchema }),
+  z.strictObject({ power: z.literal('swap'), cells: z.tuple([cellSchema, cellSchema]) }),
+  z.strictObject({ power: z.literal('double'), entries: z.tuple([entrySchema, entrySchema]) }),
+]);
+
 /** `tictaccrazy.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
 
@@ -191,6 +216,8 @@ export const moveMadePayloadSchema = z.strictObject({
     .int()
     .min(0)
     .max(MAX_BOARD_SIZE * MAX_BOARD_SIZE - 1),
+  /** Powers game: the power used instead of a normal move, or `null`. */
+  power: z.enum(POWERS).nullable(),
   /** Ghost: the cell whose mark vanished with this move, or `null`. */
   vanished: z
     .int()
@@ -252,6 +279,8 @@ export interface GamePublicState {
   vanishing: number | null;
   /** Push game: the entries the team of the turn may not use (it used one twice in a row); empty otherwise. */
   blockedEntries: { edge: Edge; index: number }[];
+  /** Powers game: the power of each team and whether it was used; `null` in the other games. */
+  powers: TeamPowers | null;
   /** How marks enter the board, picked in the lobby (Push-Push). */
   pushStyle: PushStyle;
   /** The last move applied in the current match. */
@@ -285,6 +314,7 @@ export type {
   Cell,
   Edge,
   GameKind,
+  Power,
   PushStyle,
   SeriesMode,
   Team,

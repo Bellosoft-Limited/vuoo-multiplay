@@ -27,6 +27,24 @@ const options: ConformanceOptions = {
     { type: 'tictaccrazy.reaction.send', actor: 'participant', payload: { reaction: 'fire' } },
     { type: 'tictaccrazy.hint.set', actor: 'participant', payload: { edge: 'left', index: 1 } },
     { type: 'tictaccrazy.hint.set', actor: 'participant', payload: { cell: 4 } },
+    { type: 'tictaccrazy.power.use', actor: 'participant', payload: { power: 'remove', cell: 3 } },
+    {
+      type: 'tictaccrazy.power.use',
+      actor: 'participant',
+      payload: { power: 'swap', cells: [0, 5] },
+    },
+    {
+      type: 'tictaccrazy.power.use',
+      actor: 'participant',
+      payload: {
+        power: 'double',
+        entries: [
+          { edge: 'left', index: 0 },
+          { edge: 'top', index: 1 },
+        ],
+      },
+    },
+    { type: 'tictaccrazy.game.set', actor: 'participant', payload: { game: 'powers' } },
   ],
   invalidCommands: [
     // The client never says who it is, which team moves or the result: only the intention.
@@ -60,6 +78,18 @@ const options: ConformanceOptions = {
     { type: 'tictaccrazy.reaction.send', actor: 'participant', payload: { text: 'free text' } },
     { type: 'tictaccrazy.hint.set', actor: 'participant', payload: { cell: 4, index: 1 } },
     { type: 'tictaccrazy.hint.set', actor: 'participant', payload: { edge: 'left', index: 9 } },
+    { type: 'tictaccrazy.power.use', actor: 'participant', payload: { power: 'fly' } },
+    {
+      type: 'tictaccrazy.power.use',
+      actor: 'participant',
+      payload: { power: 'remove', cells: [1, 2] },
+    },
+    { type: 'tictaccrazy.power.use', actor: 'participant', payload: { power: 'swap', cells: [1] } },
+    {
+      type: 'tictaccrazy.power.use',
+      actor: 'participant',
+      payload: { power: 'double', entries: [] },
+    },
   ],
 };
 

@@ -29,6 +29,7 @@ import {
   type BotMove,
 } from '../rules/bot.js';
 import { vanishingCell, type GameKind } from '../rules/ghost.js';
+import { drawPowers, type PowerUse } from '../rules/powers.js';
 import { emptyBoard, type PushStyle, type Team } from '../rules/board.js';
 import {
   champion,
@@ -44,6 +45,8 @@ import {
 import {
   applyMove,
   applyPlace,
+  applyPower,
+  isPushGame,
   blockedEntries,
   clampMoveLimit,
   BOARD_SIZE,
@@ -243,12 +246,13 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
         match?.status === 'playing' && match.game === 'ghost' && mover
           ? vanishingCell(match.marks, mover.team, match.size)
           : null,
+      powers: match?.powers ? { X: { ...match.powers.X }, O: { ...match.powers.O } } : null,
       reactions: [...players.keys()].flatMap((id, seat) => {
         const last = reactionOf.get(id);
         return last ? [{ seat, reaction: last.reaction, n: last.n }] : [];
       }),
       blockedEntries:
-        match?.status === 'playing' && match.game === 'push' && mover
+        match?.status === 'playing' && isPushGame(match.game) && mover
           ? blockedEntries(match, mover.team)
           : [],
       moveLimit,
@@ -409,7 +413,15 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** Starts the match: a single one draws who opens; a series draws it for the first match only. */
   async function beginMatch(first: Team): Promise<void> {
-    match = startMatch(lobbySeats(), first, boardSize, pushStyle, moveLimit, game);
+    match = startMatch(
+      lobbySeats(),
+      first,
+      boardSize,
+      pushStyle,
+      moveLimit,
+      game,
+      game === 'powers' ? drawPowers(random) : null,
+    );
     lastMove = null;
     notice = null;
     armTimer();
@@ -563,6 +575,11 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await commitMove(participantId, { kind: 'push', entry });
   }
 
+  async function usePower(command: ExperienceCommand): Promise<void> {
+    const participantId = requireParticipant(command);
+    await commitMove(participantId, { kind: 'power', use: command.payload as PowerUse });
+  }
+
   async function sendReaction(command: ExperienceCommand): Promise<void> {
     const participantId = requireParticipant(command);
     if (players.get(participantId)?.bot)
@@ -597,7 +614,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
         throw new ExperienceError('COMMAND_NOT_ALLOWED', 'not a free cell');
       }
     } else if (
-      match.game !== 'push' ||
+      !isPushGame(match.game) ||
       target.index >= match.size ||
       blockedEntries(match, mover.team).some(
         (entry) => entry.edge === target.edge && entry.index === target.index,
@@ -652,6 +669,21 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
         fallen: result.fallen,
         shifted: result.shifted,
         landedAt: result.landedAt,
+        power: null,
+        vanished: null,
+      };
+    } else if (move.kind === 'power') {
+      const result = applyPower(match, participantId, move.use);
+      if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
+      match = result.match;
+      lastMove = {
+        team,
+        edge: null,
+        index: null,
+        fallen: result.fallen,
+        shifted: result.shifted,
+        landedAt: result.landedAt,
+        power: move.use.power,
         vanished: null,
       };
     } else {
@@ -665,6 +697,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
         fallen: null,
         shifted: false,
         landedAt: move.cell,
+        power: null,
         vanished: result.vanished,
       };
     }
@@ -720,6 +753,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return setMoveLimit(command);
         case GAME_COMMANDS.setGame:
           return setGame(command);
+        case GAME_COMMANDS.usePower:
+          return usePower(command);
         case GAME_COMMANDS.setHint:
           return setHint(command);
         case GAME_COMMANDS.sendReaction:

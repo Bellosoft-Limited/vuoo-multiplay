@@ -11,6 +11,7 @@ import {
   type WinResult,
 } from './board.js';
 import { noMarks, placeMark, type GameKind, type Marks } from './ghost.js';
+import { freshPowers, powerCost, type Power, type PowerUse, type TeamPowers } from './powers.js';
 
 /** The board size of the MVP (GDD 2.1). */
 export const BOARD_SIZE = 4;
@@ -128,7 +129,12 @@ export interface Match {
   marks: Marks;
   /** Push game: the entry each team used last and how many of its own moves in a row used it (GDD decision 49). */
   streak: Record<Team, { entry: Entry; count: number } | null>;
+  /** Powers game only: the power of each team and whether it was used; `null` in the other games. */
+  powers: TeamPowers | null;
 }
+
+/** Whether marks enter by pushing a line: the push game and the Powers game. */
+export const isPushGame = (game: GameKind): boolean => game !== 'ghost';
 
 /** The most moves in a row a team may make on the same entry. */
 export const MAX_SAME_ENTRY = 2;
@@ -153,9 +159,12 @@ export function startMatch(
   pushStyle: PushStyle = 'classic',
   moveLimit: number | null = null,
   game: GameKind = 'push',
+  powers: Record<Team, Power> | null = null,
 ): Match {
   const refusal = startRefusal(seats.map((seat) => seat.team));
   if (refusal) throw new Error(`Cannot start a match: ${refusal}`);
+  if (game === 'powers' && !powers)
+    throw new Error('The Powers game needs the powers of both teams');
   return {
     size,
     board: emptyBoard(size),
@@ -172,6 +181,7 @@ export function startMatch(
     game,
     marks: noMarks(),
     streak: { X: null, O: null },
+    powers: game === 'powers' && powers ? freshPowers(powers) : null,
   };
 }
 
@@ -196,7 +206,13 @@ export type MoveRefusal =
   | 'WRONG_GAME'
   | 'CELL_TAKEN'
   /** Push game: the team already used this entry twice in a row. */
-  | 'REPEATED_ENTRY';
+  | 'REPEATED_ENTRY'
+  /** Powers game: the team has no power to use (other game, already used, or another power than its own). */
+  | 'NO_POWER'
+  /** Powers game: a target that the power cannot act on. */
+  | 'BAD_TARGET'
+  /** Powers game with a limit: the power costs more moves than the team has left. */
+  | 'NOT_ENOUGH_MOVES';
 
 export type MoveResult =
   | { ok: true; match: Match; fallen: Team | null; shifted: boolean; landedAt: number }
@@ -206,10 +222,10 @@ export type PlaceResult =
   { ok: true; match: Match; vanished: number | null } | { ok: false; reason: MoveRefusal };
 
 /** Counts the move, decides the winner or the draw and passes the turn: shared by pushes and placements. */
-function finishMove(match: Match, team: Team, board: Board, marks: Marks): Match {
+function finishMove(match: Match, team: Team, board: Board, marks: Marks, cost = 1): Match {
   const movesLeft = match.movesLeft && {
     ...match.movesLeft,
-    [team]: match.movesLeft[team] - 1,
+    [team]: match.movesLeft[team] - cost,
   };
   // With a limit, a move that aligns both teams goes to the team with more moves left; the mover wins a tie.
   const rival: Team = team === 'X' ? 'O' : 'X';
@@ -249,7 +265,7 @@ export function applyMove(match: Match, actorId: string, entry: Entry): MoveResu
   if (match.status !== 'playing') return { ok: false, reason: 'NOT_PLAYING' };
   const player = match.order[match.turn];
   if (!player || player.id !== actorId) return { ok: false, reason: 'NOT_YOUR_TURN' };
-  if (match.game !== 'push') return { ok: false, reason: 'WRONG_GAME' };
+  if (!isPushGame(match.game)) return { ok: false, reason: 'WRONG_GAME' };
   if (blockedEntries(match, player.team).some((blocked) => sameEntry(blocked, entry))) {
     return { ok: false, reason: 'REPEATED_ENTRY' };
   }
@@ -268,6 +284,80 @@ export function applyMove(match: Match, actorId: string, entry: Entry): MoveResu
     match: {
       ...finishMove(match, player.team, board, match.marks),
       streak: { ...match.streak, [player.team]: nextStreak(match.streak[player.team], entry) },
+    },
+  };
+}
+
+export type PowerResult =
+  | { ok: true; match: Match; landedAt: number; fallen: Team | null; shifted: boolean }
+  | { ok: false; reason: MoveRefusal };
+
+/**
+ * Applies the power of the team of `actorId` (GDD decisions 55 to 58): the player of the turn uses it once, instead
+ * of a normal move. Remove takes a rival mark off the board; swap trades the places of an X and an O; double pushes
+ * through two different entries. The winner is decided after the whole power, like after any move, and the power
+ * spends its cost from the limit (one move, two for a double).
+ */
+export function applyPower(match: Match, actorId: string, use: PowerUse): PowerResult {
+  if (match.status !== 'playing') return { ok: false, reason: 'NOT_PLAYING' };
+  const player = match.order[match.turn];
+  if (!player || player.id !== actorId) return { ok: false, reason: 'NOT_YOUR_TURN' };
+  const held = match.powers?.[player.team];
+  if (match.game !== 'powers' || !held || held.used || held.power !== use.power) {
+    return { ok: false, reason: 'NO_POWER' };
+  }
+  const cost = powerCost(use.power);
+  if (match.movesLeft && match.movesLeft[player.team] < cost) {
+    return { ok: false, reason: 'NOT_ENOUGH_MOVES' };
+  }
+  const rival: Team = player.team === 'X' ? 'O' : 'X';
+  const inside = (cell: number) => Number.isInteger(cell) && cell >= 0 && cell < match.board.length;
+  let board = match.board;
+  let landedAt = 0;
+  let fallen: Team | null = null;
+  let shifted = false;
+  let streak = match.streak;
+  if (use.power === 'remove') {
+    if (!inside(use.cell) || match.board[use.cell] !== rival)
+      return { ok: false, reason: 'BAD_TARGET' };
+    board = match.board.map((cell, at) => (at === use.cell ? null : cell));
+    landedAt = use.cell;
+  } else if (use.power === 'swap') {
+    const [a, b] = use.cells;
+    if (!inside(a) || !inside(b) || a === b) return { ok: false, reason: 'BAD_TARGET' };
+    const markA = match.board[a];
+    const markB = match.board[b];
+    if (!markA || !markB || markA === markB) return { ok: false, reason: 'BAD_TARGET' };
+    board = match.board.map((cell, at) => (at === a ? markB : at === b ? markA : cell));
+    landedAt = b;
+  } else {
+    const [first, second] = use.entries;
+    if (sameEntry(first, second)) return { ok: false, reason: 'BAD_TARGET' };
+    if (blockedEntries(match, player.team).some((blocked) => sameEntry(blocked, first))) {
+      return { ok: false, reason: 'REPEATED_ENTRY' };
+    }
+    for (const entry of use.entries) {
+      const pushed = push(board, match.size, player.team, entry, match.pushStyle);
+      board = pushed.board;
+      landedAt = pushed.landedAt;
+      fallen = pushed.fallen ?? fallen;
+      shifted = shifted || pushed.shifted;
+      streak = { ...streak, [player.team]: nextStreak(streak[player.team], entry) };
+    }
+  }
+  const finished = finishMove(match, player.team, board, match.marks, cost);
+  return {
+    ok: true,
+    landedAt,
+    fallen,
+    shifted,
+    match: {
+      ...finished,
+      streak,
+      powers: match.powers && {
+        ...match.powers,
+        [player.team]: { ...held, used: true },
+      },
     },
   };
 }
