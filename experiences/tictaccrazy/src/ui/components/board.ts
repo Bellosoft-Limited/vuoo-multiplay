@@ -1,8 +1,8 @@
 // The board with its entries around it: draws the marks, the winning line and the slide of the last move, and owns
 // the choice of the move (cursor over an entry or arrow keys select, click or Enter and Space confirm). The selection
 // changes the existing nodes in place, because rebuilding the board under the cursor would lose the click.
-import type { Edge, GamePublicState, Team } from '../../contracts.js';
-import { push } from '../../rules/board.js';
+import type { Edge, GamePublicState, Hint, Team } from '../../contracts.js';
+import { push, type Entry } from '../../rules/board.js';
 import {
   lineCells,
   moveSelection,
@@ -25,6 +25,10 @@ export const BOARD_CSS = `
   font-weight: 800; aspect-ratio: 1; transition: background-color .2s, border-radius .2s; }
 .vm-mark-X { color: var(--vm-x); }
 .vm-mark-O { color: var(--vm-o); border-radius: 50%; }
+.vm-pickable { cursor: pointer; outline: 2px dashed var(--vm-border-strong); outline-offset: -2px; }
+.vm-pickable:focus-visible { outline: 3px solid var(--vm-highlight); }
+.vm-picked { outline: 3px solid var(--vm-highlight); outline-offset: -3px; background: var(--vm-highlight-soft); }
+.vm-hint { outline: 3px dashed var(--vm-highlight); outline-offset: 2px; background: var(--vm-highlight-soft); }
 .vm-selected { background: var(--vm-highlight-soft); border-color: var(--vm-highlight); }
 .vm-ghost-X { color: var(--vm-x); }
 .vm-ghost-O { color: var(--vm-o); }
@@ -62,6 +66,23 @@ export interface BoardOptions {
   preview: boolean;
   t: Translate;
   onPush: (edge: Edge, index: number) => void;
+  /** The partner of the player of the turn may point at an entry without pushing it. */
+  canHint: boolean;
+  /** The entry the player or their partner pointed at for this turn. */
+  hint: Hint | null;
+  onHint: (hint: Hint) => void;
+  /**
+   * Powers game: the player is aiming a power. The board then takes cells (`mode: 'cell'`, only marked ones) or
+   * entries (`mode: 'entry'`) and reports each pick; pushing is off meanwhile.
+   */
+  pick?: {
+    mode: 'cell' | 'entry';
+    /** The cells that can be picked now (cell mode). */
+    pickableCells: number[];
+    chosenCells: number[];
+    chosenEntries: Entry[];
+    onPick: (target: { cell: number } | { edge: Edge; index: number }) => void;
+  } | null;
 }
 
 export interface Board {
@@ -93,7 +114,10 @@ function travelledCells(move: PushMove, size: number): number {
 const entryKey = (edge: Edge, index: number) => `${edge}:${String(index)}`;
 
 export function createBoard(doc: Document, options: BoardOptions): Board {
-  const { state, canMove, mySide, t } = options;
+  const { state, mySide, t } = options;
+  const picking = options.pick ?? null;
+  // While a power is aimed, the board does not push or preview: it only takes the targets.
+  const canMove = options.canMove && !picking;
   const { size } = state;
   let selection = canMove ? options.selection : null;
   let preview = options.preview;
@@ -140,9 +164,13 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     const node = button(doc, {
       label: ARROW[edge],
       variant: 'edge',
-      disabled: !canMove || blocked.has(entryKey(edge, index)),
+      disabled: picking
+        ? picking.mode !== 'entry' || blocked.has(entryKey(edge, index))
+        : (!canMove && !options.canHint) || blocked.has(entryKey(edge, index)),
       onClick: () => {
-        options.onPush(edge, index);
+        if (picking) picking.onPick({ edge, index });
+        else if (canMove) options.onPush(edge, index);
+        else options.onHint({ edge, index });
       },
     });
     node.dataset.edge = edge;
@@ -150,9 +178,25 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     const label = t(`tictaccrazy.game.edge.${edge}`, { number: index + 1 });
     const repeated = blocked.has(entryKey(edge, index));
     node.classList.toggle('vm-blocked', repeated);
+    if (picking?.mode === 'entry' && !repeated) node.classList.add('vm-pickable');
+    if (picking?.chosenEntries.some((chosen) => chosen.edge === edge && chosen.index === index)) {
+      node.classList.add('vm-picked');
+    }
+    const hinted =
+      options.hint !== null &&
+      'edge' in options.hint &&
+      options.hint.edge === edge &&
+      options.hint.index === index;
+    node.classList.toggle('vm-hint', hinted);
     node.setAttribute(
       'aria-label',
-      repeated && canMove ? `${label} (${t('tictaccrazy.game.edge.blocked')})` : label,
+      [
+        label,
+        repeated && canMove ? `(${t('tictaccrazy.game.edge.blocked')})` : '',
+        hinted ? `(${t('tictaccrazy.game.hinted')})` : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
     );
     if (repeated && canMove) node.title = t('tictaccrazy.game.edge.blocked');
     node.addEventListener('pointerenter', () => {
@@ -199,6 +243,20 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
         mark: mark ?? t('tictaccrazy.game.empty'),
       }),
     );
+    if (picking?.mode === 'cell' && picking.pickableCells.includes(at)) {
+      node.classList.add('vm-pickable');
+      node.tabIndex = 0;
+      node.setAttribute('role', 'button');
+      node.addEventListener('click', () => {
+        picking.onPick({ cell: at });
+      });
+      node.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        picking.onPick({ cell: at });
+      });
+    }
+    if (picking?.chosenCells.includes(at)) node.classList.add('vm-picked');
     cells.push(node);
     return node;
   }

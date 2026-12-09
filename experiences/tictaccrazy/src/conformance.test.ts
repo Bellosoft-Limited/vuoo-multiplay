@@ -24,6 +24,27 @@ const options: ConformanceOptions = {
     { type: 'tictaccrazy.bot.add', actor: 'participant', payload: { side: 'X' } },
     { type: 'tictaccrazy.bot.remove', actor: 'participant', payload: { side: 'O' } },
     { type: 'tictaccrazy.bot.level', actor: 'participant', payload: { seat: 1, level: 'hard' } },
+    { type: 'tictaccrazy.reaction.send', actor: 'participant', payload: { reaction: 'fire' } },
+    { type: 'tictaccrazy.hint.set', actor: 'participant', payload: { edge: 'left', index: 1 } },
+    { type: 'tictaccrazy.hint.set', actor: 'participant', payload: { cell: 4 } },
+    { type: 'tictaccrazy.power.use', actor: 'participant', payload: { power: 'remove', cell: 3 } },
+    {
+      type: 'tictaccrazy.power.use',
+      actor: 'participant',
+      payload: { power: 'swap', cells: [0, 5] },
+    },
+    {
+      type: 'tictaccrazy.power.use',
+      actor: 'participant',
+      payload: {
+        power: 'double',
+        entries: [
+          { edge: 'left', index: 0 },
+          { edge: 'top', index: 1 },
+        ],
+      },
+    },
+    { type: 'tictaccrazy.game.set', actor: 'participant', payload: { game: 'powers' } },
   ],
   invalidCommands: [
     // The client never says who it is, which team moves or the result: only the intention.
@@ -53,6 +74,22 @@ const options: ConformanceOptions = {
     { type: 'tictaccrazy.bot.add', actor: 'participant', payload: { side: 'Z' } },
     { type: 'tictaccrazy.bot.remove', actor: 'participant', payload: {} },
     { type: 'tictaccrazy.bot.level', actor: 'participant', payload: { seat: 1, level: 'insane' } },
+    { type: 'tictaccrazy.reaction.send', actor: 'participant', payload: { reaction: 'hello' } },
+    { type: 'tictaccrazy.reaction.send', actor: 'participant', payload: { text: 'free text' } },
+    { type: 'tictaccrazy.hint.set', actor: 'participant', payload: { cell: 4, index: 1 } },
+    { type: 'tictaccrazy.hint.set', actor: 'participant', payload: { edge: 'left', index: 9 } },
+    { type: 'tictaccrazy.power.use', actor: 'participant', payload: { power: 'fly' } },
+    {
+      type: 'tictaccrazy.power.use',
+      actor: 'participant',
+      payload: { power: 'remove', cells: [1, 2] },
+    },
+    { type: 'tictaccrazy.power.use', actor: 'participant', payload: { power: 'swap', cells: [1] } },
+    {
+      type: 'tictaccrazy.power.use',
+      actor: 'participant',
+      payload: { power: 'double', entries: [] },
+    },
   ],
 };
 

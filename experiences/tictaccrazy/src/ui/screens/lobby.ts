@@ -249,7 +249,7 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
       onPick: options.actions.chooseSize,
     }),
     // How marks enter only matters when pushing.
-    ...(state.game === 'push'
+    ...(state.game !== 'ghost'
       ? [
           createChoiceGroup(doc, {
             label: t('tictaccrazy.lobby.push.label'),
@@ -276,7 +276,7 @@ function summary(doc: Document, options: LobbyOptions): HTMLElement {
     t(`tictaccrazy.lobby.game.${state.game}`),
     t(`tictaccrazy.lobby.mode.${state.mode}`),
     t('tictaccrazy.lobby.size.option', { size: state.size }),
-    ...(state.game === 'push' ? [t(`tictaccrazy.lobby.push.${state.pushStyle}`)] : []),
+    ...(state.game !== 'ghost' ? [t(`tictaccrazy.lobby.push.${state.pushStyle}`)] : []),
     ...(state.turnSeconds === null
       ? []
       : [t('tictaccrazy.lobby.time.summary', { seconds: state.turnSeconds })]),

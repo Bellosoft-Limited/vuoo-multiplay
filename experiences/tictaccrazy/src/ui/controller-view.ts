@@ -18,10 +18,11 @@ import { el } from './dom.js';
 import { effectsFor } from './controller-model.js';
 import { previewPreference, soundPreference } from './preferences.js';
 import { createSound } from './sound.js';
+import { createReactionBar, createReactionFeed } from './components/reactions.js';
 import { renderLobby } from './screens/lobby.js';
 import { renderMatch } from './screens/match.js';
 import { CSS } from './styles.js';
-import type { Actions } from './types.js';
+import type { Actions, PowerPick } from './types.js';
 
 type Context = ExperienceUiContext<GamePublicState, GamePrivateState>;
 
@@ -35,9 +36,59 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   style.textContent = CSS;
   const root = el(doc, 'div', 'vm-root');
   root.dataset.testid = 'tictaccrazy-controller';
-  element.append(style, root);
+  // Reactions of other players: one feed for the whole life of the screen, so a chip outlives the next render.
+  const reactionFeed = createReactionFeed(doc);
+  element.append(style, root, reactionFeed.node);
+
+  // The power this player is aiming and the targets picked so far: screen-only, the server hears one command.
+  let powerPick: PowerPick | null = null;
 
   const actions: Actions = {
+    startPower: (power) => {
+      powerPick = { power, cells: [], entries: [] };
+      render();
+    },
+    cancelPower: () => {
+      powerPick = null;
+      render();
+    },
+    pickPowerTarget: (target) => {
+      const state = context.getSnapshot().publicState;
+      const pick = powerPick;
+      if (!state || !pick) return;
+      if ('cell' in target) {
+        const mark = state.board[target.cell];
+        const mySide = state.players[context.getSnapshot().privateState?.index ?? -1]?.side;
+        if (pick.power === 'remove') {
+          if (!mark || mark === mySide) return;
+          powerPick = null;
+          void context.sendCommand(GAME_COMMANDS.usePower, { power: 'remove', cell: target.cell });
+        } else if (pick.power === 'swap') {
+          const [first] = pick.cells;
+          if (first === undefined) {
+            powerPick = { ...pick, cells: [target.cell] };
+          } else if (first !== target.cell && state.board[first] !== mark) {
+            powerPick = null;
+            void context.sendCommand(GAME_COMMANDS.usePower, {
+              power: 'swap',
+              cells: [first, target.cell],
+            });
+          } else return;
+        }
+      } else if (pick.power === 'double') {
+        const [first] = pick.entries;
+        if (!first) {
+          powerPick = { ...pick, entries: [target] };
+        } else if (first.edge !== target.edge || first.index !== target.index) {
+          powerPick = null;
+          void context.sendCommand(GAME_COMMANDS.usePower, {
+            power: 'double',
+            entries: [first, target],
+          });
+        } else return;
+      }
+      render();
+    },
     chooseSide: (side) => {
       void context.sendCommand(GAME_COMMANDS.chooseSide, { side });
     },
@@ -49,6 +100,12 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     },
     chooseBotLevel: (seat, level) => {
       void context.sendCommand(GAME_COMMANDS.setBotLevel, { seat, level });
+    },
+    sendHint: (hint) => {
+      void context.sendCommand(GAME_COMMANDS.setHint, hint);
+    },
+    sendReaction: (reaction) => {
+      void context.sendCommand(GAME_COMMANDS.sendReaction, { reaction });
     },
     push: (edge: Edge, index: number) => {
       void context.sendCommand(GAME_COMMANDS.push, { edge, index });
@@ -139,6 +196,13 @@ export function mountGameController(element: HTMLElement, context: Context): () 
       anchorState = state;
       anchorAt = Date.now();
     }
+    if (powerPick) {
+      const index = snapshot.privateState?.index ?? -1;
+      const side = state?.players[index]?.side ?? null;
+      const held = state && side ? state.powers?.[side] : undefined;
+      const myTurn = state !== null && state.phase === 'playing' && state.turn === index;
+      if (!myTurn || !held || held.used) powerPick = null;
+    }
     if (state) {
       const myIndex = snapshot.privateState?.index ?? -1;
       const isHost = snapshot.privateState?.host === true;
@@ -156,6 +220,8 @@ export function mountGameController(element: HTMLElement, context: Context): () 
           isPlayer,
           isHost,
           animate,
+          hint: snapshot.privateState?.hint ?? null,
+          powerPick,
           selection: previousSelection,
           preview: {
             enabled: previewOn,
@@ -183,6 +249,8 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     if (!isPlayer && viewer.isHost) {
       nodes.push(el(doc, 'p', 'vm-muted', t('tictaccrazy.game.hostOnly')));
     }
+    reactionFeed.update(state, t);
+    if (state && isPlayer) nodes.push(createReactionBar(doc, { t, onSend: actions.sendReaction }));
     const mine = snapshot.privateState?.side ?? null;
     root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}`;
     root.replaceChildren(...nodes);
@@ -196,6 +264,7 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     clearInterval(tick);
     doc.defaultView?.removeEventListener('keydown', onKeyDown);
     unsubscribe();
+    reactionFeed.dispose();
     style.remove();
     root.remove();
   };

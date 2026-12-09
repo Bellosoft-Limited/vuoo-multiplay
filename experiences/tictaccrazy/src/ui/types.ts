@@ -3,13 +3,23 @@ import type { ExperienceUiContext } from '@vuoo/experience-sdk/client';
 
 import type {
   BotLevel,
+  Reaction,
   BoardSize,
   Edge,
+  Hint,
+  Power,
   GameKind,
   PushStyle,
   SeriesMode,
   Team,
 } from '../contracts.js';
+
+/** The power being aimed and the targets picked so far. */
+export interface PowerPick {
+  power: Power;
+  cells: number[];
+  entries: { edge: Edge; index: number }[];
+}
 
 export type Translate = ExperienceUiContext['t'];
 
@@ -20,6 +30,13 @@ export interface Actions {
   removeBot: (side: Team) => void;
   /** `seat` is the bot's index in the room's players. */
   chooseBotLevel: (seat: number, level: BotLevel) => void;
+  /** Starts aiming the power of the team, cancels it, or reports a target tapped on the board. */
+  startPower: (power: Power) => void;
+  cancelPower: () => void;
+  pickPowerTarget: (target: { cell: number } | { edge: Edge; index: number }) => void;
+  /** Points the partner of the turn at an entry or a cell. */
+  sendHint: (hint: Hint) => void;
+  sendReaction: (reaction: Reaction) => void;
   push: (edge: Edge, index: number) => void;
   /** Ghost: places the mark of this player in an empty cell. */
   place: (cell: number) => void;

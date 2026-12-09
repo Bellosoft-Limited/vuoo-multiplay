@@ -12,10 +12,14 @@ import {
 import {
   GAME_COMMANDS,
   GAME_EVENTS,
+  HINT_SHOWN_MS,
+  REACTION_COOLDOWN_MS,
   type GameConfiguration,
   type GamePrivateState,
   type GamePublicState,
+  type Hint,
   type MoveMadePayload,
+  type Reaction,
 } from '../contracts.js';
 import {
   DEFAULT_BOT_LEVEL,
@@ -25,6 +29,7 @@ import {
   type BotMove,
 } from '../rules/bot.js';
 import { vanishingCell, type GameKind } from '../rules/ghost.js';
+import { drawPowers, type PowerUse } from '../rules/powers.js';
 import { emptyBoard, type PushStyle, type Team } from '../rules/board.js';
 import {
   champion,
@@ -40,6 +45,8 @@ import {
 import {
   applyMove,
   applyPlace,
+  applyPower,
+  isPushGame,
   blockedEntries,
   clampMoveLimit,
   BOARD_SIZE,
@@ -139,6 +146,11 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   /** The pause before a bot plays; cancelled with the turn timer. */
   let cancelBot: (() => void) | null = null;
   let botCount = 0;
+  /** The last reaction of each person and when it was sent, for the cooldown and the public state. */
+  const reactionOf = new Map<string, { reaction: Reaction; n: number; at: number }>();
+  let reactionCount = 0;
+  /** The hint a player gave their partner for the turn in progress; it goes with the turn or after 5 s. */
+  let hint: { team: Team; target: Hint; cancel: () => void } | null = null;
   /** Identifies the timer in force, so one that already fired or was cancelled does nothing. */
   let timerId = 0;
 
@@ -234,8 +246,13 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
         match?.status === 'playing' && match.game === 'ghost' && mover
           ? vanishingCell(match.marks, mover.team, match.size)
           : null,
+      powers: match?.powers ? { X: { ...match.powers.X }, O: { ...match.powers.O } } : null,
+      reactions: [...players.keys()].flatMap((id, seat) => {
+        const last = reactionOf.get(id);
+        return last ? [{ seat, reaction: last.reaction, n: last.n }] : [];
+      }),
       blockedEntries:
-        match?.status === 'playing' && match.game === 'push' && mover
+        match?.status === 'playing' && isPushGame(match.game) && mover
           ? blockedEntries(match, mover.team)
           : [],
       moveLimit,
@@ -249,7 +266,19 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     };
   }
 
+  /** Forgets the hint of the turn that ended and tells the two partners who could see it. */
+  function clearHint(): void {
+    if (!hint) return;
+    const { team } = hint;
+    hint.cancel();
+    hint = null;
+    for (const [id, player] of players) {
+      if (player.side === team) void publishPrivate(id).catch(() => undefined);
+    }
+  }
+
   function disarmTimer(): void {
+    clearHint();
     cancelTimer?.();
     cancelTimer = null;
     cancelBot?.();
@@ -360,6 +389,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       index: ids().indexOf(participantId),
       side: player.side,
       host: isGameHost(participantId),
+      hint: hint && hint.team === player.side ? hint.target : null,
     };
     try {
       await current().updateParticipantState(participantId, state);
@@ -383,7 +413,15 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** Starts the match: a single one draws who opens; a series draws it for the first match only. */
   async function beginMatch(first: Team): Promise<void> {
-    match = startMatch(lobbySeats(), first, boardSize, pushStyle, moveLimit, game);
+    match = startMatch(
+      lobbySeats(),
+      first,
+      boardSize,
+      pushStyle,
+      moveLimit,
+      game,
+      game === 'powers' ? drawPowers(random) : null,
+    );
     lastMove = null;
     notice = null;
     armTimer();
@@ -537,6 +575,65 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     await commitMove(participantId, { kind: 'push', entry });
   }
 
+  async function usePower(command: ExperienceCommand): Promise<void> {
+    const participantId = requireParticipant(command);
+    await commitMove(participantId, { kind: 'power', use: command.payload as PowerUse });
+  }
+
+  async function sendReaction(command: ExperienceCommand): Promise<void> {
+    const participantId = requireParticipant(command);
+    if (players.get(participantId)?.bot)
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'bots do not react');
+    const { reaction } = command.payload as { reaction: Reaction };
+    const last = reactionOf.get(participantId);
+    if (last && now() - last.at < REACTION_COOLDOWN_MS) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'too many reactions');
+    }
+    reactionCount += 1;
+    reactionOf.set(participantId, { reaction, n: reactionCount, at: now() });
+    await publish();
+  }
+
+  async function setHint(command: ExperienceCommand): Promise<void> {
+    const participantId = requireParticipant(command);
+    const mover = match?.status === 'playing' ? match.order[match.turn] : undefined;
+    const sender = players.get(participantId);
+    if (!match || !mover || !sender || sender.bot || sender.side !== mover.team) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'hints go to the partner of the turn');
+    }
+    if (mover.id === participantId || players.get(mover.id)?.bot) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'there is no partner to hint');
+    }
+    const target = command.payload as Hint;
+    if ('cell' in target) {
+      if (
+        match.game !== 'ghost' ||
+        target.cell >= match.size * match.size ||
+        match.board[target.cell]
+      ) {
+        throw new ExperienceError('COMMAND_NOT_ALLOWED', 'not a free cell');
+      }
+    } else if (
+      !isPushGame(match.game) ||
+      target.index >= match.size ||
+      blockedEntries(match, mover.team).some(
+        (entry) => entry.edge === target.edge && entry.index === target.index,
+      )
+    ) {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'not an entry that can be pushed');
+    }
+    hint?.cancel();
+    const team = mover.team;
+    const id = timerId;
+    const cancel = scheduler.after(HINT_SHOWN_MS, () => {
+      if (id === timerId) clearHint();
+    });
+    hint = { team, target, cancel };
+    for (const [playerId, player] of players) {
+      if (player.side === team) await publishPrivate(playerId);
+    }
+  }
+
   async function placeMarkCommand(command: ExperienceCommand): Promise<void> {
     const participantId = requireParticipant(command);
     if (!match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'no match running');
@@ -572,6 +669,21 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
         fallen: result.fallen,
         shifted: result.shifted,
         landedAt: result.landedAt,
+        power: null,
+        vanished: null,
+      };
+    } else if (move.kind === 'power') {
+      const result = applyPower(match, participantId, move.use);
+      if (!result.ok) throw new ExperienceError('COMMAND_NOT_ALLOWED', result.reason);
+      match = result.match;
+      lastMove = {
+        team,
+        edge: null,
+        index: null,
+        fallen: result.fallen,
+        shifted: result.shifted,
+        landedAt: result.landedAt,
+        power: move.use.power,
         vanished: null,
       };
     } else {
@@ -585,6 +697,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
         fallen: null,
         shifted: false,
         landedAt: move.cell,
+        power: null,
         vanished: result.vanished,
       };
     }
@@ -640,6 +753,12 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
           return setMoveLimit(command);
         case GAME_COMMANDS.setGame:
           return setGame(command);
+        case GAME_COMMANDS.usePower:
+          return usePower(command);
+        case GAME_COMMANDS.setHint:
+          return setHint(command);
+        case GAME_COMMANDS.sendReaction:
+          return sendReaction(command);
         case GAME_COMMANDS.place:
           return placeMarkCommand(command);
         case GAME_COMMANDS.addBot:
@@ -669,6 +788,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     async participantLeft(participantId) {
       const wasPlaying = match?.order.some((seatOf) => seatOf.id === participantId) ?? false;
       players.delete(participantId);
+      reactionOf.delete(participantId);
       if (wasPlaying) {
         disarmTimer();
         match = null;

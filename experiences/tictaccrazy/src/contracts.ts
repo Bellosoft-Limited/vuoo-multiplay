@@ -13,6 +13,7 @@ import {
 } from './rules/match.js';
 import { BOT_LEVELS, type BotLevel } from './rules/bot.js';
 import type { GameKind } from './rules/ghost.js';
+import { POWERS, type Power, type TeamPowers } from './rules/powers.js';
 import type { SeriesMode } from './rules/series.js';
 
 /** Experience configuration, flat so the room form can render it. The MVP has no options (4 x 4 board). */
@@ -52,6 +53,12 @@ export const GAME_COMMANDS = {
   setBotLevel: 'tictaccrazy.bot.level',
   /** Remove the last bot added to a side in the lobby: the game host. */
   removeBot: 'tictaccrazy.bot.remove',
+  /** Show a quick reaction to the whole room, at most one every 2 s per player. */
+  sendReaction: 'tictaccrazy.reaction.send',
+  /** Suggest a move to the partner whose turn it is: the other player of the team of the turn. */
+  setHint: 'tictaccrazy.hint.set',
+  /** Powers game: the team of the player of the turn uses its power, once, instead of a move. */
+  usePower: 'tictaccrazy.power.use',
 } as const;
 
 export const GAME_EVENTS = {
@@ -95,7 +102,7 @@ export const setTurnTimePayloadSchema = z.strictObject({
 });
 
 /** `tictaccrazy.game.set`: pushing the line or the Ghost game. */
-export const setGamePayloadSchema = z.strictObject({ game: z.enum(['push', 'ghost']) });
+export const setGamePayloadSchema = z.strictObject({ game: z.enum(['push', 'ghost', 'powers']) });
 
 /** `tictaccrazy.mark.place`: only the intention, an empty cell. The server decides what vanishes. */
 export const placePayloadSchema = z.strictObject({
@@ -117,6 +124,63 @@ export const botLevelPayloadSchema = z.strictObject({
     .max(MAX_BOARD_SIZE * 4),
   level: z.enum(BOT_LEVELS),
 });
+
+/** The quick reactions, fixed so there is no free text to moderate. */
+export const REACTIONS = ['like', 'wow', 'laugh', 'fire', 'oops', 'nice'] as const;
+export type Reaction = (typeof REACTIONS)[number];
+
+/** The least time between two reactions of the same player. */
+export const REACTION_COOLDOWN_MS = 2_000;
+/** How long a screen shows a reaction. */
+export const REACTION_SHOWN_MS = 3_000;
+
+/** `tictaccrazy.reaction.send`: one of the fixed reactions. */
+export const reactionPayloadSchema = z.strictObject({ reaction: z.enum(REACTIONS) });
+
+/** How long a hint stays on the partner's screen. */
+export const HINT_SHOWN_MS = 5_000;
+
+/** What a hint points at: an entry (push game) or a cell (Ghost game). */
+export type Hint = { edge: Edge; index: number } | { cell: number };
+
+/** `tictaccrazy.hint.set`: an entry or a cell. It changes no rule: the move is still the partner's to make. */
+export const hintPayloadSchema = z.union([
+  z.strictObject({
+    edge: edgeSchema,
+    index: z
+      .int()
+      .min(0)
+      .max(MAX_BOARD_SIZE - 1),
+  }),
+  z.strictObject({
+    cell: z
+      .int()
+      .min(0)
+      .max(MAX_BOARD_SIZE * MAX_BOARD_SIZE - 1),
+  }),
+]);
+
+const cellSchema = z
+  .int()
+  .min(0)
+  .max(MAX_BOARD_SIZE * MAX_BOARD_SIZE - 1);
+const entrySchema = z.strictObject({
+  edge: edgeSchema,
+  index: z
+    .int()
+    .min(0)
+    .max(MAX_BOARD_SIZE - 1),
+});
+
+/**
+ * `tictaccrazy.power.use`: the power and the targets the player picked (a rival cell, two cells, or two entries). The
+ * server checks that it is the team's own, unused power and decides the result.
+ */
+export const powerPayloadSchema = z.discriminatedUnion('power', [
+  z.strictObject({ power: z.literal('remove'), cell: cellSchema }),
+  z.strictObject({ power: z.literal('swap'), cells: z.tuple([cellSchema, cellSchema]) }),
+  z.strictObject({ power: z.literal('double'), entries: z.tuple([entrySchema, entrySchema]) }),
+]);
 
 /** `tictaccrazy.side.choose`: the side to join. The player never says who they are: the Runtime knows. */
 export const chooseSidePayloadSchema = z.strictObject({ side: sideSchema });
@@ -152,6 +216,8 @@ export const moveMadePayloadSchema = z.strictObject({
     .int()
     .min(0)
     .max(MAX_BOARD_SIZE * MAX_BOARD_SIZE - 1),
+  /** Powers game: the power used instead of a normal move, or `null`. */
+  power: z.enum(POWERS).nullable(),
   /** Ghost: the cell whose mark vanished with this move, or `null`. */
   vanished: z
     .int()
@@ -213,10 +279,17 @@ export interface GamePublicState {
   vanishing: number | null;
   /** Push game: the entries the team of the turn may not use (it used one twice in a row); empty otherwise. */
   blockedEntries: { edge: Edge; index: number }[];
+  /** Powers game: the power of each team and whether it was used; `null` in the other games. */
+  powers: TeamPowers | null;
   /** How marks enter the board, picked in the lobby (Push-Push). */
   pushStyle: PushStyle;
   /** The last move applied in the current match. */
   lastMove: MoveMadePayload | null;
+  /**
+   * The last reaction of each player who sent one; `n` grows with every reaction, so a screen shows it once when
+   * `n` changes and not again on later states.
+   */
+  reactions: { seat: number; reaction: Reaction; n: number }[];
   /** In the lobby, why the match cannot start yet; `null` when it can. */
   startRefusal: StartRefusal | null; /** Why the lobby was reached without the host asking (a match ended by inactivity); `null` otherwise. */
   notice: 'INACTIVITY' | null;
@@ -231,6 +304,8 @@ export interface GamePrivateState {
   side: Team | null;
   /** Whether this participant is the game host: the first seat, who starts, restarts and leaves the match. */
   host: boolean;
+  /** The move the player or their partner pointed at for the turn in progress; `null` when there is none. */
+  hint: Hint | null;
 }
 
 export type {
@@ -239,6 +314,7 @@ export type {
   Cell,
   Edge,
   GameKind,
+  Power,
   PushStyle,
   SeriesMode,
   Team,

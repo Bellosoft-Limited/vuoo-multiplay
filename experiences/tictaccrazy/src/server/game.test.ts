@@ -72,7 +72,7 @@ const botLevelCommand = (
   actor: { role: 'participant', participantId },
   payload: { seat, level },
 });
-const setGame = (participantId: string, game: 'push' | 'ghost'): ExperienceCommand => ({
+const setGame = (participantId: string, game: 'push' | 'ghost' | 'powers'): ExperienceCommand => ({
   type: 'tictaccrazy.game.set',
   commandId: id(),
   actor: { role: 'participant', participantId },
@@ -83,6 +83,24 @@ const place = (participantId: string, cell: number): ExperienceCommand => ({
   commandId: id(),
   actor: { role: 'participant', participantId },
   payload: { cell },
+});
+const react = (participantId: string, reaction: string): ExperienceCommand => ({
+  type: 'tictaccrazy.reaction.send',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload: { reaction },
+});
+const hint = (participantId: string, payload: object): ExperienceCommand => ({
+  type: 'tictaccrazy.hint.set',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload,
+});
+const power = (participantId: string, payload: object): ExperienceCommand => ({
+  type: 'tictaccrazy.power.use',
+  commandId: id(),
+  actor: { role: 'participant', participantId },
+  payload,
 });
 const setSize = (participantId: string, size: 3 | 4 | 5): ExperienceCommand => ({
   type: 'tictaccrazy.size.set',
@@ -175,15 +193,15 @@ describe('lobby', () => {
         { nickname: 'Bia', side: null, online: true },
       ],
     });
-    expect(priv(ANA.participantId)).toEqual({ index: 0, side: null, host: true });
-    expect(priv(BIA.participantId)).toEqual({ index: 1, side: null, host: false });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: null, host: true, hint: null });
+    expect(priv(BIA.participantId)).toEqual({ index: 1, side: null, host: false, hint: null });
   });
 
   it('lets a participant pick and change sides and tells the start state', async () => {
     const { game, pub, priv } = await opened();
     await game.handleCommand(choose(ANA.participantId, 'X'));
     expect(pub().players[0]?.side).toBe('X');
-    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true, hint: null });
     await game.handleCommand(choose(BIA.participantId, 'X'));
     expect(pub().startRefusal).toBe('NOT_ENOUGH_PLAYERS');
     await game.handleCommand(choose(BIA.participantId, 'O'));
@@ -213,10 +231,10 @@ describe('lobby', () => {
     const { game, pub, priv } = await opened();
     await game.participantJoined?.(CAIO);
     expect(pub().players.map((p) => p.nickname)).toEqual(['Ana', 'Bia', 'Caio']);
-    expect(priv(CAIO.participantId)).toEqual({ index: 2, side: null, host: false });
+    expect(priv(CAIO.participantId)).toEqual({ index: 2, side: null, host: false, hint: null });
     await game.participantLeft?.(ANA.participantId);
     expect(pub().players.map((p) => p.nickname)).toEqual(['Bia', 'Caio']);
-    expect(priv(CAIO.participantId)).toEqual({ index: 1, side: null, host: false });
+    expect(priv(CAIO.participantId)).toEqual({ index: 1, side: null, host: false, hint: null });
   });
 });
 
@@ -250,7 +268,7 @@ describe('starting a match', () => {
     const { game, pub, priv } = await playing();
     await game.participantJoined?.(CAIO);
     expect(pub().players[2]).toMatchObject({ nickname: 'Caio', side: null });
-    expect(priv(CAIO.participantId)).toEqual({ index: 2, side: null, host: false });
+    expect(priv(CAIO.participantId)).toEqual({ index: 2, side: null, host: false, hint: null });
     await expect(game.handleCommand(choose(CAIO.participantId, 'X'))).rejects.toMatchObject({
       code: 'COMMAND_NOT_ALLOWED',
     });
@@ -273,6 +291,7 @@ describe('moves', () => {
       fallen: null,
       shifted: false,
       landedAt: 0,
+      power: null,
       vanished: null,
     });
     expect(recorded.events.at(-1)).toEqual({
@@ -284,6 +303,7 @@ describe('moves', () => {
         fallen: null,
         shifted: false,
         landedAt: 0,
+        power: null,
         vanished: null,
       },
     });
@@ -330,7 +350,7 @@ describe('going back to the lobby', () => {
     await game.handleCommand(backToLobby());
     expect(pub()).toMatchObject({ phase: 'lobby', turn: null, winner: null, lastMove: null });
     expect(pub().board.every((cell) => cell === null)).toBe(true);
-    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true, hint: null });
     expect(pub().startRefusal).toBeNull();
   });
 
@@ -363,7 +383,7 @@ describe('connection', () => {
     expect(pub().players[0]).toMatchObject({ side: 'X', online: false });
     await game.participantReconnected?.(ANA);
     expect(pub().players[0]).toMatchObject({ side: 'X', online: true });
-    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true, hint: null });
   });
 
   it('refuses commands after stop', async () => {
@@ -428,7 +448,7 @@ describe('turn timer (20 s per move)', () => {
       notice: 'INACTIVITY',
       lastMove: null,
     });
-    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true, hint: null });
     expect(timers.active()).toHaveLength(0);
   });
 
@@ -508,7 +528,7 @@ describe('result screen (30 s)', () => {
     await timers.fire();
     expect(pub()).toMatchObject({ phase: 'lobby', winner: null, lastMove: null, notice: null });
     expect(pub().board.every((cell) => cell === null)).toBe(true);
-    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true });
+    expect(priv(ANA.participantId)).toEqual({ index: 0, side: 'X', host: true, hint: null });
     expect(timers.active()).toHaveLength(0);
   });
 
@@ -1341,6 +1361,7 @@ describe('ghost game', () => {
       fallen: null,
       shifted: false,
       landedAt: 4,
+      power: null,
       vanished: null,
     });
     expect(room.recorded.events.at(-1)).toMatchObject({ type: 'tictaccrazy.move.made' });
@@ -1479,5 +1500,264 @@ describe('no third move in a row on the same entry', () => {
   it('publishes no blocked entry in the lobby', async () => {
     const { pub } = await opened();
     expect(pub().blockedEntries).toEqual([]);
+  });
+});
+
+describe('quick reactions', () => {
+  it('publishes the last reaction of each player, in the lobby and in a match', async () => {
+    const { game, pub, clock } = await opened();
+    expect(pub().reactions).toEqual([]);
+    await game.handleCommand(react(ANA.participantId, 'fire'));
+    expect(pub().reactions).toEqual([{ seat: 0, reaction: 'fire', n: 1 }]);
+    clock.ms += 2_000;
+    await game.handleCommand(react(BIA.participantId, 'wow'));
+    clock.ms += 2_000;
+    await game.handleCommand(react(ANA.participantId, 'laugh'));
+    expect(pub().reactions).toEqual([
+      { seat: 0, reaction: 'laugh', n: 3 },
+      { seat: 1, reaction: 'wow', n: 2 },
+    ]);
+  });
+
+  it('allows one reaction every 2 seconds per player, and others react meanwhile', async () => {
+    const { game, pub, clock } = await opened();
+    await game.handleCommand(react(ANA.participantId, 'fire'));
+    clock.ms += 1_999;
+    await expect(game.handleCommand(react(ANA.participantId, 'wow'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(react(BIA.participantId, 'wow'));
+    clock.ms += 1;
+    await game.handleCommand(react(ANA.participantId, 'wow'));
+    expect(pub().reactions.find((reaction) => reaction.seat === 0)?.reaction).toBe('wow');
+  });
+
+  it('does not let a bot react', async () => {
+    const room = await opened(0, [ANA]);
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    await expect(room.game.handleCommand(react('bot-1', 'fire'))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+});
+
+describe('hint for the partner', () => {
+  const DUDA = { participantId: 'p-duda', nickname: 'Duda' };
+  /** Ana and Caio on X, Bia and Duda on O, match started: Ana (X) moves first and Caio is her partner. */
+  async function pairs(game: 'push' | 'ghost' = 'push') {
+    const room = await opened(0, [ANA, BIA, CAIO, DUDA]);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(choose(CAIO.participantId, 'X'));
+    await room.game.handleCommand(choose(DUDA.participantId, 'O'));
+    if (game === 'ghost') await room.game.handleCommand(setGame(ANA.participantId, 'ghost'));
+    await room.game.handleCommand(start());
+    return room;
+  }
+  const entry = { edge: 'left', index: 2 };
+
+  it('shows the hint to the partner and the one who gave it, never to the rival team', async () => {
+    const room = await pairs();
+    await room.game.handleCommand(hint(CAIO.participantId, entry));
+    expect(room.priv(CAIO.participantId)?.hint).toEqual(entry);
+    expect(room.priv(ANA.participantId)?.hint).toEqual(entry);
+    expect(room.priv(BIA.participantId)?.hint).toBeNull();
+    expect(room.priv(DUDA.participantId)?.hint).toBeNull();
+    expect(JSON.stringify(room.pub())).not.toContain('"hint"');
+  });
+
+  it('keeps only the last hint, and drops it after 5 seconds', async () => {
+    const room = await pairs();
+    await room.game.handleCommand(hint(CAIO.participantId, entry));
+    await room.game.handleCommand(hint(CAIO.participantId, { edge: 'top', index: 1 }));
+    expect(room.priv(ANA.participantId)?.hint).toEqual({ edge: 'top', index: 1 });
+    // The hint timer is the last one set.
+    expect(room.timers.active().at(-1)?.ms).toBe(5_000);
+    await room.timers.fire();
+    expect(room.priv(ANA.participantId)?.hint).toBeNull();
+    expect(room.priv(CAIO.participantId)?.hint).toBeNull();
+  });
+
+  it('goes away when the turn passes', async () => {
+    const room = await pairs();
+    await room.game.handleCommand(hint(CAIO.participantId, entry));
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    expect(room.priv(ANA.participantId)?.hint).toBeNull();
+    expect(room.priv(CAIO.participantId)?.hint).toBeNull();
+  });
+
+  it('changes no rule: the mover can push anywhere, and the partner cannot push', async () => {
+    const room = await pairs();
+    await room.game.handleCommand(hint(CAIO.participantId, entry));
+    await expect(
+      room.game.handleCommand(push(CAIO.participantId, 'left', 2)),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await room.game.handleCommand(push(ANA.participantId, 'right', 3));
+    expect(room.pub().turn).toBe(1);
+  });
+
+  it('refuses a hint from the mover, from the rival team, outside a match and without a partner', async () => {
+    const room = await pairs();
+    for (const sender of [ANA, BIA, DUDA]) {
+      await expect(
+        room.game.handleCommand(hint(sender.participantId, entry)),
+      ).rejects.toMatchObject({
+        code: 'COMMAND_NOT_ALLOWED',
+      });
+    }
+    const lobby = await opened();
+    await expect(lobby.game.handleCommand(hint(ANA.participantId, entry))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    const alone = await playing();
+    await expect(alone.game.handleCommand(hint(BIA.participantId, entry))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+  });
+
+  it('refuses a hint for a blocked entry, for an entry in the Ghost game and for a taken cell', async () => {
+    const room = await pairs();
+    // Ana pushes left 0 twice (Bia and Duda answer elsewhere): the third time is blocked for her team.
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(push(BIA.participantId, 'right', 3));
+    await room.game.handleCommand(push(CAIO.participantId, 'left', 0));
+    await room.game.handleCommand(push(DUDA.participantId, 'right', 2));
+    await expect(
+      room.game.handleCommand(hint(CAIO.participantId, { edge: 'left', index: 0 })),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await expect(
+      room.game.handleCommand(hint(CAIO.participantId, { cell: 3 })),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+
+    const ghost = await pairs('ghost');
+    await expect(ghost.game.handleCommand(hint(CAIO.participantId, entry))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await ghost.game.handleCommand(place(ANA.participantId, 5));
+    await ghost.game.handleCommand(place(BIA.participantId, 6));
+    await expect(
+      ghost.game.handleCommand(hint(ANA.participantId, { cell: 5 })),
+    ).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await ghost.game.handleCommand(hint(ANA.participantId, { cell: 9 }));
+    expect(ghost.priv(CAIO.participantId)?.hint).toEqual({ cell: 9 });
+  });
+});
+
+describe('powers game', () => {
+  /** With `draw` 0 Ana (X) holds Remove and Bia (O) holds Swap. Ana opens. */
+  async function powersRoom() {
+    const room = await opened(0);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'O'));
+    await room.game.handleCommand(setGame(ANA.participantId, 'powers'));
+    return room;
+  }
+
+  it('is picked in the lobby by the game host and publishes no powers until the match starts', async () => {
+    const room = await powersRoom();
+    expect(room.pub()).toMatchObject({ game: 'powers', powers: null, phase: 'lobby' });
+    await expect(room.game.handleCommand(setGame(BIA.participantId, 'push'))).rejects.toMatchObject(
+      {
+        code: 'COMMAND_NOT_ALLOWED',
+      },
+    );
+  });
+
+  it('draws a different public power for each team at the start of the match', async () => {
+    const room = await powersRoom();
+    await room.game.handleCommand(start());
+    expect(room.pub().powers).toEqual({
+      X: { power: 'remove', used: false },
+      O: { power: 'swap', used: false },
+    });
+  });
+
+  it('lets the team use its power once, publishes the move and marks the power used', async () => {
+    const room = await powersRoom();
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    // Bia pushes an O; Ana removes it with her power.
+    await room.game.handleCommand(push(BIA.participantId, 'right', 0));
+    const oCell = room.pub().board.indexOf('O');
+    await room.game.handleCommand(power(ANA.participantId, { power: 'remove', cell: oCell }));
+    expect(room.pub().board[oCell]).toBeNull();
+    expect(room.pub().powers?.X.used).toBe(true);
+    expect(room.pub().powers?.O.used).toBe(false);
+    expect(room.pub().lastMove).toMatchObject({
+      team: 'X',
+      power: 'remove',
+      edge: null,
+      index: null,
+    });
+    expect(room.recorded.events.at(-1)).toMatchObject({
+      type: 'tictaccrazy.move.made',
+      payload: { power: 'remove' },
+    });
+    expect(room.pub().turn).toBe(1);
+  });
+
+  it('refuses a second use, another power, a bad target, a player out of turn and other games', async () => {
+    const room = await powersRoom();
+    await room.game.handleCommand(start());
+    const refused = async (who: string, payload: object) => {
+      await expect(room.game.handleCommand(power(who, payload))).rejects.toMatchObject({
+        code: 'COMMAND_NOT_ALLOWED',
+      });
+    };
+    await refused(ANA.participantId, { power: 'swap', cells: [0, 1] });
+    await refused(ANA.participantId, { power: 'remove', cell: 0 });
+    await refused(BIA.participantId, { power: 'swap', cells: [0, 1] });
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(push(BIA.participantId, 'right', 0));
+    const oCell = room.pub().board.indexOf('O');
+    await room.game.handleCommand(power(ANA.participantId, { power: 'remove', cell: oCell }));
+    await room.game.handleCommand(push(BIA.participantId, 'right', 1));
+    await refused(ANA.participantId, { power: 'remove', cell: room.pub().board.indexOf('O') });
+
+    const plain = await playing();
+    await expect(
+      plain.game.handleCommand(power(ANA.participantId, { power: 'remove', cell: 0 })),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+  });
+
+  it('spends a move of the limit for the power', async () => {
+    const room = await powersRoom();
+    await room.game.handleCommand(setMoveLimit(ANA.participantId, 6));
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(push(BIA.participantId, 'right', 0));
+    await room.game.handleCommand(
+      power(ANA.participantId, { power: 'remove', cell: room.pub().board.indexOf('O') }),
+    );
+    expect(room.pub().movesLeft).toEqual({ X: 4, O: 5 });
+  });
+
+  it('keeps the blocked entries published in the Powers game, like in the push game', async () => {
+    const room = await powersRoom();
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(push(BIA.participantId, 'right', 1));
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.game.handleCommand(push(BIA.participantId, 'right', 3));
+    expect(room.pub().blockedEntries).toEqual([{ edge: 'left', index: 0 }]);
+  });
+
+  it('plays a bot whose team holds the power only when it wins on the spot', async () => {
+    const room = await opened(0, [ANA]);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(botCommand(ANA.participantId, 'add', 'O'));
+    await room.game.handleCommand(setGame(ANA.participantId, 'powers'));
+    await room.game.handleCommand(start());
+    await room.game.handleCommand(push(ANA.participantId, 'left', 0));
+    await room.timers.fire();
+    // The bot answered with a normal move: a push, no power on an almost empty board.
+    expect(room.pub().lastMove).toMatchObject({ team: 'O', power: null });
+    expect(room.pub().powers?.O.used).toBe(false);
   });
 });
