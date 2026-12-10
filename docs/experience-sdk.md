@@ -1,6 +1,6 @@
 # Experience SDK
 
-The integration contract between the platform and pluggable experiences (games). Current SDK version: **1.7**
+The integration contract between the platform and pluggable experiences (games). Current SDK version: **1.8**
 (`SDK_VERSION` in `packages/contracts/src/sdk.ts`). §19 is the checklist for connecting a new game; TypeShot (§20)
 and Stackles (§21) are the reference implementations.
 
@@ -48,7 +48,7 @@ Example (TypeShot, `experiences/typeshot/src/index.ts`; the real manifest is a T
   key: 'vuoo.typeshot',
   name: 'TypeShot',
   version: '0.1.0',
-  sdkVersion: SDK_VERSION, // '1.7'
+  sdkVersion: SDK_VERSION, // '1.8'
   locales: ['pt-BR'],
   catalog: {
     title: 'typeshot.catalog.title',
@@ -96,7 +96,9 @@ Fields:
     checks that it resolves to a file.
   - `players`: `{ min, max }`, integers with `1 <= min <= max <= 100` (the platform limit, ADR-0006). Shown in the
     catalog. `max` is enforced (ADR-0008): the seats of a room are its `maxParticipants` capped by `max` (`ROOM_FULL`).
-    `min` is information only (ADR-0008): a game that needs a minimum waits for it in its own lobby.
+    `min` is information only (ADR-0008): a game that needs a minimum waits for it in its own lobby. A game for an
+    exact number of players (`min` equal to `max`) gets no participant limit field in the room creation form: its
+    rooms are created with that number.
   - `order`: integer from 0 to 10000, ascending in the catalog; ties are broken by key.
   - `visibility`: `listed` (everyone) or `hidden` (operators only, ADR-0005). A hidden experience stays registered and
     rooms can still be created in it.
@@ -114,8 +116,8 @@ Fields:
     `display` unless `presentation.display` is `none`. `creatorScreenOf(presentation)` reads it.
 - `hostActions` (optional, ADR-0008, ADR-0019, ADR-0020): up to 8 game commands offered in the room settings (⚙)
   and, when the creator's screen is the big screen, in its Game controls. Each is
-  `{ command, label, confirm?: { title, description, action }, choice?: { label } }`; the texts are keys of the
-  experience catalogs. `command` must be declared with the `host` actor, otherwise `INVALID_MANIFEST`.
+  `{ command, label, confirm?: { title, description, action }, choice?: { label, current? } }`; the texts are
+  keys of the experience catalogs. `command` must be declared with the `host` actor, otherwise `INVALID_MANIFEST`.
   - Without `choice` the platform sends the command with an empty payload, which its schema must accept.
   - With `choice` (ADR-0020) the platform shows a list of the room's options beside the action's button and sends the
     chosen one as `{ choice: value }`; `choice.label` names the list for screen readers and is not shown. The options
@@ -126,6 +128,9 @@ Fields:
     At registration the options of the default configuration must have labels in the experience namespace and values
     the payload schema accepts (`manifest.hostActions.<n>.choice`); for a room, an action whose options break these
     rules, or that has none, is left out.
+  - `choice.current` (optional) names a top-level field of the public state whose value, a string or a number, is the
+    value of the option in effect, such as the level being played. The list shows that option, and the host's own pick
+    only until the value changes; without one, the list starts on the first option.
 
   The platform renders them and sends the command on a host connection; the experience refuses it with
   `COMMAND_NOT_ALLOWED` when it does not apply now. The server gives a room's actions with their options to its owner
@@ -450,11 +455,12 @@ throttleMode: z.enum(['hold', 'analog']).default('hold').meta({
 a `title`, a text that is not a key of the experience, an option without a label, or a key absent from a declared
 locale. Each game's conformance test expects it to be empty.
 
-### 11.1. Configuration editors (ADR-0017)
+### 11.1. Configuration editors (ADR-0017, ADR-0021)
 
 The room creation form gives numbers, text, options and booleans a generic input, and anything else (objects,
-arrays) a JSON text area. A game may supply an **editor** for such a field, mounted in the form in place of the text
-area:
+arrays) a JSON text area. A game may supply an **editor** for any field but a yes-or-no one, mounted in the form in
+place of its input: to draw a value the generic input cannot take, or to follow the other fields (a list of options
+that depends on them):
 
 ```ts
 configurationSchema: z.object({
@@ -467,7 +473,7 @@ interface ConfigEditorContext {
   locale: 'en-GB' | 'pt-BR'; // the creator's UI locale, not a room locale
   t: Translator; // module catalogs + platform `common` and `ui`, for `locale`
   field: string; // name of the field being edited
-  value: unknown; // the field's current value, parsed JSON; `undefined` when empty or not valid JSON
+  value: unknown; // the field's value as the form parses it; `undefined` when empty or it does not parse
   onChange(value: unknown): void; // sets the field; `undefined` empties it
   getValues(): Readonly<Record<string, unknown>>; // the other fields as parsed now; an invalid one is absent
   subscribe(listener: () => void): () => void; // another field changed
@@ -484,21 +490,23 @@ interface ConfigEditorModule {
 
 - `CONFIG_EDITOR_META_KEY` comes from `@vuoo/experience-sdk` (and `/client`); `describeExperienceConfig` carries
   the keyword into the JSON Schema. The form reads it only when it is a short identifier (`configEditorName`: a letter,
-  then up to 63 letters, digits, `_` or `-`) and only on a field it would show as JSON.
+  then up to 63 letters, digits, `_` or `-`) and on any field but a yes-or-no one, which keeps its checkbox.
 - The editor only helps fill the field. It runs in the creator's browser and is untrusted, like every interface:
   plain DOM with `createElement` and `textContent`, scoped styles, no React and no HTML strings (ADR-0009). The
   context has no network, room, session or credential access. The value is sent with the rest of the form and the
   server alone validates it (`validateExperienceConfig`, `INVALID_CONFIGURATION`).
-- `value` is read when needed and reflects the latest `onChange`. The form keeps the field as JSON text:
-  `onChange(v)` stores `JSON.stringify(v)` (empty for `undefined`) and the editor reads it back parsed. An edit of the
-  raw JSON reaches the editor when it is mounted again, on switching back.
+- `value` is read when needed and reflects the latest `onChange`. The form keeps every field as text. For a field it
+  shows as JSON, `onChange(v)` stores `JSON.stringify(v)` (empty for `undefined`) and the editor reads it back parsed;
+  an edit of the raw JSON reaches the editor when it is mounted again, on switching back. For the others the editor
+  reads the value as the form parses it (a string for text and options, a number for numbers) and gives back a string
+  or a number; anything else empties the field.
 - The unmount function removes everything the editor created. After it, `onChange` is ignored and listeners left in
   `subscribe` are released.
-- If the module is missing, fails to load, lacks the named editor or `mount` throws, the form keeps the JSON text
-  area and says the editor could not be loaded. When the editor works, a toggle switches between it and the raw JSON
-  (to paste a value).
+- If the module is missing, fails to load, lacks the named editor or `mount` throws, the form keeps the generic input
+  and says the editor could not be loaded. When the editor of a JSON field works, a toggle switches between it and the
+  raw JSON (to paste a value).
 
-**Implementation (ADR-0017):** the game exports `./editors` (`src/ui/editors.ts`) and `apps/web/src/experiences.ts`
+**Implementation (ADR-0017, ADR-0021):** the game exports `./editors` (`src/ui/editors.ts`) and `apps/web/src/experiences.ts`
 registers it in `experienceConfigEditors`. `mountConfigEditor(element, registry, experienceKey, editor, source,
 { onError })` (`@vuoo/experience-sdk/client`) loads it with `loadConfigEditorModule` (`UNKNOWN_EXPERIENCE`, or
 `INVALID_ENTRYPOINT` when `editors` is not an object of functions or lacks the editor), builds `t` with

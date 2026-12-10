@@ -98,8 +98,9 @@ experiences/<game>/
    - `presentation: { display: 'required' | 'none', creator?: 'display' | 'controller' }`. The
      `display` entrypoint exists if, and only if, `presentation.display` is not `none`; `controller` always.
    - `hostActions` (optional, up to 8): `{ command, label, confirm?, choice? }`, each a `host` command with an empty
-     payload, or, with `choice: { label }`, with `{ choice: value }` and its options from the definition's
-     `hostActionOptions(configuration)` (ADR-0020).
+     payload, or, with `choice: { label, current? }`, with `{ choice: value }` and its options from the definition's
+     `hostActionOptions(configuration)` (ADR-0020); `current` names the public-state field holding the option in
+     effect, which the list shows.
    - `entrypoints`: `server`, `controller`, and `display` unless the presentation is `none`.
    - `locales` (required, non-empty, distinct): only locales with a UI catalog and, for games with content, a
      content pack. A room in another locale is refused at creation.
@@ -109,8 +110,9 @@ experiences/<game>/
      Label every field for the room creation form with catalog keys: `.meta({ title, description })`, plus
      `[CONFIG_OPTION_LABELS_META_KEY]: { <value>: <key> }` on an enum, and check them in the conformance test with
      `configLabelProblems(definition, catalogs)` ([experience-sdk.md](../experience-sdk.md) §11).
-     A field the form would show as JSON (an object or array) may name an editor of the game with
-     `.meta({ [CONFIG_EDITOR_META_KEY]: '<name>' })`; see step 10.
+     Any field but a yes-or-no one may name an editor of the game with
+     `.meta({ [CONFIG_EDITOR_META_KEY]: '<name>' })`, to draw a value the generic input cannot take (an object or
+     array) or to follow the other fields; see step 10.
    - Per-command rate limits are not in the manifest schema yet; do not declare them.
 2. **Namespace.** Every command and event is prefixed by the namespace (`vuoo.typeshot` → `typeshot.keys.typed`).
    Nothing from this namespace enters the core `contracts`.

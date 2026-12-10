@@ -5,10 +5,11 @@ import { CONFIG_EDITOR_META_KEY, configEditorName } from '../config-editor-name.
 import { ExperienceUiLoadError, type ExperienceUiRegistry } from './mount.js';
 import { createExperienceTranslator } from './translation.js';
 
-// Configuration field editors (SDK 1.6, ADR-0017; docs/experience-sdk.md §11.1). A field of the `configurationSchema`
-// may name an editor with `.meta({ [CONFIG_EDITOR_META_KEY]: '<name>' })`; the room-creation form then mounts the
-// experience's editor of that name in place of its JSON input. The editor only helps to fill the field: it runs in
-// the creator's browser (untrusted, like every interface), and the server alone validates the configuration.
+// Configuration field editors (SDK 1.6, ADR-0017; any field but a yes-or-no one from SDK 1.8, ADR-0021;
+// docs/experience-sdk.md §11.1). A field of the `configurationSchema` may name an editor with
+// `.meta({ [CONFIG_EDITOR_META_KEY]: '<name>' })`; the room-creation form then mounts the experience's editor of that
+// name in place of its input. The editor only helps to fill the field: it runs in the creator's browser (untrusted,
+// like every interface), and the server alone validates the configuration.
 
 export { CONFIG_EDITOR_META_KEY, configEditorName };
 
@@ -25,11 +26,14 @@ export interface ConfigEditorContext {
   readonly t: Translator;
   /** Name of the configuration field being edited. */
   readonly field: string;
-  /** The field's current value: `undefined` when it is empty. */
+  /**
+   * The field's current value as the form parses it: JSON for a field the form shows as JSON, a string for text and
+   * options, a number for numbers; `undefined` when it is empty or does not parse.
+   */
   readonly value: unknown;
   /**
-   * Sets the field's value (`undefined` empties it). The form keeps it and sends it with the others; the server
-   * validates it when the room is created.
+   * Sets the field's value (`undefined` empties it): any JSON value for a JSON field, a string or a number for the
+   * others. The form keeps it and sends it with the others; the server validates it when the room is created.
    */
   onChange(value: unknown): void;
   /** The other fields of the form as parsed now (a field that does not parse is absent). */

@@ -118,7 +118,8 @@ export function creatorScreenOf(presentation: ExperiencePresentation): CreatorSc
  * the experience declares with the `host` actor, its label and an optional confirmation, all keys of the experience
  * catalogs. Without `choice` the command is sent with an empty payload. With `choice` (SDK 1.7; ADR-0020) the platform
  * shows a list of the room's options (the experience's `hostActionOptions`), named `choice.label` for screen readers,
- * and sends the chosen one as `{ choice: value }`.
+ * and sends the chosen one as `{ choice: value }`. With `choice.current`, the list shows the option in effect: the
+ * value, a string or a number, of that top-level field of the public state.
  */
 export const hostActionSchema = z.strictObject({
   command: z.string().min(1).max(100),
@@ -130,7 +131,13 @@ export const hostActionSchema = z.strictObject({
       action: z.string().min(1).max(100),
     })
     .optional(),
-  choice: z.strictObject({ label: z.string().min(1).max(100) }).optional(),
+  choice: z
+    .strictObject({
+      label: z.string().min(1).max(100),
+      /** A top-level field of the public state holding the value of the option in effect. */
+      current: z.string().min(1).max(100).optional(),
+    })
+    .optional(),
 });
 export type HostAction = z.infer<typeof hostActionSchema>;
 

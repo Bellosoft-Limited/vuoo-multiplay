@@ -1,6 +1,6 @@
 # 0017 — Experiences may supply editors for their configuration fields
 
-Status: Accepted
+Status: Accepted; the rule that an editor replaces only a field shown as JSON superseded by 0021
 Date: 2026-12-04
 
 ## Context

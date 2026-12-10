@@ -97,9 +97,9 @@ describe('validateExperienceDefinition', () => {
       ok: false,
       code: 'UNSUPPORTED_SDK_VERSION',
       declared: '2.0',
-      supported: '1.7',
+      supported: '1.8',
     });
-    const newerMinor = { ...fixture, manifest: { ...fixture.manifest, sdkVersion: '1.8' } };
+    const newerMinor = { ...fixture, manifest: { ...fixture.manifest, sdkVersion: '1.9' } };
     expect(validateExperienceDefinition(newerMinor)).toMatchObject({
       code: 'UNSUPPORTED_SDK_VERSION',
     });
@@ -146,7 +146,8 @@ describe('host actions with a choice (ADR-0020)', () => {
           {
             command: 'fixture.round.play',
             label: 'fixture.admin.play',
-            choice: { label: 'fixture.admin.round' },
+            // The public state's `round` holds the round in effect, which the list shows.
+            choice: { label: 'fixture.admin.round', current: 'round' },
           },
         ],
       },
@@ -235,6 +236,7 @@ describe('host actions with a choice (ADR-0020)', () => {
       'fixture.round.play',
     ]);
     expect(actions[0]).not.toHaveProperty('options');
+    expect(actions[1]?.choice).toEqual({ label: 'fixture.admin.round', current: 'round' });
     expect(actions[1]?.options).toEqual([
       { value: '1', label: 'fixture.admin.roundNumber', params: { number: 1 } },
       { value: '2', label: 'fixture.admin.roundNumber', params: { number: 2 } },
