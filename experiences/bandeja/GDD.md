@@ -315,7 +315,8 @@ than `custom` is refused, so a pasted panel is never silently ignored; with a pr
 form shows it in place of the `panel` field's JSON (the form's toggle still shows the JSON):
 
 - With a preset selected, only the field's title ("Panel preview") and a read-only preview of the preset, with its
-  obstacles when `obstacles` is on.
+  obstacles when `obstacles` is on. With `openSides` on, the preview (and the custom panel) shows the dashed open
+  edges, as the big screen does.
 - With Custom, the editing controls, their help and the empty panel. The creator picks what to place (Target, Hole, Bomb, Barrier, Moving hole) and clicks
   the panel; positions snap to a 10 px grid and are kept where the piece may be. A barrier or a track is drawn by
   dragging from where it is pressed (a click gives the default size, 160 and 300). Dragging a piece moves it; dragging
