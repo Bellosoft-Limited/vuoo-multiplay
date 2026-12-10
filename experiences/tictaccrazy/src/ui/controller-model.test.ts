@@ -200,9 +200,10 @@ describe('countdownEffect', () => {
     ]);
   });
 
-  it('is silent while there is more time, and when time ran out', () => {
+  it('is silent while there is more time, and falls when the time is up', () => {
     expect(countdownEffect(7, 6)).toBeNull();
-    expect(countdownEffect(0, 6)).toBeNull();
+    expect(countdownEffect(0, 6)).toBe('timeUp');
+    expect(countdownEffect(0, 3)).toBe('timeUp');
   });
 
   it('follows the urgency of fast turns', () => {

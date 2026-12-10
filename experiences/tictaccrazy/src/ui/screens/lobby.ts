@@ -26,7 +26,7 @@ const TEAMS: readonly Team[] = ['X', 'O'];
 const MAX_PER_SIDE = 2;
 
 export const LOBBY_CSS = `
-.vm-lobby { display: flex; flex-direction: column; align-items: center; gap: 1.5rem; width: min(100%, 60rem);
+.vm-lobby { display: flex; flex-direction: column; align-items: center; gap: 1.5rem; width: min(100%, 72rem);
   margin-block: auto; }
 .vm-lobby-panels { display: grid; gap: 1.5rem; width: 100%; }
 @media (min-width: 52rem) { .vm-lobby-panels { grid-template-columns: 1fr 1fr; align-items: start; } }

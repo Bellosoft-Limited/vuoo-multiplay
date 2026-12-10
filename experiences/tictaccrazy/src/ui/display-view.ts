@@ -8,6 +8,7 @@ import type { GamePublicState } from '../contracts.js';
 import type { Team } from '../rules/board.js';
 import { FAST_URGENT_SECONDS } from '../rules/match.js';
 import { createArenaPanel } from './components/arena.js';
+import { createReactionFeed } from './components/reactions.js';
 import { urgentAt } from './components/timer.js';
 import { countdownEffect } from './controller-model.js';
 import { soundPreference } from './preferences.js';
@@ -22,6 +23,18 @@ export const DISPLAY_CSS = `
 .tcd h1, .tcd h2, .tcd p { margin: 0; }
 .tcd-muted { color: #9aa6bf; }
 .tcd-top { display: flex; justify-content: space-between; align-items: center; gap: 2vw; padding-inline: 3rem; }
+.tcd-reaction-feed { position: absolute; top: 12vh; left: 50%; transform: translateX(-50%); z-index: 5;
+  display: flex; flex-direction: column; align-items: center; gap: 1.2vh; pointer-events: none; }
+.tcd-reaction-chip { display: flex; align-items: center; gap: 1.2vw; margin: 0; padding: .8vh 2vw .8vh 1.4vw;
+  border-radius: 3vh; background: #1d2742; border-left: 1vh solid #9aa6bf; font-size: 4vh; font-weight: 800;
+  box-shadow: 0 1vh 3vh rgb(0 0 0 / .5); color: #f4f6fb;
+  animation: tcd-reaction-pop .35s cubic-bezier(.2, 1.4, .4, 1), tcd-reaction-out .5s ease-in 2.5s forwards; }
+.tcd-reaction-chip-X { border-left-color: #4da3ff; }
+.tcd-reaction-chip-O { border-left-color: #ff7a59; }
+.tcd-reaction-emoji { font-size: 9vh; line-height: 1.05; }
+@keyframes tcd-reaction-pop { from { opacity: 0; transform: translateY(-2vh) scale(.5); } }
+@keyframes tcd-reaction-out { to { opacity: 0; transform: translateY(-1vh); } }
+@media (prefers-reduced-motion: reduce) { .tcd-reaction-chip { animation: none; } }
 .tcd-sound { font: inherit; font-size: 2vh; color: inherit; background: rgb(255 255 255 / .12); border: 0;
   border-radius: 999px; padding: .6vh 1.4vw; cursor: pointer; }
 .tcd-timer { font-size: 3vh; font-variant-numeric: tabular-nums; }
@@ -301,6 +314,8 @@ export function mountArenaDisplay(
   const soundSetting = soundPreference(doc);
   let soundOn = soundSetting.get();
   const sound = createSound(doc);
+  // The reactions of the players show large on the big screen; their feed lives outside the redrawn screen.
+  const reactions = createReactionFeed(doc, 'tcd');
   // The server sends the time left at publication; the screen counts it down between states.
   let receivedAt = Date.now();
   let lastState: GamePublicState | null = null;
@@ -311,6 +326,7 @@ export function mountArenaDisplay(
       lastState = state;
       receivedAt = Date.now();
     }
+    reactions.update(state, context.t);
     element.replaceChildren(
       style,
       renderDisplay(doc, context, state, {
@@ -323,6 +339,7 @@ export function mountArenaDisplay(
           draw();
         },
       }),
+      reactions.node,
     );
   };
   draw();
@@ -347,6 +364,7 @@ export function mountArenaDisplay(
   return () => {
     clearInterval(tick);
     stop();
+    reactions.dispose();
     element.replaceChildren();
   };
 }

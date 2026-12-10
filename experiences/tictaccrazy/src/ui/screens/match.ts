@@ -19,6 +19,19 @@ import type { Actions, PowerPick, Translate } from '../types.js';
 export const MATCH_CSS = `
 .vm-win-length { margin: 0; color: var(--vm-text-muted); font-size: .95rem; }
 .vm-host-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; }
+.vm-match { display: grid; justify-items: center; gap: 2rem; width: min(100%, 36rem); }
+.vm-match-head, .vm-match-foot { display: flex; flex-direction: column; align-items: center; gap: 1.5rem;
+  min-width: 0; max-width: 100%; }
+.vm-match-board { display: grid; justify-items: center; width: 100%; }
+/* A wide screen puts the board on the left, as large as the height allows, and the information and controls beside it. */
+@media (min-width: 62rem) {
+  .vm-match { width: min(100%, 80rem); grid-template-columns: minmax(0, 1fr) minmax(19rem, 28rem);
+    grid-template-areas: "board head" "board foot"; column-gap: 4rem; row-gap: 1.5rem; align-items: start; }
+  .vm-match-head { grid-area: head; align-self: end; }
+  .vm-match-foot { grid-area: foot; align-self: start; }
+  .vm-match-board { grid-area: board; align-self: center; }
+  .vm-match-board .vm-board { width: min(100%, 46rem, 78vh); }
+}
 `;
 
 export interface MatchOptions {
@@ -200,9 +213,9 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
           hint: options.hint,
           onHint: options.actions.sendHint,
         });
-  nodes.push(board.node);
+  const foot: HTMLElement[] = [];
   if (options.isPlayer) {
-    nodes.push(
+    foot.push(
       createToggle(doc, {
         label: t('tictaccrazy.game.preview'),
         checked: options.preview.enabled,
@@ -240,7 +253,15 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
         },
       }),
     );
-    nodes.push(controls);
+    foot.push(controls);
   }
-  return { nodes, board, timer };
+  // Three groups so a wide screen can put the board beside the information and the controls (see `MATCH_CSS`).
+  const group = (name: string, children: HTMLElement[]) => {
+    const node = el(doc, 'div', `vm-match-${name}`);
+    node.append(...children);
+    return node;
+  };
+  const wrapper = el(doc, 'div', 'vm-match');
+  wrapper.append(group('head', nodes), group('board', [board.node]), group('foot', foot));
+  return { nodes: [wrapper], board, timer };
 }

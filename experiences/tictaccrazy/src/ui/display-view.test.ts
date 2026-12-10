@@ -335,10 +335,10 @@ describe('the Arena big screen mounted', () => {
     vi.advanceTimersByTime(1_000);
     expect(host.querySelector('.tcd-timer')?.textContent).toBe('3 s');
     vi.advanceTimersByTime(3_000);
-    // 4, 3, 2 and 1 seconds left: a note each (the clock may need a tick to start), and none at zero.
-    expect(started).toHaveLength(4);
+    // 4, 3, 2 and 1 seconds left: a tick each (four notes), then the two falling notes of the time up, once.
+    expect(started).toHaveLength(6);
     vi.advanceTimersByTime(2_000);
-    expect(started).toHaveLength(4);
+    expect(started).toHaveLength(6);
     stop();
   });
 
@@ -362,5 +362,35 @@ describe('the Arena big screen mounted', () => {
     expect(started).toEqual([]);
     lobby.stop();
     result.stop();
+  });
+
+  it('shows the reactions of the players large, once, tinted with their team, outside the redrawn screen', () => {
+    const base = context(true);
+    let publicState = state({ phase: 'playing', turn: 0, turnEndsInMs: 20_000 });
+    let notify: () => void = () => undefined;
+    const host = document.createElement('div');
+    document.body.append(host);
+    const stop = mountArenaDisplay(host, {
+      ...base,
+      getSnapshot: () => ({ ...base.getSnapshot(), publicState }),
+      subscribe: (listener) => {
+        notify = listener;
+        return () => undefined;
+      },
+    });
+    expect(host.querySelector('.tcd-reaction-chip')).toBeNull();
+    publicState = {
+      ...publicState,
+      reactions: [{ seat: 1, reaction: 'laugh', n: 1 }],
+    };
+    notify();
+    const chip = host.querySelector('.tcd-reaction-chip');
+    expect(chip?.querySelector('.tcd-reaction-emoji')?.textContent).toBe('😂');
+    expect(chip?.querySelector('.tcd-reaction-name')?.textContent).toBe('Bia');
+    expect(chip?.classList.contains('tcd-reaction-chip-O')).toBe(true);
+    // The next state redraws the screen: the same reaction stays one chip, not two.
+    notify();
+    expect(host.querySelectorAll('.tcd-reaction-chip')).toHaveLength(1);
+    stop();
   });
 });

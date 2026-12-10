@@ -66,4 +66,11 @@ describe('palette css', () => {
       PALETTE_CSS.indexOf('prefers-color-scheme: dark'),
     );
   });
+
+  it('gives the tokens to the reaction feed too, which lives outside the screen root', () => {
+    const light = PALETTE_CSS.slice(0, PALETTE_CSS.indexOf('@media (prefers-color-scheme: dark)'));
+    const dark = PALETTE_CSS.slice(PALETTE_CSS.indexOf('@media (prefers-color-scheme: dark)'));
+    expect(light).toContain('.vm-reaction-feed');
+    expect(dark).toContain('.vm-reaction-feed');
+  });
 });

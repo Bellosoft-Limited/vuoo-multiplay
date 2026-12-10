@@ -806,12 +806,12 @@ test('quick reactions: a reaction shows on the other screen with the name, then 
 }) => {
   const { ana, bia } = await joinAndPickSides({ page, newContext, t, rt }, 'reaction');
   await ana.getByRole('button', { name: rt('tictaccrazy.reaction.fire') }).click();
-  await expect(bia.locator('.vm-reaction-chip')).toHaveText('Ana 🔥');
+  await expect(bia.locator('.vm-reaction-chip')).toHaveText('🔥 Ana');
   await expect(bia.locator('.vm-reaction-chip')).toBeHidden({ timeout: 6_000 });
 
   // The cooldown is per player: Bia can react right after Ana did.
   await bia.getByRole('button', { name: rt('tictaccrazy.reaction.wow') }).click();
-  await expect(ana.locator('.vm-reaction-chip')).toHaveText('Bia 😮');
+  await expect(ana.locator('.vm-reaction-chip')).toHaveText('😮 Bia');
 });
 
 test('powers: the host picks the game, each team holds a public power and the mover uses it once', async ({

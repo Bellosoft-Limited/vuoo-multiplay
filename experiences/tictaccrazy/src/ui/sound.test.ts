@@ -64,6 +64,13 @@ describe('sound', () => {
     expect(started[1]?.from).toBeGreaterThan(started[0]?.from ?? 0);
   });
 
+  it('plays two falling notes when the time is up', () => {
+    const started = fakeAudio();
+    createSound(document).play(['timeUp']);
+    expect(started.map((note) => note.type)).toEqual(['sawtooth', 'sawtooth']);
+    expect(started[1]?.from).toBeLessThan(started[0]?.from ?? 0);
+  });
+
   it('plays four rising notes for a win', () => {
     const started = fakeAudio();
     createSound(document).play(['win']);

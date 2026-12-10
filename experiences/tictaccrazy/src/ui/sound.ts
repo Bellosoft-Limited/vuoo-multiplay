@@ -20,6 +20,10 @@ const NOTES: Record<Effect, readonly Note[]> = {
   fall: [{ at: 0, seconds: 0.2, from: 320, to: 90, wave: 'square', volume: 0.08 }],
   tick: [{ at: 0, seconds: 0.07, from: 880, to: 880, wave: 'square', volume: 0.07 }],
   last: [{ at: 0, seconds: 0.22, from: 1320, to: 1320, wave: 'square', volume: 0.09 }],
+  timeUp: [
+    { at: 0, seconds: 0.18, from: 440, to: 330, wave: 'sawtooth', volume: 0.09 },
+    { at: 0.2, seconds: 0.3, from: 330, to: 196, wave: 'sawtooth', volume: 0.09 },
+  ],
   win: [523.25, 659.25, 783.99, 1046.5].map((frequency, at) => ({
     at: at * 0.12,
     seconds: 0.18,
