@@ -29,5 +29,7 @@
     "other": "{count} moves left"
   },
   "tictacarena.display.offline": "offline",
-  "tictacarena.display.winning": "Winning"
+  "tictacarena.display.winning": "Winning",
+  "tictacarena.display.soundOn": "Sound: on",
+  "tictacarena.display.soundOff": "Sound: off"
 }

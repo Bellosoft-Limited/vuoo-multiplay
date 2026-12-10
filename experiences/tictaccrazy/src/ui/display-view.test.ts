@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import type { ExperienceUiContext } from '@vuoo/experience-sdk/client';
 import { createTestTranslator } from '@vuoo/experience-sdk/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { catalogs } from '../arena/catalogs.js';
 import type { GamePublicState } from '../contracts.js';
-import { renderDisplay, secondsLeft } from './display-view.js';
+import { mountArenaDisplay, renderDisplay, secondsLeft } from './display-view.js';
 
 const t = createTestTranslator('en-GB', catalogs);
 
@@ -257,5 +257,110 @@ describe('the Arena big screen', () => {
     expect(result.querySelector('.tcd-team-O')?.classList.contains('tcd-team-winner')).toBe(true);
     expect(result.querySelector('.tcd-team-X')?.classList.contains('tcd-team-winner')).toBe(false);
     expect(text(result, '.tcd-badge-win')).toEqual(['Winning']);
+  });
+
+  it('has a sound switch only when it is given one, and says its state', () => {
+    expect(renderDisplay(document, context(true), state()).querySelector('.tcd-sound')).toBeNull();
+    const changes: boolean[] = [];
+    const on = renderDisplay(document, context(true), state(), {
+      enabled: true,
+      onChange: (enabled) => changes.push(enabled),
+    });
+    const button = on.querySelector<HTMLButtonElement>('.tcd-sound');
+    expect(button?.textContent).toBe('Sound: on');
+    expect(button?.getAttribute('aria-pressed')).toBe('true');
+    button?.click();
+    expect(changes).toEqual([false]);
+    const off = renderDisplay(document, context(true), state(), {
+      enabled: false,
+      onChange: () => undefined,
+    });
+    expect(off.querySelector('.tcd-sound')?.textContent).toBe('Sound: off');
+  });
+});
+
+describe('the Arena big screen mounted', () => {
+  const started: string[] = [];
+
+  class FakeContext {
+    currentTime = 0;
+    destination = {};
+    resume = () => Promise.resolve();
+    createGain() {
+      return {
+        gain: { setValueAtTime: () => undefined, exponentialRampToValueAtTime: () => undefined },
+        connect: () => undefined,
+      };
+    }
+    createOscillator() {
+      return {
+        type: 'sine',
+        frequency: {
+          setValueAtTime: () => undefined,
+          exponentialRampToValueAtTime: () => undefined,
+        },
+        connect: () => undefined,
+        start: () => started.push('note'),
+        stop: () => undefined,
+      };
+    }
+  }
+
+  const mounted = (publicState: GamePublicState) => {
+    const base = context(true);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const stop = mountArenaDisplay(host, {
+      ...base,
+      getSnapshot: () => ({ ...base.getSnapshot(), publicState }),
+    });
+    return { host, stop };
+  };
+
+  beforeEach(() => {
+    started.length = 0;
+    localStorage.clear();
+    vi.useFakeTimers();
+    Object.defineProperty(window, 'AudioContext', { value: FakeContext, configurable: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    Reflect.deleteProperty(window, 'AudioContext');
+    localStorage.clear();
+  });
+
+  it('counts the clock down and ticks the last seconds of a move for the whole room', () => {
+    const { host, stop } = mounted(state({ phase: 'playing', turn: 0, turnEndsInMs: 4_000 }));
+    expect(host.querySelector('.tcd-timer')?.textContent).toBe('4 s');
+    vi.advanceTimersByTime(1_000);
+    expect(host.querySelector('.tcd-timer')?.textContent).toBe('3 s');
+    vi.advanceTimersByTime(3_000);
+    // 4, 3, 2 and 1 seconds left: a note each (the clock may need a tick to start), and none at zero.
+    expect(started).toHaveLength(4);
+    vi.advanceTimersByTime(2_000);
+    expect(started).toHaveLength(4);
+    stop();
+  });
+
+  it('is silent with the sound switched off, and the switch is remembered', () => {
+    const { host, stop } = mounted(state({ phase: 'playing', turn: 0, turnEndsInMs: 3_000 }));
+    host.querySelector<HTMLButtonElement>('.tcd-sound')?.click();
+    expect(localStorage.getItem('tictaccrazy.sound')).toBe('false');
+    expect(host.querySelector('.tcd-sound')?.textContent).toBe('Sound: off');
+    started.length = 0;
+    vi.advanceTimersByTime(3_000);
+    expect(started).toEqual([]);
+    stop();
+  });
+
+  it('does not tick in the lobby or in the result', () => {
+    const lobby = mounted(state({ turnEndsInMs: 3_000 }));
+    const result = mounted(
+      state({ phase: 'finished', winner: { team: 'X', cells: [0, 1, 2, 3] }, turnEndsInMs: 3_000 }),
+    );
+    vi.advanceTimersByTime(4_000);
+    expect(started).toEqual([]);
+    lobby.stop();
+    result.stop();
   });
 });

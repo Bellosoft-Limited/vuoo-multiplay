@@ -29,5 +29,7 @@
     "other": "{count} jogadas restantes"
   },
   "tictacarena.display.offline": "offline",
-  "tictacarena.display.winning": "Vencedor"
+  "tictacarena.display.winning": "Vencedor",
+  "tictacarena.display.soundOn": "Som: ligado",
+  "tictacarena.display.soundOff": "Som: desligado"
 }

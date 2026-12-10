@@ -55,6 +55,15 @@ describe('sound', () => {
     expect(started.map((note) => note.type)).toEqual(['sine', 'triangle', 'square']);
   });
 
+  it('plays a short tick and a longer, higher last note for the countdown', () => {
+    const started = fakeAudio();
+    const sound = createSound(document);
+    sound.play(['tick']);
+    sound.play(['last']);
+    expect(started).toHaveLength(2);
+    expect(started[1]?.from).toBeGreaterThan(started[0]?.from ?? 0);
+  });
+
   it('plays four rising notes for a win', () => {
     const started = fakeAudio();
     createSound(document).play(['win']);

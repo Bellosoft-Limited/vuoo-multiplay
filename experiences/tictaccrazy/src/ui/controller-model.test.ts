@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { GamePublicState } from '../contracts.js';
 import {
+  countdownEffect,
   effectsFor,
   entryRing,
   lineCells,
@@ -184,5 +185,29 @@ describe('effectsFor in the Ghost game', () => {
         winner: null,
       }),
     ).toEqual(['insert', 'fall']);
+  });
+});
+
+describe('countdownEffect', () => {
+  it('ticks for each of the last seconds and ends on a higher note', () => {
+    expect([6, 5, 4, 3, 2, 1].map((seconds) => countdownEffect(seconds, 6))).toEqual([
+      'tick',
+      'tick',
+      'tick',
+      'tick',
+      'tick',
+      'last',
+    ]);
+  });
+
+  it('is silent while there is more time, and when time ran out', () => {
+    expect(countdownEffect(7, 6)).toBeNull();
+    expect(countdownEffect(0, 6)).toBeNull();
+  });
+
+  it('follows the urgency of fast turns', () => {
+    expect(countdownEffect(4, 3)).toBeNull();
+    expect(countdownEffect(3, 3)).toBe('tick');
+    expect(countdownEffect(1, 3)).toBe('last');
   });
 });

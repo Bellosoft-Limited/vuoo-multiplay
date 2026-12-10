@@ -6,7 +6,12 @@ import { createJoinQr, type ExperienceUiContext } from '@vuoo/experience-sdk/cli
 
 import type { GamePublicState } from '../contracts.js';
 import type { Team } from '../rules/board.js';
+import { FAST_URGENT_SECONDS } from '../rules/match.js';
 import { createArenaPanel } from './components/arena.js';
+import { urgentAt } from './components/timer.js';
+import { countdownEffect } from './controller-model.js';
+import { soundPreference } from './preferences.js';
+import { createSound } from './sound.js';
 import { el } from './dom.js';
 
 export const DISPLAY_CSS = `
@@ -17,6 +22,8 @@ export const DISPLAY_CSS = `
 .tcd h1, .tcd h2, .tcd p { margin: 0; }
 .tcd-muted { color: #9aa6bf; }
 .tcd-top { display: flex; justify-content: space-between; align-items: center; gap: 2vw; padding-inline: 3rem; }
+.tcd-sound { font: inherit; font-size: 2vh; color: inherit; background: rgb(255 255 255 / .12); border: 0;
+  border-radius: 999px; padding: .6vh 1.4vw; cursor: pointer; }
 .tcd-timer { font-size: 3vh; font-variant-numeric: tabular-nums; }
 .tcd-timer-urgent { color: #ff6b6b; }
 .tcd-title { font-size: 4vh; }
@@ -222,6 +229,8 @@ export function renderDisplay(
   doc: Document,
   context: ExperienceUiContext<GamePublicState>,
   state: GamePublicState | null,
+  /** The sound switch of this screen; without it the screen has no button. */
+  sound?: { enabled: boolean; onChange: (enabled: boolean) => void },
 ): HTMLElement {
   const { t } = context;
   const root = el(doc, 'main', 'tcd');
@@ -241,6 +250,20 @@ export function renderDisplay(
     status.append(timer);
   }
   top.append(status);
+  if (sound) {
+    const toggle = el(
+      doc,
+      'button',
+      'tcd-sound',
+      t(sound.enabled ? 'tictacarena.display.soundOn' : 'tictacarena.display.soundOff'),
+    );
+    toggle.type = 'button';
+    toggle.setAttribute('aria-pressed', String(sound.enabled));
+    toggle.addEventListener('click', () => {
+      sound.onChange(!sound.enabled);
+    });
+    top.append(toggle);
+  }
   root.append(top);
 
   const body = el(doc, 'div', `tcd-body${state.phase === 'lobby' ? ' tcd-lobby' : ''}`);
@@ -273,16 +296,34 @@ export function mountArenaDisplay(
 ): () => void {
   const doc = element.ownerDocument;
   const style = el(doc, 'style', '', DISPLAY_CSS);
+  // The big screen is the room's clock: it ticks the last seconds of every move, and its sound is its own switch (a
+  // browser also waits for a click before it lets a page make sound).
+  const soundSetting = soundPreference(doc);
+  let soundOn = soundSetting.get();
+  const sound = createSound(doc);
   // The server sends the time left at publication; the screen counts it down between states.
   let receivedAt = Date.now();
   let lastState: GamePublicState | null = null;
+  let tickedSecond: number | null = null;
   const draw = () => {
     const state = context.getSnapshot().publicState;
     if (state !== lastState) {
       lastState = state;
       receivedAt = Date.now();
     }
-    element.replaceChildren(style, renderDisplay(doc, context, state));
+    element.replaceChildren(
+      style,
+      renderDisplay(doc, context, state, {
+        enabled: soundOn,
+        onChange: (enabled) => {
+          soundOn = enabled;
+          soundSetting.set(enabled);
+          // Switching on is a click: the moment the browser lets the page start its audio.
+          if (enabled) sound.play([]);
+          draw();
+        },
+      }),
+    );
   };
   draw();
   const stop = context.subscribe(draw);
@@ -293,7 +334,15 @@ export function mountArenaDisplay(
     const seconds = secondsLeft(state, Date.now() - receivedAt);
     if (seconds === null) return;
     timer.textContent = timerText(state, seconds, context.t);
-    timer.classList.toggle('tcd-timer-urgent', state.phase === 'playing' && seconds <= 5);
+    const urgent = urgentAt(state.turnSeconds, FAST_URGENT_SECONDS);
+    timer.classList.toggle('tcd-timer-urgent', state.phase === 'playing' && seconds <= urgent);
+    if (!soundOn || state.phase !== 'playing') return;
+    // A later move starts again from a higher number; a state republished in the same move must not tick twice.
+    if (tickedSecond !== null && seconds > tickedSecond) tickedSecond = null;
+    if (seconds === tickedSecond) return;
+    tickedSecond = seconds;
+    const effect = countdownEffect(seconds, urgent);
+    if (effect) sound.play([effect]);
   }, 250);
   return () => {
     clearInterval(tick);

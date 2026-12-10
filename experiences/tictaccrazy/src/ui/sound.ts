@@ -18,6 +18,8 @@ const NOTES: Record<Effect, readonly Note[]> = {
   insert: [{ at: 0, seconds: 0.09, from: 520, to: 700, wave: 'sine', volume: 0.18 }],
   push: [{ at: 0, seconds: 0.16, from: 220, to: 420, wave: 'triangle', volume: 0.2 }],
   fall: [{ at: 0, seconds: 0.2, from: 320, to: 90, wave: 'square', volume: 0.08 }],
+  tick: [{ at: 0, seconds: 0.07, from: 880, to: 880, wave: 'square', volume: 0.07 }],
+  last: [{ at: 0, seconds: 0.22, from: 1320, to: 1320, wave: 'square', volume: 0.09 }],
   win: [523.25, 659.25, 783.99, 1046.5].map((frequency, at) => ({
     at: at * 0.12,
     seconds: 0.18,
