@@ -176,6 +176,7 @@ export function lobbyPublicState(input: LobbyStateInput): FirewaterPublicState {
   return {
     phase: 'lobby',
     levelIndex: input.levelIndex,
+    levelNumber: input.levelIndex + 1,
     attempt: 0,
     tick: input.tick ?? 0,
     countdownEndTick: null,
@@ -191,6 +192,7 @@ export function lobbyPublicState(input: LobbyStateInput): FirewaterPublicState {
     gems: level.gems.map(() => false),
     doorsOpen: { fire: totals.fire === 0, water: totals.water === 0 },
     waitingFor: null,
+    pausedByHost: false,
     outcome: null,
     clears: input.clears ?? [],
   };

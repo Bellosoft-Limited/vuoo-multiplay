@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
   gemTotals,
   GRID_H,
+  isBorderCell,
   LEVEL_ISSUE_CODES,
   GRID_W,
   levelSchema,
   levelTimeLimitMs,
   moverPathBox,
+  openBorderCells,
   poolAt,
   tileAt,
   validateLevel,
@@ -148,6 +150,33 @@ describe('validateLevel', () => {
     });
   });
 
+  describe('border: wall all round', () => {
+    it('refuses a gap in any side of the border, a pool or a one-way platform as much as an empty tile', () => {
+      for (const [x, y, tile] of [
+        [5, 0, '.'],
+        [0, 7, '-'],
+        [GRID_W - 1, 9, 'A'],
+        [12, GRID_H - 1, 'L'],
+      ] as const) {
+        expect(validateLevel(withTile(baseLevel(), x, y, tile))).toEqual([
+          {
+            path: ['tiles'],
+            code: 'OPEN_BORDER',
+            params: {},
+            message: `the border must be wall all round; [${String(x)}, ${String(y)}] is not`,
+          },
+        ]);
+      }
+    });
+
+    it('says it once for the whole border, naming the first gap', () => {
+      const level = withTile(withTile(baseLevel(), GRID_W - 1, 3, '.'), 8, 0, '.');
+      const issues = validateLevel(level).filter((issue) => issue.code === 'OPEN_BORDER');
+      expect(issues).toHaveLength(1);
+      expect(issues[0]?.message).toContain('[8, 0]');
+    });
+  });
+
   describe('spawns and doors: one per element, on an empty cell, room above, ground below', () => {
     it('refuses a level without a spawn or a door of an element (schema)', () => {
       const missing = levelSchema.safeParse({ ...baseLevel(), spawns: { fire: [2, 15] } });
@@ -251,9 +280,10 @@ describe('validateLevel', () => {
         doors: { fire: [21, 11], water: [29, 15] } satisfies Level['doors'],
       };
       expect(validateLevel(onPlatform)).toEqual([]);
+      // Only the border is broken: the spawn in the bottom row has the edge of the grid below it.
       let bottom = withTile(withTile(baseLevel(), 2, 17, '.'), 2, 16, '.');
       bottom = { ...bottom, spawns: { fire: [2, 17], water: [4, 15] } };
-      expect(validateLevel(bottom)).toEqual([]);
+      expect(validateLevel(bottom).map((issue) => issue.code)).toEqual(['OPEN_BORDER']);
     });
 
     it('refuses a spawn or door outside the grid', () => {
@@ -288,14 +318,65 @@ describe('validateLevel', () => {
           message: 'fire door at [17, 15] is on the path of mover "lift1"',
         }),
       );
+      // That is the issue for a start or a door on a platform; they do not overlap it as well.
+      expect(issues.map((issue) => issue.code)).not.toContain('OVERLAP');
+    });
+  });
+
+  describe('pieces: one per tile', () => {
+    it('names the earlier piece when two share a tile', () => {
+      const base = baseLevel();
+      const level: Level = {
+        ...base,
+        doors: { fire: [2, 15], water: [29, 15] },
+        gems: [
+          { element: 'fire', at: [6, 14] },
+          { element: 'water', at: [12, 15] },
+        ],
+        devices: [
+          { id: 'lever1', kind: 'lever', at: [12, 15] },
+          { id: 'button1', kind: 'button', at: [18, 15] },
+        ],
+      };
+      expect(validateLevel(level).filter((issue) => issue.code === 'OVERLAP')).toEqual([
+        {
+          path: ['doors', 'fire'],
+          code: 'OVERLAP',
+          params: { field: 'spawns', key: 'fire' },
+          message: 'fire door overlaps fire spawn',
+        },
+        {
+          path: ['devices', 0, 'at'],
+          code: 'OVERLAP',
+          params: { field: 'gems', key: 1 },
+          message: 'device "lever1" overlaps gem 1',
+        },
+        {
+          path: ['movers', 0],
+          code: 'OVERLAP',
+          params: { field: 'devices', key: 1 },
+          message: 'mover "lift1" overlaps device "button1"',
+        },
+      ]);
+    });
+
+    it('counts the tile above a door, and a platform only where it starts', () => {
+      const base = baseLevel();
+      const overDoor: Level = { ...base, gems: [{ element: 'fire', at: [27, 14] }] };
+      expect(validateLevel(overDoor)).toContainEqual(
+        expect.objectContaining({ path: ['gems', 0, 'at'], code: 'OVERLAP' }),
+      );
+      const onTheWay: Level = { ...base, gems: [{ element: 'fire', at: [17, 12] }] };
+      expect(validateLevel(onTheWay)).toEqual([]);
     });
   });
 
   describe('gems: 0–20 per element, each on an empty cell', () => {
+    /** Fire's gems from row 2, Water's from row 5: no two on the same cell. */
     const gemsAt = (count: number, element: 'fire' | 'water') =>
       Array.from({ length: count }, (_, i) => ({
         element,
-        at: [1 + (i % 28), 2 + Math.floor(i / 28)] as [number, number],
+        at: [1 + (i % 28), (element === 'fire' ? 2 : 5) + Math.floor(i / 28)] as [number, number],
       }));
 
     it('accepts no gems and 20 per element', () => {
@@ -517,6 +598,25 @@ describe('level helpers', () => {
     expect(tileAt(level, GRID_W, 5)).toBeUndefined();
     expect(poolAt(level, 10, 16)).toBe('lava');
     expect(poolAt(level, 9, 16)).toBeNull();
+  });
+
+  it('find the border and its gaps', () => {
+    expect([isBorderCell(0, 5), isBorderCell(GRID_W - 1, 5), isBorderCell(7, 0)]).toEqual([
+      true,
+      true,
+      true,
+    ]);
+    expect([isBorderCell(7, GRID_H - 1), isBorderCell(1, 1), isBorderCell(7, GRID_H - 2)]).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(openBorderCells(baseLevel())).toEqual([]);
+    const level = withTile(withTile(baseLevel(), 0, 9, '.'), 4, 0, 'W');
+    expect(openBorderCells(level)).toEqual([
+      [4, 0],
+      [0, 9],
+    ]);
   });
 
   it('count gems per element', () => {

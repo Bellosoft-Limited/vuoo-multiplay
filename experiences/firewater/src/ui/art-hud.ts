@@ -5,7 +5,7 @@
 import { formatNumber, type Locale } from '@vuoo/i18n';
 
 import { FAIL_REASON_KEYS, ROLE_NAME_KEYS } from '../catalogs.js';
-import { ELEMENTS, GRID_H, GRID_W, TICKS_PER_SECOND, type Element } from '../contracts.js';
+import { ELEMENTS, GRID_W, TICKS_PER_SECOND, type Element } from '../contracts.js';
 import { gemTotals, type Level } from '../rules/level.js';
 import { totalClearTimeMs } from '../rules/state.js';
 import { elementIcon } from './art-characters.js';
@@ -25,7 +25,7 @@ import {
   type Shape,
   type TextStyle,
 } from './art-shapes.js';
-import { gemFigure } from './art-world.js';
+import { framedSize, gemFigure, type Frame } from './art-world.js';
 import type { ViewState } from './interpolation.js';
 import { clockText, finishedTitle, levelTitle, type Translate } from './text.js';
 
@@ -56,6 +56,11 @@ export interface Box {
 export const LOBBY_QR: Box = { x: 5.6, y: 4.2, w: 8, h: 8 };
 /** Where the small join QR Code goes during play: the bottom-right corner, over the outer wall. */
 export const MINI_QR: Box = { x: 30.05, y: 16.05, w: 1.85, h: 1.85 };
+
+/** A box in the level's space, moved to where it is with the level in its frame. */
+export function framedBox(box: Box, frame: Frame): Box {
+  return { x: box.x + frame.side, y: box.y + frame.top, w: box.w, h: box.h };
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Text.
@@ -90,6 +95,15 @@ export function wrapLines(value: string, size: number, maxWidth: number, maxLine
   return lines;
 }
 
+/** How far the renderer may squeeze a line to `maxWidth` and still read well. */
+const MAX_SQUEEZE = 1.2;
+
+/** `value` on one line of about `maxWidth` tiles at `size`, cut short with "…" when it would be squeezed too far. */
+export function fitLine(value: string, size: number, maxWidth: number): string {
+  const chars = Math.floor((maxWidth * MAX_SQUEEZE) / (size * CHAR_WIDTH));
+  return value.length <= chars ? value : `${value.slice(0, Math.max(chars - 1, 1)).trimEnd()}…`;
+}
+
 /** Wrapped text centred vertically on `y`. */
 function paragraph(
   x: number,
@@ -116,50 +130,78 @@ export interface HudInput {
   readonly timeMs: number;
   /** The small join QR Code is shown (its frame is drawn under the SVG). */
   readonly miniQr: boolean;
+  /** The level's frame: the HUD is drawn over the frame's top rows and the level's top row of wall. */
+  readonly frame: Frame;
 }
 
-const TIMER_X = 11.2;
-const TIMER_W = 9.6;
-const PANEL_W = 8.6;
 /**
- * Tiles the player panels keep clear at the top corners, where the creator's screen puts its back and full-screen
- * buttons (up to 46 px from the edge): clear from a 1280 px-wide screen up, and the same gap as to the timer.
+ * The level's title and the timer share the pill in the middle, the player panels are half a tile from it on each
+ * side. In the big screen's frame that keeps the panels clear of the top corners, where the creator's screen puts
+ * its back and full-screen buttons (up to 46 px from the edge), from a 1280 px-wide screen up.
  */
-const HUD_CORNER_CLEAR = 1.3;
+const TIMER_W = 10.4;
+const LEVEL_TITLE_W = 5;
+const LEVEL_TITLE_SIZE = 0.46;
+const PANEL_W = 9;
+const PANEL_GAP = 0.5;
+/** The height of the HUD's pills. */
+const HUD_H = 1.04;
+
+/** Where the HUD goes: its pills centred on `y`, the timer from `timerX`, in the space of the level in its frame. */
+interface HudLayout {
+  readonly y: number;
+  readonly timerX: number;
+}
+
+function hudLayout(frame: Frame): HudLayout {
+  return { y: (frame.top + 1) / 2, timerX: (framedSize(frame).width - TIMER_W) / 2 };
+}
 /** Seconds left from which the timer turns red and pulses. */
 const LOW_TIME_S = 20;
 
-function timer({ view, kit, timeMs }: HudInput): Shape {
+/** The level being played, then the timer: a stopwatch, the bar of the time left and the seconds. */
+function timer({ view, kit, timeMs }: HudInput, layout: HudLayout): Shape {
   const fraction = view.timeLimitMs > 0 ? clamp(view.clockMs / view.timeLimitMs, 0, 1) : 0;
   const low = Math.ceil(view.clockMs / 1000) <= LOW_TIME_S;
   const pulse = low ? 0.7 + 0.3 * Math.sin((timeMs / 1000) * 8) : 1;
   const [from, to] = low ? PALETTE.ui.timerLow : PALETTE.ui.timer;
-  const barX = 0.95;
-  const barW = 6.75;
+  const watchX = 0.4 + LEVEL_TITLE_W + 0.65;
+  const barX = watchX + 0.55;
+  const barW = TIMER_W - 2.05 - barX;
   const hand = Math.PI * 2 * (1 - fraction);
+  const title = levelTitle(kit.t, kit.levels, view.levelIndex);
   const children: Shape[] = [
-    rect(0, -0.4, TIMER_W, 0.8, {
-      r: 0.4,
+    rect(0, -HUD_H / 2, TIMER_W, HUD_H, {
+      r: HUD_H / 2,
       fill: PALETTE.ui.panel,
-      stroke: { color: PALETTE.ui.line, width: 0.03 },
+      stroke: { color: PALETTE.ui.line, width: 0.04 },
     }),
+    text(0.4, 0, fitLine(title, LEVEL_TITLE_SIZE, LEVEL_TITLE_W), {
+      size: LEVEL_TITLE_SIZE,
+      weight: 700,
+      fill: PALETTE.ui.text,
+      align: 'left',
+      maxWidth: LEVEL_TITLE_W,
+      tag: 'hud:level',
+    }),
+    line([watchX - 0.52, -0.32, watchX - 0.52, 0.32], { color: PALETTE.ui.line, width: 0.04 }),
     // Stopwatch: a dial, a crown and a hand that sweeps as the time runs out.
-    rect(0.43, -0.37, 0.14, 0.1, { r: 0.02, fill: PALETTE.ui.text }),
-    circle(0.5, 0.04, 0.26, {
+    rect(watchX - 0.09, -0.48, 0.18, 0.13, { r: 0.03, fill: PALETTE.ui.text }),
+    circle(watchX, 0.05, 0.34, {
       fill: 'rgba(255,255,255,0.08)',
-      stroke: { color: PALETTE.ui.text, width: 0.06 },
+      stroke: { color: PALETTE.ui.text, width: 0.075 },
     }),
-    line([0.5, 0.04, 0.5 + Math.sin(hand) * 0.17, 0.04 - Math.cos(hand) * 0.17], {
+    line([watchX, 0.05, watchX + Math.sin(hand) * 0.22, 0.05 - Math.cos(hand) * 0.22], {
       color: to,
-      width: 0.05,
+      width: 0.065,
       cap: 'round',
     }),
-    rect(barX, -0.14, barW, 0.28, { r: 0.14, fill: PALETTE.ui.track }),
+    rect(barX, -0.18, barW, 0.36, { r: 0.18, fill: PALETTE.ui.track }),
   ];
   if (fraction > 0) {
     children.push(
-      rect(barX, -0.14, Math.max(barW * fraction, 0.28), 0.28, {
-        r: 0.14,
+      rect(barX, -0.18, Math.max(barW * fraction, 0.36), 0.36, {
+        r: 0.18,
         fill: linear(barX, 0, barX + barW, 0, [
           [0, from],
           [1, to],
@@ -170,57 +212,59 @@ function timer({ view, kit, timeMs }: HudInput): Shape {
     );
   }
   children.push(
-    text(TIMER_W - 0.3, 0, clockText(kit.t, kit.locale, view.clockMs, 'up'), {
-      size: 0.44,
+    text(TIMER_W - 0.35, 0, clockText(kit.t, kit.locale, view.clockMs, 'up'), {
+      size: 0.6,
       fill: low ? PALETTE.ui.danger : PALETTE.ui.text,
       align: 'right',
       maxWidth: 1.6,
       tag: 'hud:clock',
     }),
   );
-  return group(TIMER_X, 0.5, children, { tag: 'hud:timer' });
+  return group(layout.timerX, layout.y, children, { tag: 'hud:timer' });
 }
 
-function playerPanel(input: HudInput, element: Element): Shape {
+function playerPanel(input: HudInput, layout: HudLayout, element: Element): Shape {
   const { view, kit, maxHearts, level } = input;
   const character = view.characters[element];
   const seat = view.roles[element];
   const fire = element === 'fire';
-  const x0 = fire ? HUD_CORNER_CLEAR : GRID_W - HUD_CORNER_CLEAR - PANEL_W;
+  const x0 = fire ? layout.timerX - PANEL_GAP - PANEL_W : layout.timerX + TIMER_W + PANEL_GAP;
+  const { y } = layout;
   const edge = fire ? x0 : x0 + PANEL_W;
   const at = (offset: number) => edge + (fire ? offset : -offset);
   const align = fire ? 'left' : 'right';
   const total = level ? gemTotals(level)[element] : 0;
   const children: Shape[] = [
-    rect(x0, 0.1, PANEL_W, 0.8, {
-      r: 0.4,
+    rect(x0, y - HUD_H / 2, PANEL_W, HUD_H, {
+      r: HUD_H / 2,
       fill: PALETTE.ui.panel,
-      stroke: { color: withAlpha(PALETTE[element].light, 0.55), width: 0.04 },
+      stroke: { color: withAlpha(PALETTE[element].light, 0.55), width: 0.05 },
     }),
-    elementIcon(element, at(0.5), 0.5, 0.62),
-    text(at(0.95), 0.5, seatName(kit, view, element), {
-      size: 0.4,
+    elementIcon(element, at(0.58), y, 0.82),
+    text(at(1.15), y, seatName(kit, view, element), {
+      size: 0.5,
       fill: PALETTE.ui.text,
       align,
-      maxWidth: 3,
+      maxWidth: 2.55,
       tag: `hud:name:${element}`,
     }),
   ];
+  // Up to five hearts, then the gems: the count fits "20/20".
   for (let i = 0; i < maxHearts; i += 1) {
     children.push(
-      heart(at(4.25 + i * 0.44), 0.5, 0.36, {
+      heart(at(4.05 + i * 0.52), y, 0.46, {
         fill: i < character.hearts ? PALETTE.ui.heart : PALETTE.ui.heartEmpty,
         tag: i < character.hearts ? 'heart:full' : 'heart:empty',
       }),
     );
   }
   children.push(
-    group(at(6.75), 0.5, gemFigure(element, 0.62)),
-    text(at(7.1), 0.5, kit.t('firewater.hud.count', { collected: character.gems, total }), {
-      size: 0.38,
+    group(at(6.88), y, gemFigure(element, 0.8)),
+    text(at(7.32), y, kit.t('firewater.hud.count', { collected: character.gems, total }), {
+      size: 0.5,
       fill: PALETTE.ui.text,
       align,
-      maxWidth: 1.3,
+      maxWidth: 1.5,
       tag: `hud:gems:${element}`,
     }),
   );
@@ -243,10 +287,11 @@ function qrFrame(box: Box, tag: string): Shape {
 /** Timer bar and player panels, from the countdown on; nothing in the lobby. */
 export function hudShapes(input: HudInput): Shape[] {
   if (input.view.phase === 'lobby') return [];
+  const layout = hudLayout(input.frame);
   return [
-    timer(input),
-    ...ELEMENTS.map((element) => playerPanel(input, element)),
-    ...(input.miniQr ? [qrFrame(MINI_QR, 'qr:mini')] : []),
+    timer(input, layout),
+    ...ELEMENTS.map((element) => playerPanel(input, layout, element)),
+    ...(input.miniQr ? [qrFrame(framedBox(MINI_QR, input.frame), 'qr:mini')] : []),
   ];
 }
 
@@ -259,12 +304,16 @@ export interface OverlayInput {
   readonly maxHearts: number;
   readonly timeMs: number;
   readonly join: JoinInfo | null;
+  /** The level's frame: the overlays are drawn in the level's space, and their veil covers the frame too. */
+  readonly frame: Frame;
 }
 
 const CX = GRID_W / 2;
 
-const veil = (alpha: number): Shape =>
-  rect(0, 0, GRID_W, GRID_H, { fill: `rgba(7,10,26,${alpha})` });
+function veil(frame: Frame, alpha: number): Shape {
+  const { width, height } = framedSize(frame);
+  return rect(-frame.side, -frame.top, width, height, { fill: `rgba(7,10,26,${alpha})` });
+}
 
 function card(x: number, y: number, w: number, h: number, accent: string): Shape {
   return rect(x, y, w, h, {
@@ -275,9 +324,9 @@ function card(x: number, y: number, w: number, h: number, accent: string): Shape
   });
 }
 
-function lobby({ view, kit, timeMs, join }: OverlayInput): Shape[] {
+function lobby({ view, kit, timeMs, join, frame }: OverlayInput): Shape[] {
   const { t } = kit;
-  const shapes: Shape[] = [veil(0.55)];
+  const shapes: Shape[] = [veil(frame, 0.55)];
   const columnW = 12.2;
   const columnX = join ? 14.6 : CX - columnW / 2;
   const columnCX = columnX + columnW / 2;
@@ -402,8 +451,8 @@ export function countdownDigit(view: ViewState): number | null {
   return view.phase === 'countdown' && end !== null ? digitOf(secondsLeft(end, view.tick)) : null;
 }
 
-function countdown({ view, kit }: OverlayInput): Shape[] {
-  const shapes: Shape[] = [veil(0.3)];
+function countdown({ view, kit, frame }: OverlayInput): Shape[] {
+  const shapes: Shape[] = [veil(frame, 0.3)];
   const end = view.countdownEndTick;
   if (end !== null) {
     const left = secondsLeft(end, view.tick);
@@ -473,13 +522,13 @@ function go({ view, kit }: OverlayInput): Shape[] {
   ];
 }
 
-function paused({ view, kit }: OverlayInput): Shape[] {
+function paused({ view, kit, frame }: OverlayInput): Shape[] {
   const { t } = kit;
   const who = ELEMENTS.find(
     (element) => view.waitingFor !== null && view.roles[element]?.participantId === view.waitingFor,
   );
   const shapes: Shape[] = [
-    veil(0.6),
+    veil(frame, 0.6),
     card(8.5, 5.4, 15, 6.2, PALETTE.ui.gold),
     rect(CX - 0.42, 6.1, 0.28, 0.75, { r: 0.06, fill: PALETTE.ui.gold }),
     rect(CX + 0.14, 6.1, 0.28, 0.75, { r: 0.06, fill: PALETTE.ui.gold }),
@@ -489,7 +538,16 @@ function paused({ view, kit }: OverlayInput): Shape[] {
       maxWidth: 13.4,
     }),
   ];
-  if (who) {
+  if (view.pausedByHost) {
+    shapes.push(
+      text(CX, 8.75, t('firewater.pause.byHost'), {
+        size: 0.8,
+        fill: PALETTE.ui.text,
+        maxWidth: 13.6,
+        tag: 'paused:host',
+      }),
+    );
+  } else if (who) {
     shapes.push(
       text(CX, 8.75, t('firewater.pause.waitingFor', { nickname: seatName(kit, view, who) }), {
         size: 0.8,
@@ -500,12 +558,17 @@ function paused({ view, kit }: OverlayInput): Shape[] {
     );
   }
   shapes.push(
-    ...paragraph(CX, 10.3, t('firewater.pause.body'), {
-      size: 0.42,
-      weight: 700,
-      fill: PALETTE.ui.muted,
-      maxWidth: 13.4,
-    }),
+    ...paragraph(
+      CX,
+      10.3,
+      t(view.pausedByHost ? 'firewater.pause.hostBody' : 'firewater.pause.body'),
+      {
+        size: 0.42,
+        weight: 700,
+        fill: PALETTE.ui.muted,
+        maxWidth: 13.4,
+      },
+    ),
   );
   return [group(0, 0, shapes, { tag: 'overlay:paused' })];
 }
@@ -522,11 +585,11 @@ function heartsRow(x: number, y: number, hearts: number, maxHearts: number): Sha
   return shapes;
 }
 
-function cleared({ view, kit, maxHearts, timeMs }: OverlayInput): Shape[] {
+function cleared({ view, kit, maxHearts, timeMs, frame }: OverlayInput): Shape[] {
   const { t } = kit;
   const s = timeMs / 1000;
   const shapes: Shape[] = [
-    veil(0.55),
+    veil(frame, 0.55),
     card(7.5, 2.5, 17, 10.4, PALETTE.ui.gold),
     text(CX, 3.85, t('firewater.summary.clearedTitle'), {
       size: 1.05,
@@ -602,7 +665,7 @@ function cleared({ view, kit, maxHearts, timeMs }: OverlayInput): Shape[] {
   return [group(0, 0, shapes, { tag: 'overlay:cleared' })];
 }
 
-function failed({ view, kit }: OverlayInput): Shape[] {
+function failed({ view, kit, frame }: OverlayInput): Shape[] {
   const { t } = kit;
   const reason = view.outcome?.reason ?? 'time';
   const icon: Shape =
@@ -627,7 +690,7 @@ function failed({ view, kit }: OverlayInput): Shape[] {
           circle(0, 0, 0.07, { fill: PALETTE.ui.danger }),
         ]);
   const shapes: Shape[] = [
-    veil(0.6),
+    veil(frame, 0.6),
     card(8, 2.6, 16, 10.2, PALETTE.ui.danger),
     text(CX, 3.9, t('firewater.summary.failedTitle'), {
       size: 1,
@@ -671,7 +734,7 @@ function failed({ view, kit }: OverlayInput): Shape[] {
   return [group(0, 0, shapes, { tag: 'overlay:failed' })];
 }
 
-function finished({ view, kit, timeMs }: OverlayInput): Shape[] {
+function finished({ view, kit, timeMs, frame }: OverlayInput): Shape[] {
   const { t } = kit;
   const clears = [...view.clears].sort((a, b) => a.levelIndex - b.levelIndex);
   const rowH = Math.min(0.95, 6.4 / Math.max(clears.length, 1));
@@ -680,7 +743,7 @@ function finished({ view, kit, timeMs }: OverlayInput): Shape[] {
   const totalY = rowsTop + rowH * clears.length + 0.85;
   const thanksY = totalY + 1.05;
   const shapes: Shape[] = [
-    veil(0.6),
+    veil(frame, 0.6),
     card(7, 1.8, 18, thanksY + 1 - 1.8, PALETTE.ui.gold),
     text(CX, 3.05, finishedTitle(t, kit.levels, clears), {
       size: 0.92,

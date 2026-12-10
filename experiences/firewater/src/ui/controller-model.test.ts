@@ -146,6 +146,11 @@ describe('phone model', () => {
     expect(view(state({ phase: 'paused', waitingFor: 'p-gone' })).waitingFor).toBeNull();
   });
 
+  it('tells when the host paused the game', () => {
+    expect(view(state({ phase: 'paused', pausedByHost: true })).pausedByHost).toBe(true);
+    expect(view(state({ phase: 'paused', waitingFor: 'p-bia' })).pausedByHost).toBe(false);
+  });
+
   it('builds the button mask of the held pointers', () => {
     expect(maskOf([])).toBe(0);
     expect(maskOf(['left', null, 'jump'])).toBe(BUTTONS.left | BUTTONS.jump);

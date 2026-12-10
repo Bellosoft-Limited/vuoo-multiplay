@@ -11,10 +11,8 @@ import {
   LEVEL_NAME_LENGTH,
   MAX_TIME_LIMIT_SECONDS,
   MIN_TIME_LIMIT_SECONDS,
-  MOVER_KINDS,
   type Cell,
   type CustomLevel,
-  type MoverKind,
 } from '../contracts.js';
 import { createGame, publicStateOf } from '../rules/game.js';
 import {
@@ -32,13 +30,13 @@ import { viewOf } from './interpolation.js';
 import {
   applyTool,
   deviceLabel,
+  endPlacement,
   isTileTool,
   issueBoxes,
   issueText,
   moverBox,
   moverLabel,
-  removeDevice,
-  removeMover,
+  placement,
   setLink,
   setMoverEnd,
   setTimeLimit,
@@ -49,7 +47,8 @@ import {
   type Translate,
 } from './level-editor-model.js';
 import { fitSpace, type Renderer } from './renderer.js';
-import { buildScene, staticLayers, type Layer, type StaticLayers } from './scene.js';
+import { buildScene, staticLayers, type Layer, type Scene, type StaticLayers } from './scene.js';
+import { deviceIconScene, expandIconScene, moverIconScene, toolIconScene } from './tool-icons.js';
 
 export const BOARD_CSS = `
 .fw-editor { display: flex; flex-direction: column; gap: 10px; font: inherit; color: inherit; }
@@ -67,15 +66,21 @@ export const BOARD_CSS = `
 .fw-ed-board[data-expanded='true'] .fw-ed-stage { width: min(100%, calc((100vh - 240px) * 16 / 9));
   align-self: center; }
 .fw-ed-props { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; }
-.fw-ed-expand { margin-left: auto; }
 .fw-ed-props label { display: flex; flex-direction: column; gap: 4px; }
 .fw-ed-props input[type='text'] { min-width: 16em; }
 .fw-ed-props input[type='number'] { width: 9em; }
-.fw-ed-tools { display: flex; flex-wrap: wrap; gap: 6px 14px; }
-.fw-ed-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.fw-ed-group-name { font-size: 0.85em; opacity: 0.75; margin-right: 2px; }
-.fw-ed-tool { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; min-height: 32px; }
-.fw-ed-tool[aria-pressed='true'] { border-color: #2f6fde; box-shadow: inset 0 0 0 2px #2f6fde; }
+.fw-ed-tools { display: flex; flex-wrap: wrap; gap: 10px 14px; }
+.fw-ed-group { display: flex; flex-direction: column; gap: 4px; }
+.fw-ed-group[data-group='edit'] { flex-basis: 100%; }
+.fw-ed-group-name { font-size: 0.85em; opacity: 0.75; }
+.fw-ed-group-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.fw-editor .fw-ed-tool { display: inline-flex; flex-direction: column; align-items: center; justify-content: flex-start;
+  gap: 4px; width: 74px; padding: 6px 3px; font-size: 0.8em; line-height: 1.15; text-align: center; }
+.fw-ed-tool[aria-pressed='true'] { border-color: #2f6fde; box-shadow: inset 0 0 0 2px #2f6fde;
+  background: rgba(47,111,222,0.12); }
+.fw-ed-icon { position: relative; display: block; width: 56px; height: 56px; flex: none; overflow: hidden;
+  border-radius: 6px; background: #141a37; }
+.fw-ed-icon .fw-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .fw-ed-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px;
   border: 1px solid rgba(127,127,127,0.7); flex: none; }
 .fw-ed-help { margin: 0; opacity: 0.85; min-height: 2.8em; }
@@ -89,59 +94,45 @@ export const BOARD_CSS = `
 .fw-ed-row { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
 .fw-ed-row label { display: flex; flex-direction: column; gap: 4px; }
 .fw-ed-row input[type='number'] { width: 6.5em; }
-.fw-ed-links { margin: 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
-.fw-ed-links legend { padding: 0; margin-bottom: 4px; font-size: 0.9em; opacity: 0.8; }
-.fw-ed-links label { display: inline-flex; align-items: center; gap: 6px; }
+.fw-ed-row input[aria-invalid='true'] { border-color: #d93025; outline: 2px solid #d93025; outline-offset: 0; }
 .fw-ed-note { margin: 0; opacity: 0.8; }
 .fw-ed-status p { margin: 0; }
 .fw-ed-issues { margin: 4px 0 0; padding-left: 1.3em; }
 .fw-ed-valid { color: #1e8e3e; }
 `;
 
-const TOOL_GROUPS: readonly { readonly name: FirewaterKey; readonly tools: readonly Tool[] }[] = [
-  { name: 'firewater.editor.group.tiles', tools: TILE_TOOLS },
+const TOOL_GROUPS: readonly {
+  readonly id: string;
+  readonly name: FirewaterKey;
+  readonly tools: readonly Tool[];
+}[] = [
+  { id: 'tiles', name: 'firewater.editor.group.tiles', tools: TILE_TOOLS },
   {
+    id: 'players',
     name: 'firewater.editor.group.players',
     tools: ['fireSpawn', 'waterSpawn', 'fireDoor', 'waterDoor', 'fireGem', 'waterGem'],
   },
-  { name: 'firewater.editor.group.pieces', tools: ['lever', 'button', 'platform', 'gate'] },
-  { name: 'firewater.editor.group.edit', tools: ['select', 'remove'] },
+  {
+    id: 'pieces',
+    name: 'firewater.editor.group.pieces',
+    tools: ['lever', 'button', 'platform', 'gate'],
+  },
+  { id: 'edit', name: 'firewater.editor.group.edit', tools: ['select', 'remove'] },
 ];
-
-/** The colour beside each tool's name, close to how the board draws it. */
-const SWATCH: Readonly<Record<Tool, string>> = {
-  empty: '#0f1430',
-  wall: '#5b6384',
-  oneWay: '#b7bfdc',
-  lava: '#ff6b2c',
-  water: '#2f8cff',
-  acid: '#47d14f',
-  fireSpawn: '#ff7a2f',
-  waterSpawn: '#3aa0ff',
-  fireDoor: '#c2410c',
-  waterDoor: '#1d4ed8',
-  fireGem: '#ff4d3a',
-  waterGem: '#38bdf8',
-  lever: '#e8b923',
-  button: '#e0457b',
-  platform: '#2a3150',
-  gate: '#2a3150',
-  select: 'transparent',
-  remove: 'transparent',
-};
 
 const TOOL_KEYS = (tool: Tool) => `firewater.editor.tool.${tool}` as FirewaterKey;
 const HELP_KEYS = (tool: Tool) => `firewater.editor.help.${tool}` as FirewaterKey;
-const KIND_KEYS: Readonly<Record<MoverKind, FirewaterKey>> = {
-  platform: 'firewater.editor.tool.platform',
-  gate: 'firewater.editor.tool.gate',
-};
 
 /** Marks on top of the level: drawn by the editor only, never in a room. */
 const MARK = {
   grid: 'rgba(255,255,255,0.07)',
   path: 'rgba(255,255,255,0.75)',
   hover: 'rgba(255,255,255,0.85)',
+  /** A piece under the pointer that a click puts there, and one that cannot go there. */
+  free: '#34c759',
+  freeFill: 'rgba(52,199,89,0.18)',
+  blocked: '#ff3b30',
+  blockedFill: 'rgba(255,59,48,0.22)',
   selected: '#ffd400',
   issue: '#ff3b30',
 } as const;
@@ -200,6 +191,15 @@ function labelled(doc: Document, text: string, control: HTMLElement): HTMLLabelE
   return label;
 }
 
+/** A piece drawn in the game's art on a button: a tool, or a piece a lever, button, platform or gate is linked to. */
+interface Icon {
+  readonly host: HTMLElement;
+  readonly renderer: Renderer;
+  scene: Scene;
+  /** Drawn once its box has a size (`drawIcons`). */
+  drawn: boolean;
+}
+
 export function createLevelBoard(doc: Document, options: LevelBoardOptions): LevelBoard {
   const { t, locale } = options;
   const listening = new AbortController();
@@ -215,6 +215,8 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
   let painting = false;
   let lastCell: Cell | null = null;
   let issues: LevelIssue[] = [];
+  /** The size field of the panel refused last (it would break a level rule): red until the next edit. */
+  let refused: 'width' | 'height' | null = null;
 
   const root = el(doc, 'div', 'fw-ed-board');
   root.dataset.testid = 'firewater-editor-board';
@@ -232,10 +234,6 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
   });
   limitInput.dataset.testid = 'firewater-editor-time-limit';
   limitInput.placeholder = t('firewater.editor.timeLimitPlaceholder');
-  // The form is narrow: the board can take the whole window while the creator paints.
-  const expand = button(doc, t('firewater.editor.enlarge'), 'firewater-editor-expand');
-  expand.className = 'fw-ed-expand';
-  expand.setAttribute('aria-pressed', 'false');
   props.append(
     labelled(doc, t('firewater.editor.name'), nameInput),
     labelled(
@@ -243,7 +241,6 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
       t('firewater.editor.timeLimit', { min: MIN_TIME_LIMIT_SECONDS, max: MAX_TIME_LIMIT_SECONDS }),
       limitInput,
     ),
-    expand,
   );
 
   // Tools.
@@ -251,21 +248,47 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
   tools.setAttribute('role', 'toolbar');
   tools.setAttribute('aria-label', t('firewater.editor.tools'));
   const toolButtons = new Map<Tool, HTMLButtonElement>();
+  const toolIcons: Icon[] = [];
+  /** The icons of the panel's links: made again with the panel. */
+  let panelIcons: Icon[] = [];
+
+  function iconOf(scene: Scene, name: string): Icon {
+    const host = el(doc, 'span', 'fw-ed-icon');
+    host.setAttribute('aria-hidden', 'true');
+    host.dataset.icon = name;
+    const iconRenderer = options.createRenderer(doc);
+    iconRenderer.mount(host);
+    return { host, renderer: iconRenderer, scene, drawn: false };
+  }
+
+  // The form is narrow: beside Select and Remove, a button gives the board the whole window while the creator paints.
+  // It is not a tool: the tool in use stays.
+  const expand = button(doc, '', 'firewater-editor-expand');
+  expand.className = 'fw-ed-tool';
+  expand.setAttribute('aria-pressed', 'false');
+  const expandIcon = iconOf(expandIconScene(false), 'expand');
+  const expandLabel = el(doc, 'span', '', t('firewater.editor.enlarge'));
+  expand.append(expandIcon.host, expandLabel);
+  toolIcons.push(expandIcon);
+
   for (const group of TOOL_GROUPS) {
     const box = el(doc, 'div', 'fw-ed-group');
+    box.dataset.group = group.id;
     box.setAttribute('role', 'group');
     box.setAttribute('aria-label', t(group.name));
-    box.append(el(doc, 'span', 'fw-ed-group-name', t(group.name)));
+    const row = el(doc, 'div', 'fw-ed-group-tools');
+    box.append(el(doc, 'span', 'fw-ed-group-name', t(group.name)), row);
     for (const name of group.tools) {
       const node = button(doc, '', `firewater-editor-tool-${name}`);
       node.className = 'fw-ed-tool';
       node.dataset.tool = name;
-      const swatch = el(doc, 'span', 'fw-ed-swatch');
-      swatch.style.background = SWATCH[name];
-      node.append(swatch, el(doc, 'span', '', t(TOOL_KEYS(name))));
+      const icon = iconOf(toolIconScene(name), name);
+      toolIcons.push(icon);
+      node.append(icon.host, el(doc, 'span', '', t(TOOL_KEYS(name))));
       toolButtons.set(name, node);
-      box.append(node);
+      row.append(node);
     }
+    if (group.id === 'edit') row.append(expand);
     tools.append(box);
   }
 
@@ -338,19 +361,26 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
     }
     const selected = selectedBox(current);
     if (selected) shapes.push(outline(selected, MARK.selected, 0.12));
-    if (hover) {
-      const picking = pickEnd === null ? undefined : current.movers[pickEnd];
-      const box = picking
-        ? moverBox(picking, endOf(current, pickEnd ?? 0, hover))
-        : { x: hover[0], y: hover[1], w: 1, h: 1 };
-      shapes.push(outline(box, MARK.hover, 0.08));
-    }
+    if (hover) shapes.push(hoverMark(current, hover));
     return shapes;
   }
 
-  /** Where a platform or gate would move to if the board were clicked at `cell`. */
-  function endOf(current: CustomLevel, index: number, cell: Cell): Cell {
-    return setMoverEnd(current, index, cell).movers[index]?.to ?? cell;
+  /**
+   * What a click under the pointer would take (the piece placed, moved or removed, the tile painted or cleared, the
+   * end of a platform's or gate's way): green where the click does it, red where it would break a level rule or pass
+   * a limit, so a click there does nothing. With Select, or nothing to remove, the cell alone.
+   */
+  function hoverMark(current: CustomLevel, cell: Cell): Shape {
+    const place =
+      pickEnd === null ? placement(current, tool, cell) : endPlacement(current, pickEnd, cell);
+    if (!place) return outline({ x: cell[0], y: cell[1], w: 1, h: 1 }, MARK.hover, 0.08);
+    const { box, free } = place;
+    return rect(box.x, box.y, box.w, box.h, {
+      r: 0.08,
+      fill: free ? MARK.freeFill : MARK.blockedFill,
+      stroke: { color: free ? MARK.free : MARK.blocked, width: 0.14 },
+      tag: free ? 'placement:free' : 'placement:blocked',
+    });
   }
 
   function selectedBox(current: CustomLevel): Box | null {
@@ -386,6 +416,16 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
     renderer.draw({ ...scene, layers });
   }
 
+  /** Draws the icons not drawn yet, once the board is laid out (hidden, they have no size). */
+  function drawIcons(): void {
+    for (const icon of [...toolIcons, ...panelIcons]) {
+      if (icon.drawn || icon.host.clientWidth === 0) continue;
+      icon.renderer.resize();
+      icon.renderer.draw(icon.scene);
+      icon.drawn = true;
+    }
+  }
+
   // -------------------------------------------------------------------------------------------------------------
   // The rest of the board.
 
@@ -406,31 +446,40 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
     }
   }
 
-  function linkBox(
-    legend: string,
-    entries: { label: string; color?: string; checked: boolean; id: string }[],
-  ) {
-    const fieldset = el(doc, 'fieldset', 'fw-ed-links');
-    fieldset.append(el(doc, 'legend', '', legend));
+  /**
+   * The pieces linked to the selected one, as buttons like the tools': each shows its piece in its colours (a lever or
+   * button in its own, a platform or gate striped in those of what moves it) and stays pressed while linked.
+   */
+  function linkButtons(
+    name: string,
+    entries: readonly { id: string; label: string; scene: Scene; linked: boolean }[],
+  ): HTMLElement {
+    const box = el(doc, 'div', 'fw-ed-group');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', name);
+    const row = el(doc, 'div', 'fw-ed-group-tools');
+    box.append(el(doc, 'span', 'fw-ed-group-name', name), row);
     for (const entry of entries) {
-      const box = el(doc, 'input');
-      box.type = 'checkbox';
-      box.checked = entry.checked;
-      box.dataset.link = entry.id;
-      const label = el(doc, 'label');
-      label.append(box);
-      if (entry.color) {
-        const swatch = el(doc, 'span', 'fw-ed-swatch');
-        swatch.style.background = entry.color;
-        label.append(swatch);
-      }
-      label.append(el(doc, 'span', '', entry.label));
-      fieldset.append(label);
+      const node = button(doc, '', `firewater-editor-link-${entry.id}`);
+      node.className = 'fw-ed-tool';
+      node.dataset.link = entry.id;
+      node.setAttribute('aria-pressed', String(entry.linked));
+      const icon = iconOf(entry.scene, entry.id);
+      panelIcons.push(icon);
+      node.append(icon.host, el(doc, 'span', '', entry.label));
+      row.append(node);
     }
-    return fieldset;
+    return box;
   }
 
   function renderPanel(): void {
+    for (const icon of panelIcons) icon.renderer.destroy();
+    panelIcons = [];
+    fillPanel();
+    drawIcons();
+  }
+
+  function fillPanel(): void {
     const current = level;
     const exists =
       selection?.kind === 'mover'
@@ -446,19 +495,14 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
       const index = selection.index;
       const mover = current.movers[index];
       if (!mover) return;
-      const kind = el(doc, 'select');
-      kind.dataset.control = 'kind';
-      for (const option of MOVER_KINDS) {
-        const node = el(doc, 'option', '', t(KIND_KEYS[option]));
-        node.value = option;
-        kind.append(node);
-      }
-      kind.value = mover.kind;
       const size = { min: MOVER_SIZE_MIN, max: MOVER_SIZE_MAX, step: 1 };
       const width = numberInput(doc, mover.size[0], size);
       width.dataset.control = 'width';
       const height = numberInput(doc, mover.size[1], size);
       height.dataset.control = 'height';
+      for (const input of [width, height]) {
+        if (input.dataset.control === refused) input.setAttribute('aria-invalid', 'true');
+      }
       const speed = numberInput(doc, mover.speed, {
         min: MOVER_SPEED_MIN,
         max: MOVER_SPEED_MAX,
@@ -467,18 +511,11 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
       speed.dataset.control = 'speed';
       const pick = button(doc, t('firewater.editor.pickEnd'), 'firewater-editor-pick-end');
       pick.dataset.control = 'pick';
-      const remove = button(
-        doc,
-        t('firewater.editor.removePiece'),
-        'firewater-editor-remove-piece',
-      );
-      remove.dataset.control = 'remove';
       const [fx, fy] = mover.from;
       const [tx, ty] = mover.to;
       const distance = Math.abs(tx - fx) + Math.abs(ty - fy);
       const row = el(doc, 'div', 'fw-ed-row');
       row.append(
-        labelled(doc, t('firewater.editor.kind'), kind),
         labelled(doc, t('firewater.editor.width'), width),
         labelled(doc, t('firewater.editor.height'), height),
         labelled(
@@ -488,7 +525,7 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
         ),
       );
       const actions = el(doc, 'div', 'fw-ed-row');
-      actions.append(pick, remove);
+      actions.append(pick);
       panel.replaceChildren(
         el(doc, 'h4', '', moverLabel(t, current, index)),
         row,
@@ -502,13 +539,13 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
         ),
         current.devices.length === 0
           ? el(doc, 'p', 'fw-ed-note', t('firewater.editor.noDevices'))
-          : linkBox(
+          : linkButtons(
               t('firewater.editor.movedBy'),
               current.devices.map((device, deviceIndex) => ({
                 id: device.id,
                 label: deviceLabel(t, current, deviceIndex),
-                color: linkColor(deviceIndex),
-                checked: mover.triggeredBy.includes(device.id),
+                scene: deviceIconScene(current, deviceIndex),
+                linked: mover.triggeredBy.includes(device.id),
               })),
             ),
         actions,
@@ -518,8 +555,6 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
     const index = selection.index;
     const device = current.devices[index];
     if (!device) return;
-    const remove = button(doc, t('firewater.editor.removePiece'), 'firewater-editor-remove-piece');
-    remove.dataset.control = 'remove';
     const heading = el(doc, 'h4');
     const swatch = el(doc, 'span', 'fw-ed-swatch');
     swatch.style.background = linkColor(index);
@@ -528,15 +563,15 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
       heading,
       current.movers.length === 0
         ? el(doc, 'p', 'fw-ed-note', t('firewater.editor.noMovers'))
-        : linkBox(
+        : linkButtons(
             t('firewater.editor.drives'),
             current.movers.map((mover, moverIndex) => ({
               id: String(moverIndex),
               label: moverLabel(t, current, moverIndex),
-              checked: mover.triggeredBy.includes(device.id),
+              scene: moverIconScene(current, moverIndex),
+              linked: mover.triggeredBy.includes(device.id),
             })),
           ),
-      remove,
     );
   }
 
@@ -573,6 +608,7 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
 
   /** An edit of the level: checks, panel and drawing follow, and the owner hears of it. */
   function commit(next: CustomLevel): void {
+    refused = null;
     level = next;
     issues = validateLevel(next);
     if (selection?.kind === 'mover' && !next.movers[selection.index]) selection = null;
@@ -597,7 +633,8 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
   function use(cell: Cell): void {
     if (!level) return;
     const edit = applyTool(level, tool, cell);
-    if (!edit) return;
+    // A click that would break a level rule is red under the pointer already: it does nothing.
+    if (!edit || edit.blocked) return;
     if (edit.selection !== undefined) selection = edit.selection;
     if (edit.pickEnd !== undefined) pickEnd = edit.pickEnd;
     if (edit.level === level) render();
@@ -612,13 +649,16 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
       if (!cell) return;
       event.preventDefault();
       if (pickEnd !== null) {
-        const index = pickEnd;
+        // An end whose way breaks a rule is red under the pointer: the click does nothing, and the choice goes on.
+        const next = setMoverEnd(level, pickEnd, cell);
+        if (next === level) return;
         pickEnd = null;
-        commit(setMoverEnd(level, index, cell));
+        commit(next);
         return;
       }
       use(cell);
-      if (isTileTool(tool)) {
+      // The tiles paint, and Remove removes, along a drag.
+      if (isTileTool(tool) || tool === 'remove') {
         painting = true;
         lastCell = cell;
         try {
@@ -694,7 +734,10 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
   function setExpanded(expanded: boolean): void {
     root.dataset.expanded = String(expanded);
     expand.setAttribute('aria-pressed', String(expanded));
-    expand.textContent = t(expanded ? 'firewater.editor.shrink' : 'firewater.editor.enlarge');
+    expandLabel.textContent = t(expanded ? 'firewater.editor.shrink' : 'firewater.editor.enlarge');
+    expandIcon.scene = expandIconScene(expanded);
+    expandIcon.host.dataset.icon = expanded ? 'shrink' : 'expand';
+    expandIcon.drawn = false;
     renderer.resize();
     draw();
   }
@@ -738,23 +781,20 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
       const current = level;
       const target = event.target;
       if (!current || !selection || !(target instanceof HTMLElement)) return;
-      if (target instanceof HTMLInputElement && target.type === 'checkbox') {
-        const link = target.dataset.link ?? '';
-        if (selection.kind === 'mover') {
-          commit(setLink(current, selection.index, link, target.checked));
-        } else {
-          const device = current.devices[selection.index];
-          if (device) commit(setLink(current, Number(link), device.id, target.checked));
-        }
-        return;
-      }
       if (selection.kind !== 'mover') return;
       const control = target.dataset.control;
       const value = (target as HTMLInputElement | HTMLSelectElement).value;
-      if (control === 'kind' && (MOVER_KINDS as readonly string[]).includes(value)) {
-        commit(updateMover(current, selection.index, { kind: value as MoverKind }));
-      } else if (control === 'width' || control === 'height' || control === 'speed') {
-        commit(updateMover(current, selection.index, { [control]: Number(value) }));
+      if (control === 'width' || control === 'height' || control === 'speed') {
+        const next = updateMover(current, selection.index, { [control]: Number(value) });
+        if (next !== current) {
+          commit(next);
+        } else {
+          // Refused (it would break a level rule, such as covering another piece): the field keeps its size, in red.
+          refused = control === 'speed' ? null : control;
+          renderPanel();
+        }
+        // The panel was made again: the focus stays on the same field.
+        panel.querySelector<HTMLElement>(`[data-control="${control}"]`)?.focus();
       }
     },
     { signal },
@@ -765,20 +805,30 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
     (event) => {
       const current = level;
       const target =
-        event.target instanceof Element ? event.target.closest('[data-control]') : null;
+        event.target instanceof Element
+          ? event.target.closest('[data-control], [data-link]')
+          : null;
       if (!current || !selection || !(target instanceof HTMLButtonElement)) return;
+      const link = target.dataset.link;
+      if (link !== undefined) {
+        // A link button toggles the link between the selected piece and its own.
+        const linked = target.getAttribute('aria-pressed') !== 'true';
+        if (selection.kind === 'mover') {
+          commit(setLink(current, selection.index, link, linked));
+        } else {
+          const device = current.devices[selection.index];
+          if (device) commit(setLink(current, Number(link), device.id, linked));
+        }
+        // The panel was made again: the focus stays on the same button.
+        [...panel.querySelectorAll<HTMLElement>('[data-link]')]
+          .find((node) => node.dataset.link === link)
+          ?.focus();
+        return;
+      }
       if (target.dataset.control === 'pick' && selection.kind === 'mover') {
         pickEnd = selection.index;
         renderTools();
         draw();
-      } else if (target.dataset.control === 'remove') {
-        const removed =
-          selection.kind === 'mover'
-            ? removeMover(current, selection.index)
-            : removeDevice(current, selection.index);
-        selection = null;
-        pickEnd = null;
-        commit(removed);
       }
     },
     { signal },
@@ -790,9 +840,11 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
       ? new win.ResizeObserver(() => {
           renderer.resize();
           draw();
+          drawIcons();
         })
       : null;
   observer?.observe(stage);
+  observer?.observe(tools);
 
   return {
     root,
@@ -806,12 +858,14 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
       }
       level = next;
       issues = validateLevel(next);
+      drawIcons();
       render();
     },
     destroy() {
       observer?.disconnect();
       listening.abort();
       renderer.destroy();
+      for (const icon of [...toolIcons, ...panelIcons]) icon.renderer.destroy();
       root.remove();
     },
   };

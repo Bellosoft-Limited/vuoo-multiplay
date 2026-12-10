@@ -87,6 +87,8 @@ export interface Game {
   tick: number;
   /** Tick at which the running 3-2-1 ends; `null` outside `countdown`. */
   countdownEndTick: number | null;
+  /** The host paused the level (Pause): it stays in `paused` until the host resumes it, even with everyone online. */
+  pausedByHost: boolean;
   /** Steps played since "go" in this attempt: the clock and the level time. */
   playedSteps: number;
   timeLimitMs: number;
@@ -153,6 +155,7 @@ function resetLevel(game: Game, levelIndex: number): void {
   for (const element of ELEMENTS) forgetInput(game, element);
   game.outcome = null;
   game.countdownEndTick = null;
+  game.pausedByHost = false;
 }
 
 /** A game in the lobby of `setup.startLevelIndex`, with nobody in the room. */
@@ -169,6 +172,7 @@ export function createGame(setup: GameSetup): Game {
     attempt: 0,
     tick: 0,
     countdownEndTick: null,
+    pausedByHost: false,
     playedSteps: 0,
     timeLimitMs: levelTimeLimitMs(level, setup.timeLimitSeconds),
     world: createWorld(level),
@@ -219,7 +223,7 @@ function beginCountdown(game: Game, events: GameEvent[]): void {
   setPhase(game, 'countdown', events);
 }
 
-/** A level in its countdown or in play freezes: simulation and clock stop until everyone is back. */
+/** A level in its countdown or in play freezes: simulation and clock stop until everyone is back and the host resumes. */
 function pause(game: Game, events: GameEvent[]): void {
   if (game.phase !== 'countdown' && game.phase !== 'playing') return;
   game.countdownEndTick = null;
@@ -304,6 +308,39 @@ export function playLevel(game: Game, levelIndex: number): ActionResult {
   return { ok: true, events: setUpLevel(game, levelIndex, again ? game.attempt + 1 : 1) };
 }
 
+/** Previous level: the level before this one, as Play level plays it; the first level has none. */
+export function previousLevel(game: Game): ActionResult {
+  if (game.levelIndex === 0) return refuse('no level before the first');
+  return playLevel(game, game.levelIndex - 1);
+}
+
+/**
+ * Pause: a level in its countdown, in play or already waiting for a player freezes until the host resumes it (Resume).
+ * Refused in any other phase and when the host already paused it.
+ */
+export function pauseLevel(game: Game): ActionResult {
+  if (game.phase !== 'countdown' && game.phase !== 'playing' && game.phase !== 'paused') {
+    return refuse('pause outside countdown, playing and paused');
+  }
+  if (game.pausedByHost) return refuse('level already paused by the host');
+  const events: GameEvent[] = [];
+  game.pausedByHost = true;
+  pause(game, events);
+  return { ok: true, events };
+}
+
+/**
+ * Resume: the level the host paused carries on with a 3-2-1 where it stopped; while a seated player is offline it keeps
+ * waiting for them. Refused unless the host paused it.
+ */
+export function resumeLevel(game: Game): ActionResult {
+  if (!game.pausedByHost) return refuse('level not paused by the host');
+  const events: GameEvent[] = [];
+  game.pausedByHost = false;
+  if (offlineSeat(game) === null) beginCountdown(game, events);
+  return { ok: true, events };
+}
+
 /** Restart level: from any phase but the lobby, with both roles seated; from `finished` it replays the last level. */
 export function restartLevel(game: Game): ActionResult {
   if (game.phase === 'lobby') return refuse('no level to restart in the lobby');
@@ -319,7 +356,8 @@ export function restartLevel(game: Game): ActionResult {
 /**
  * A participant joined or reconnected. A known seat is kept and its `seq` forgotten (a new connection may be a
  * reloaded phone, whose sender counts from 1 again); a newcomer takes the first free role, Fire then Water, or waits
- * without one. Once every seated player is online, a paused level resumes with a 3-2-1 where it stopped.
+ * without one. Once every seated player is online, a paused level resumes with a 3-2-1 where it stopped, unless the host
+ * paused it.
  */
 export function connectParticipant(
   game: Game,
@@ -338,7 +376,9 @@ export function connectParticipant(
     }
   }
   const events: GameEvent[] = [];
-  if (game.phase === 'paused' && offlineSeat(game) === null) beginCountdown(game, events);
+  if (game.phase === 'paused' && !game.pausedByHost && offlineSeat(game) === null) {
+    beginCountdown(game, events);
+  }
   return events;
 }
 
@@ -556,6 +596,7 @@ export function publicStateOf(game: Game): FirewaterPublicState {
   return {
     phase: game.phase,
     levelIndex: game.levelIndex,
+    levelNumber: game.levelIndex + 1,
     attempt: game.attempt,
     tick: game.tick,
     countdownEndTick: game.countdownEndTick,
@@ -571,6 +612,7 @@ export function publicStateOf(game: Game): FirewaterPublicState {
     gems: [...world.gems],
     doorsOpen: { fire: world.doorsOpen.fire, water: world.doorsOpen.water },
     waitingFor: game.phase === 'paused' ? offlineSeat(game) : null,
+    pausedByHost: game.pausedByHost,
     outcome: game.outcome === null ? null : { ...game.outcome },
     clears: game.clears.map((entry) => ({ ...entry })),
   };

@@ -5,10 +5,10 @@ import type { Locale } from '@vuoo/i18n';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { catalogs, LEVEL_NAME_KEYS } from '../catalogs.js';
-import { CUSTOM_LEVELS, type CustomLevel } from '../contracts.js';
+import { CUSTOM_LEVELS, GRID_W, type CustomLevel } from '../contracts.js';
 import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
 import { editors } from './editors.js';
-import { blankLevel } from './level-editor-model.js';
+import { blankLevel, TOOLS } from './level-editor-model.js';
 import { mountLevelsEditor } from './level-editor.js';
 import type { Renderer } from './renderer.js';
 import type { Scene } from './scene.js';
@@ -178,6 +178,44 @@ describe('level editor', () => {
     expect(q('firewater-levels-summary').hidden).toBe(true);
   });
 
+  it('shows each tool as its piece in the game’s art above its name, drawn once the board has a size', () => {
+    const fake = fakeRenderer();
+    const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    // The test DOM lays nothing out: the icons' boxes get the size they have on screen.
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.classList.contains('fw-ed-icon') ? 56 : 0;
+      },
+    });
+    try {
+      const h = harness({ value: [blankLevel('custom-1', 'One'), blankLevel('custom-2', 'Two')] });
+      mount(h, fake.renderer);
+      const icons = () => fake.scenes.filter((scene) => scene.width < GRID_W);
+      // One per tool, and Enlarge's.
+      expect(icons()).toHaveLength(TOOLS.length + 1);
+      q('firewater-levels-select-1').click();
+      expect(icons()).toHaveLength(TOOLS.length + 1);
+      // The panel's links show each piece in its colours.
+      tool('lever');
+      clickCell([6, 15]);
+      tool('platform');
+      clickCell([20, 15]);
+      clickCell([20, 9]);
+      const tags = () => icons().map((scene) => scene.layers[0]?.shapes[0]?.tag);
+      expect(tags()).toContain('device-icon:0');
+      tool('select');
+      clickCell([6, 15]);
+      expect(tags()).toContain('mover-icon:0');
+    } finally {
+      if (own) Object.defineProperty(HTMLElement.prototype, 'clientWidth', own);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+    }
+    const acid = q('firewater-editor-tool-acid');
+    expect(acid.querySelector('[data-icon="acid"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(acid.textContent).toBe(t('firewater.editor.tool.acid'));
+  });
+
   it('paints tiles by dragging over the board', () => {
     const h = harness({ value: [blankLevel('custom-1', 'Mine')] });
     mount(h);
@@ -189,6 +227,108 @@ describe('level editor', () => {
     pointer('pointerup', [10, 16]);
     pointer('pointermove', [12, 16]);
     expect(h.last()?.[0]?.tiles[16]?.slice(7, 13)).toBe('#LLL##');
+  });
+
+  it('removes pieces and then the tiles under them by clicking or dragging with Remove', () => {
+    const h = harness({ value: [blankLevel('custom-1', 'Mine')] });
+    mount(h);
+    tool('fireGem');
+    clickCell([9, 15]);
+    tool('remove');
+    expect(text('firewater-editor-help')).toBe(t('firewater.editor.help.remove'));
+    pointer('pointerdown', [8, 15]);
+    pointer('pointermove', [9, 15]);
+    pointer('pointermove', [9, 16]);
+    pointer('pointermove', [10, 16]);
+    pointer('pointerup', [10, 16]);
+    pointer('pointermove', [12, 16]);
+    expect(h.last()?.[0]?.gems).toEqual([]);
+    expect(h.last()?.[0]?.tiles[16]?.slice(8, 13)).toBe('#..##');
+  });
+
+  it('shows a piece under the pointer in green where it can go and in red where it cannot', () => {
+    const h = harness({ value: [blankLevel('custom-1', 'Mine')] });
+    const fake = fakeRenderer();
+    mount(h, fake.renderer);
+    const mark = () =>
+      fake.scenes
+        .filter((scene) => scene.layers.some((layer) => layer.name === 'overlays'))
+        .at(-1)
+        ?.layers.find((layer) => layer.name === 'overlays')
+        ?.shapes.find((shape) => shape.tag?.startsWith('placement:'));
+    tool('lever');
+    pointer('pointermove', [15, 12]);
+    // In the air: a lever needs ground below.
+    expect(mark()).toMatchObject({ tag: 'placement:blocked', x: 15, y: 12, w: 1, h: 1 });
+    clickCell([15, 12]);
+    expect(h.changes).toEqual([]);
+    clickCell([15, 15]);
+    const placed = h.last();
+    tool('platform');
+    pointer('pointermove', [14, 15]);
+    expect(mark()).toMatchObject({ tag: 'placement:blocked', x: 14, y: 15, w: 3, h: 1 });
+    // A click there does nothing, and says nothing: the red box is the answer.
+    clickCell([14, 15]);
+    expect(h.last()).toBe(placed);
+    expect(text('firewater-editor-help')).toBe(t('firewater.editor.help.platform'));
+    pointer('pointermove', [11, 12]);
+    expect(mark()).toMatchObject({ tag: 'placement:free', x: 11, y: 12, w: 3, h: 1 });
+    clickCell([11, 12]);
+    expect(h.last()?.[0]?.movers[0]).toMatchObject({ from: [11, 12], size: [3, 1] });
+    // A door takes its tile and the one above; a gem goes nowhere on the platform.
+    tool('fireDoor');
+    pointer('pointermove', [20, 15]);
+    expect(mark()).toMatchObject({ tag: 'placement:free', x: 20, y: 14, w: 1, h: 2 });
+    tool('fireGem');
+    pointer('pointermove', [12, 12]);
+    expect(mark()).toMatchObject({ tag: 'placement:blocked', x: 12, y: 12, w: 1, h: 1 });
+    // A tile too: not on a piece, nor above a start.
+    tool('wall');
+    pointer('pointermove', [5, 5]);
+    expect(mark()).toMatchObject({ tag: 'placement:free', x: 5, y: 5 });
+    pointer('pointermove', [2, 14]);
+    expect(mark()).toMatchObject({ tag: 'placement:blocked', x: 2, y: 14 });
+    // The end of the platform's way: not over a door.
+    tool('select');
+    clickCell([12, 12]);
+    q('firewater-editor-pick-end').click();
+    pointer('pointermove', [GRID_W - 1, 14]);
+    expect(mark()).toMatchObject({ tag: 'placement:free', x: GRID_W - 3, y: 12 });
+    tool('platform');
+    clickCell([5, 14]);
+    pointer('pointermove', [GRID_W - 1, 14]);
+    expect(mark()).toMatchObject({ tag: 'placement:blocked', x: GRID_W - 3, y: 14 });
+    const before = h.last();
+    clickCell([GRID_W - 1, 14]);
+    expect(h.last()).toBe(before);
+    expect(q('firewater-editor-help').dataset.picking).toBe('true');
+    // Select shows the cell alone.
+    tool('select');
+    pointer('pointermove', [5, 5]);
+    expect(mark()).toBeUndefined();
+  });
+
+  it('keeps a platform’s size, its field in red, when growing would cover another piece', () => {
+    const h = harness({ value: [blankLevel('custom-1', 'Mine')] });
+    mount(h);
+    tool('fireGem');
+    clickCell([15, 12]);
+    tool('platform');
+    clickCell([11, 12]);
+    const width = () => {
+      const input =
+        q('firewater-editor-panel').querySelector<HTMLInputElement>('[data-control="width"]');
+      if (!input) throw new Error('no width');
+      return input;
+    };
+    change(width(), '5');
+    expect(h.last()?.[0]?.movers[0]?.size).toEqual([3, 1]);
+    expect(width().value).toBe('3');
+    expect(width().getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(width());
+    change(width(), '4');
+    expect(h.last()?.[0]?.movers[0]?.size).toEqual([4, 1]);
+    expect(width().hasAttribute('aria-invalid')).toBe(false);
   });
 
   it('places a lever and a platform, sets where the platform moves to and links them', () => {
@@ -204,19 +344,64 @@ describe('level editor', () => {
     );
     clickCell([20, 9]);
     expect(h.last()?.[0]?.movers[0]).toMatchObject({ from: [20, 15], to: [20, 9] });
-    const link =
-      q('firewater-editor-panel').querySelector<HTMLInputElement>('[data-link="lever-1"]');
-    if (!link) throw new Error('no link');
-    change(link, true);
+    // "Moved by": a button per lever or button, pressed while linked; the focus stays on it.
+    const lever = q('firewater-editor-link-lever-1');
+    expect(lever.textContent).toBe('Lever 1');
+    expect(lever.getAttribute('aria-pressed')).toBe('false');
+    lever.click();
     expect(h.last()?.[0]?.movers[0]?.triggeredBy).toEqual(['lever-1']);
+    expect(q('firewater-editor-link-lever-1').getAttribute('aria-pressed')).toBe('true');
+    expect(document.activeElement).toBe(q('firewater-editor-link-lever-1'));
+    // "Moves", from the lever: a button per platform or gate.
+    tool('select');
+    clickCell([6, 15]);
+    const platform = q('firewater-editor-link-0');
+    expect(platform.textContent).toBe('Platform 1');
+    expect(platform.getAttribute('aria-pressed')).toBe('true');
+    platform.click();
+    expect(h.last()?.[0]?.movers[0]?.triggeredBy).toEqual([]);
+    q('firewater-editor-link-0').click();
+    expect(h.last()?.[0]?.movers[0]?.triggeredBy).toEqual(['lever-1']);
+    clickCell([20, 15]);
     const speed =
       q('firewater-editor-panel').querySelector<HTMLInputElement>('[data-control="speed"]');
     if (!speed) throw new Error('no speed');
     change(speed, '3.2');
     expect(h.last()?.[0]?.movers[0]?.speed).toBe(3);
-    q('firewater-editor-remove-piece').click();
+    // A platform stays a platform: the panel has no kind to change.
+    expect(q('firewater-editor-panel').querySelector('select')).toBeNull();
+    // Pieces go with the Remove tool, not from the panel.
+    expect(document.querySelector('[data-testid="firewater-editor-remove-piece"]')).toBeNull();
+    tool('remove');
+    clickCell([20, 15]);
     expect(h.last()?.[0]?.movers).toEqual([]);
     expect(q('firewater-editor-panel').hidden).toBe(true);
+  });
+
+  it('enlarges the board from a button beside Select and Remove, which is no tool', () => {
+    const h = harness({ value: [blankLevel('custom-1', 'Mine')] });
+    mount(h);
+    const expand = q('firewater-editor-expand');
+    expect(expand.closest('[data-group="edit"]')).not.toBeNull();
+    const row = [...(expand.parentElement?.children ?? [])] as HTMLElement[];
+    expect(row.map((node) => node.dataset.testid)).toEqual([
+      'firewater-editor-tool-select',
+      'firewater-editor-tool-remove',
+      'firewater-editor-expand',
+    ]);
+    expect(expand.querySelector('[data-icon="expand"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(expand.textContent).toBe(t('firewater.editor.enlarge'));
+    expect(expand.getAttribute('aria-pressed')).toBe('false');
+    tool('lava');
+    expand.click();
+    expect(expand.getAttribute('aria-pressed')).toBe('true');
+    expect(expand.textContent).toBe(t('firewater.editor.shrink'));
+    expect(expand.querySelector('[data-icon="shrink"]')).not.toBeNull();
+    // The tool in use stays.
+    expect(q('firewater-editor-tool-lava').getAttribute('aria-pressed')).toBe('true');
+    expand.click();
+    expect(expand.textContent).toBe(t('firewater.editor.enlarge'));
+    expect(q('firewater-editor-board').dataset.expanded).toBe('false');
   });
 
   it('cancels choosing where a platform moves to with Escape, then leaves the enlarged board', () => {
@@ -238,10 +423,10 @@ describe('level editor', () => {
   });
 
   it('lists the broken rules of the level and marks the level in the list', () => {
-    const h = harness({ value: [blankLevel('custom-1', 'Mine')] });
+    // The editor refuses a start in the air; a level from elsewhere (imported, saved before) may have one.
+    const broken = { ...blankLevel('custom-1', 'Mine'), spawns: { fire: [2, 15], water: [9, 7] } };
+    const h = harness({ value: [broken] });
     mount(h);
-    tool('waterSpawn');
-    clickCell([9, 7]);
     expect(issueCodes()).toEqual(['NO_GROUND']);
     expect(q('firewater-levels-row-0').dataset.valid).toBe('false');
     expect(text('firewater-levels-summary')).toContain(
@@ -251,6 +436,9 @@ describe('level editor', () => {
     name.value = '  ';
     name.dispatchEvent(new Event('input', { bubbles: true }));
     expect(issueCodes()).toEqual(['NAME_MISSING', 'NO_GROUND']);
+    tool('waterSpawn');
+    clickCell([6, 15]);
+    expect(issueCodes()).toEqual(['NAME_MISSING']);
   });
 
   it('adds new and built-in levels, reorders them and removes them', () => {

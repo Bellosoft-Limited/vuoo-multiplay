@@ -267,6 +267,16 @@ describe('Fire x Water phone', () => {
       expect(text(q('firewater-banner'))).toContain('Waiting for Bia…');
     });
 
+    it('paused by the host: says so until the host resumes', () => {
+      const game = harness(state({ phase: 'paused', attempt: 1, pausedByHost: true }));
+      mount(document.body, game.context);
+      expect(root()?.dataset.screen).toBe('paused');
+      expect(text(q('firewater-banner'))).toContain('The host paused the level');
+      expect(text(q('firewater-banner'))).toContain(
+        'The level carries on when the host resumes it.',
+      );
+    });
+
     it('cleared: the level summary with its time and the hearts each player has left', () => {
       const shared = PLAYING();
       const game = harness(

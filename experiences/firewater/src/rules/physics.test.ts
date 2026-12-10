@@ -141,6 +141,7 @@ describe('standing, running and jumping', () => {
   });
 
   it('treats the grid edges as solid', () => {
+    // The level rules keep the border wall (OPEN_BORDER); the physics does not count on it.
     const paint = Array.from({ length: FLOOR_Y - 1 }, (_, i) => ({
       at: [0, i + 1] as [number, number],
       tiles: '.',
@@ -151,7 +152,8 @@ describe('standing, running and jumping', () => {
         tiles: '.',
       })),
     );
-    const target = level({ paint });
+    const target = testLevel({ paint });
+    expect(validateLevel(target).map((issue) => issue.code)).toEqual(['OPEN_BORDER']);
     const world = createWorld(target);
     run(target, world, 300, { fire: LEFT, water: RIGHT });
     expect(world.characters.fire.x).toBe(0);

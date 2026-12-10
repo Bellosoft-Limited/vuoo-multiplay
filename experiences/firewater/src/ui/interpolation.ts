@@ -56,6 +56,7 @@ export interface ViewState {
   readonly gems: readonly boolean[];
   readonly doorsOpen: FirewaterPublicState['doorsOpen'];
   readonly waitingFor: string | null;
+  readonly pausedByHost: boolean;
   readonly outcome: OutcomeWire | null;
   readonly clears: readonly ClearWire[];
 }
@@ -101,6 +102,7 @@ export function viewOf(
     gems: state.gems,
     doorsOpen: state.doorsOpen,
     waitingFor: state.waitingFor,
+    pausedByHost: state.pausedByHost,
     outcome: state.outcome,
     clears: state.clears,
   };

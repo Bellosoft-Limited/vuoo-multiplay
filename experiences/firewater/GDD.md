@@ -41,13 +41,14 @@ Pillars:
 | Package / folder      | `@vuoo/firewater` / `experiences/firewater`; CSS prefix `fw-`                                |
 | Title                 | "Fire x Water" in both locales                                                               |
 | Presentation          | `{ display: 'required', creator: 'display' }`; no single-device (`none`) version in the MVP  |
-| Capabilities          | `multiplayer`, `controller` (no `pause`: the freeze on disconnect is the game's own phase, §3) |
+| Capabilities          | `multiplayer`, `controller` (no `pause`: the game freezes in its own Paused phase, for a disconnect or the host's Pause, §3) |
 | Catalog               | `players: { min: 2, max: 2 }`, `order: 50`, `visibility: 'listed'`, `locales: ['pt-BR', 'en-GB']` |
-| Host actions          | Start level; Next level; Restart level (with confirmation); Play level, with a list of the room's levels (§3, ADR-0020); the platform offers them in the room settings and in Game controls on the creator's big screen |
+| Host actions          | Start level; Pause level; Resume level; Previous level; Next level; Restart level (with confirmation); Play level, with a list of the room's levels (§3, ADR-0020); the platform offers them in the room settings and in Game controls on the creator's big screen |
 | Phone shows the level | No (`SHARED_ON_PHONE = false`)                                                               |
 
 **Seats and roles.** The first player to join is Fire, the second is Water; there is no swap. A third join is
-refused by the platform (`ROOM_FULL`). A player keeps their role across reconnection. A player who leaves frees their
+refused by the platform (`ROOM_FULL`); with exactly two players (`players` 2–2), the room form asks for no participant
+limit and the room is created for 2. A player keeps their role across reconnection. A player who leaves frees their
 role: a participant already waiting without a role takes it at once, otherwise the next to join does. The creator
 watches on the big screen and holds no seat.
 
@@ -59,6 +60,8 @@ LOBBY ──Start level──▶ COUNTDOWN ──3 s──▶ PLAYING ──both
                                              └──3rd death or clock at 0──▶ FAILED
 
 any phase ──Play level N──▶ COUNTDOWN of level N (both players here), else LOBBY of level N
+any phase ──Previous level──▶ the same, for the level before the current one
+COUNTDOWN or PLAYING ──Pause level──▶ PAUSED ──Resume level──▶ COUNTDOWN (3-2-1, where it stopped)
 ```
 
 - **Lobby.** The room opens here, at `startLevel`. The big screen shows the level, the join QR Code (large) and the
@@ -73,14 +76,21 @@ any phase ──Play level N──▶ COUNTDOWN of level N (both players here), 
   (replays the last level), plays a level, or uses the platform's room restart (back to the lobby at
   `startLevel`).
 - **Play level** (host): the host picks one of the room's levels from a list ("Level 3: The Crossing", or a custom
-  level under its own name) and plays it, from any phase; no level waits for the ones before it to be cleared. With both roles seated and online, the level starts from its countdown with the level reset, full hearts
+  level under its own name; the list shows the level being played until the host picks another) and plays it, from
+  any phase; no level waits for the ones before it to be cleared. With both roles seated and online, the level starts from its countdown with the level reset, full hearts
   and a fresh clock (the same level again is a new attempt); otherwise its lobby opens and waits for the players.
   The clears so far stay for the final summary.
+- **Previous level** (host): plays the level before the current one, as Play level does; refused on the first level.
 - **Restart level** (host, with confirmation): from any phase except the lobby, back to the countdown of the same
   level with the level reset, full hearts and a fresh clock. If a player is offline, the restarted level waits in
   Paused. With a role empty, Restart level is refused (`COMMAND_NOT_ALLOWED`).
 - **Paused.** A player disconnecting during Countdown or Playing freezes the level: simulation and clock stop, and
   the big screen shows "Waiting for <nickname>…". On reconnection a 3-2-1 countdown resumes it where it stopped.
+- **Pause level** (host): freezes a level in Countdown or Playing the same way, and the screens say the host paused
+  it. It stays paused until **Resume level** (host), even with everyone online; Resume level then carries on with a
+  3-2-1 where it stopped, or keeps waiting for a player still offline. Pause level is also accepted while the level
+  waits for a player, so it does not resume on their return. Start, Restart, Play or Previous level, and a player
+  leaving, end the host's pause.
 - **A player leaves** (left the room, or 60 s offline, the platform's reconnection window):
   - during Countdown, Playing, Paused or Failed: the level is abandoned and the game returns to the lobby on the
     same level;
@@ -246,6 +256,8 @@ check refuses a custom level at room creation with `INVALID_CONFIGURATION` and t
 editor (§7) says it in the creator's language and marks it on the board:
 
 - exactly 18 rows of 32 characters, all from the legend;
+- the border is wall all round, as in the built-in levels: the top and bottom rows and the first and last columns
+  (`OPEN_BORDER`, one issue for the whole border; the editor marks each gap);
 - exactly one spawn and one door per element, each on an empty cell with an empty cell above and solid or one-way
   ground below; none in a pool or on a mover's path;
 - 0–20 gems per element, each on an empty cell;
@@ -253,6 +265,9 @@ editor (§7) says it in the creator's language and marks it on the board:
   cells with ground below;
 - mover `size` 1–8 tiles per side, `from` and `to` on the same row or column, the whole box inside the grid along
   its path, `speed` 0.5–8 tiles/s;
+- no two pieces on the same tile: a spawn, a door (its tile and the one above), a gem, a device and a mover's box
+  where it starts (`OVERLAP`, naming the piece that was there first). A spawn or door on a mover's box is already
+  "on a mover's path"; a gem or a device on its path is allowed, as the mover passes by;
 - `timeLimitSeconds`, when present, 60–600.
 
 Not checked: whether a level can be solved. Playtests cover that for the built-in levels; a creator checks their
@@ -280,20 +295,28 @@ The exact layouts are drawn during implementation and reviewed in playtests (O2)
 
 ### Big screen (`ui/display.ts`)
 
-- Full-screen canvas with the level scaled to fit 16:9. Dark stone background, tiles, pools (lava with bubbles,
-  water with waves, acid green and bubbling), levers and buttons (each in its own colour), movers (platforms and
-  gates alike: a steel block striped in the colours of the levers and buttons that drive it, with a light per device
+- Full-screen canvas with the level in a frame of wall, one row above it and one column at each side (34 × 19 tiles,
+  about 16:9), scaled to fit. Dark stone background, tiles, pools (lava with bubbles,
+  water with waves, acid green and bubbling), levers and buttons (each in its own colour, on the lever's ball and the
+  button's cap; drawn 1.3 times their tile, whole, so their colour reads at a glance, a lever rising a little above its
+  tile), movers (platforms and gates alike: a steel block with a few wide diagonal stripes, about 3
+  on a new platform and 2 or 3 on a new gate, in the colours of the levers and buttons that drive it, narrower only
+  when more of them drive it than there are stripes, so every colour shows; with a light per device
   that glows while it is on, and arrows on the block, ▲▼ or ◀▶, for the ways it travels, the one it is going
   lit; nothing in the scenery marks its path), gems (angular for Fire, round for Water), doors with their gem count
   (arched gateways drawn wider and taller than their 1 × 2 cells, so a character fits in the doorway), and the
   characters (a flame and a droplet with faces, turned toward where they move).
 - Interpolates the published states about 80 ms in the past for smooth motion (as Stackles does).
-- HUD: the timer bar at the top, as in the mock, with the seconds left; for each player the element icon, nickname,
-  hearts and gems x/y.
+- HUD: at the top, the level's title ("Level 6: Airlock"; a custom level's long name cut short with "…") and the
+  timer bar with the seconds left, between the two player panels; for each player the element icon, nickname,
+  hearts and gems x/y. Large enough to read across a room: pills a tile tall, in front of two rows of wall (the
+  frame's row and the level's top row), clear of the level below them; room in each player panel for 5 hearts and
+  "20/20".
 - Lobby: the join QR Code large (`createJoinQr` with `context.join`), the two role slots (nickname, or "waiting for a
   player"), the level's number and name, and a hint for the host to start the level from Game controls. During play
   the QR Code is small in a corner.
-- Overlays: the 3-2-1 countdown, "Waiting for <nickname>…" while paused, the level summary and the final summary.
+- Overlays: the 3-2-1 countdown, "Waiting for <nickname>…" or "The host paused the level" while paused, the level
+  summary and the final summary.
 - The level layout is not in the state: the big screen looks it up from the public `levelIndex` in the room's
   levels (`levelSetOfRoom(context.configuration)` in `rules/levels`: the built-in ones, then the room's own, as the
   server does), and applies `context.configuration` for the time limit. A custom level is titled with its own name.
@@ -339,7 +362,7 @@ The background is the player's element colour, with the character's shape.
 | Countdown        | 3-2-1; the controls are already live                        |
 | Playing          | The four controls, hearts and gems x/y                      |
 | Dead             | "Respawning…" for 1.5 s and one heart fewer; vibration on entry |
-| Paused           | "Waiting for <nickname>…"                                   |
+| Paused           | "Waiting for <nickname>…", or "The host paused the level"   |
 | Cleared / Failed | The level summary                                           |
 | Finished         | The final summary                                           |
 
@@ -358,23 +381,37 @@ checks the configuration again (§9).
   one level, a list or `{ "levels": [...] }`, names any level without a name, and stops at 5 levels.
 - **The board** draws the level with the big screen's scene and renderer, without the HUD, under a grid and the
   editor's marks: where each platform or gate moves to (dashed), broken rules (red), the selected piece (yellow) and
-  the cell under the pointer. Above it are the level's name, its own time limit and the tools:
+  the cell under the pointer, or the piece the tool would place there. Above it are the level's name, its own time limit and the tools. Each tool's button
+  shows its piece drawn with the big screen's art (an acid pool for Acid, the lever for Lever, Fire for Fire start)
+  above its name; Select and Remove show a pointer and a cross. Beside them in Edit, Enlarge (four corners pointing
+  out) is a button, not a tool:
 
   | Group      | Tools                                                    | A click on the board                                  |
   | ---------- | -------------------------------------------------------- | ----------------------------------------------------- |
-  | Tiles      | Empty, Wall, One-way platform, Lava, Water, Acid         | Paints the tile; dragging paints a line               |
+  | Tiles      | Wall, One-way platform, Lava, Water, Acid                | Paints the tile; dragging paints a line               |
   | Players    | Fire start, Water start, Fire door, Water door, gems     | Moves the start or door; adds a gem, or removes it    |
   | Mechanisms | Lever, Button, Platform, Gate                            | Adds the piece and selects it, or selects one there   |
-  | Edit       | Select, Remove                                           | Selects a piece; removes a gem, device or mover       |
+  | Edit       | Select, Remove                                           | Selects a piece; removes a gem, device or mover, else empties the tile; dragging removes along a line |
 
   A new platform or gate then asks where it moves to: the next click sets the end, along its row or column (its own
-  place keeps it still), and Esc cancels. The panel under the board edits the selected piece: a platform's or gate's
-  kind, size, speed, end and the levers and buttons that move it; a lever's or button's platforms and gates; and
-  removes it. Each device has its colour, as on the big screen. Enlarge gives the board the whole window; Esc or
-  "Back to the form" returns.
+  place keeps it still), and Esc cancels. No edit breaks a rule of the level (Validation, §6): under the pointer,
+  the board shows what a click would take (the piece placed, moved or removed, with a door's tile and the one above
+  and a platform's or gate's box; the tile painted or cleared; the end of a platform's or gate's way) in green where
+  the click does it, and in red where it would break a rule or pass a limit (a lever in the air or on a wall, a
+  start on a gem, a wall over a lever, the floor cleared from under a start, a way over a door, a gap in the wall
+  around the level), and a click there does nothing. The wall around the level is fixed, as in the built-in levels:
+  no tile and no Remove opens it. A platform's or gate's width or height that would break one is refused: the field keeps the size, in
+  red. A level that came with broken rules (imported, or saved before) can still be edited; its edits add none. The
+  panel under the board edits the selected piece: a platform's or gate's
+  size, speed, end and the levers and buttons that move it (a platform stays a platform and a gate a gate), and a
+  lever's or button's platforms and gates; the Remove tool removes them. Each link is a button like the tools',
+  pressed while linked, showing the linked piece in its colours: a lever or button in its own, a platform or gate
+  striped in those of the levers and buttons that move it. Each device has its colour, as on the big screen. Enlarge
+  gives the board the whole window and keeps the tool in use; Esc or the same button, now "Back to the form" with
+  its corners pointing in, returns.
 - **Checks.** Every edit runs `validateLevel`; each broken rule is listed in the creator's language, naming its piece
   ("Lever 2", "Water's start"), and marked on the board, and a level without a name is listed too. Under the list,
-  the room's checks: Start level must be one of the room's levels (5 plus the custom ones), every level must follow
+  the room's checks: Start level must be one of the room's levels (10 plus the custom ones), every level must follow
   the rules, and the levels must fit the room-creation request (the server takes at most 16 KB; the levels keep
   within 15 KB, and a meter shows their size). With no custom levels and nothing to fix, the checks are hidden.
 - **Saved levels.** "Save in this browser" keeps the level under its name in local storage (`firewater.savedLevels`,
@@ -396,13 +433,19 @@ checks the configuration again (§9).
 One `configurationSchema` (strict Zod object) in `src/contracts.ts`, so the room-creation form can render it.
 Empty fields take the defaults. Each field's label and help (`.meta({ title, description })`) and each
 `startLevel` option label ("Level 1: First Steps" to "Level 10: Grand Finale" for the built-in levels, then "Level 11" to
-"Level 15", since the form does not know a custom level's name) are keys of the game's catalogs, so the form shows them in the creator's language (ADR-0018); the conformance test checks them with
-`configLabelProblems`.
+"Level 15") are keys of the game's catalogs, so the form shows them in the creator's language (ADR-0018); the
+conformance test checks them with `configLabelProblems`.
+
+Start level is the game's `startLevel` editor (`ui/start-level-editor.ts`, ADR-0021): it lists only the room's
+levels, the ten built-in ones and then one per custom level in the form under its name ("Level 11: Lava Leap"; "Level
+11" while it has none), and follows the level editor as levels are added and removed. When the chosen level is
+removed, the room starts on level 1 again. If the editor cannot load, the form's own list of the 15 options stays, and
+the level editor's checks and the server refuse a start beyond the room's levels.
 
 | Field              | Form input           | Default     | Range / values                                                     |
 | ------------------ | -------------------- | ----------- | ------------------------------------------------------------------ |
 | `customLevels`     | level editor (§7)    | —           | 0–5 custom levels (§6), played after the ten built-in ones         |
-| `startLevel`       | enum                 | `'1'`       | `'1'` to `'15'`, one of the room's levels: at most 10 plus the custom levels (strings: the form renders only string enums) |
+| `startLevel`       | level list (above)   | `'1'`       | `'1'` to `'15'`, one of the room's levels: at most 10 plus the custom levels (strings: the form renders only string enums) |
 | `hearts`           | integer              | 3           | 1–5, per player and per level                                      |
 | `timeLimitSeconds` | integer              | —           | 60–600; empty uses each level's own limit (180 s if it has none)   |
 
@@ -414,25 +457,31 @@ level list.
 
 ## 10. Commands, events and state
 
-| Name                      | Kind                  | Actor       | Payload                                                      |
-| ------------------------- | --------------------- | ----------- | ------------------------------------------------------------ |
-| `firewater.input.set`     | command               | participant | `{ buttons: int 0..15, seq: int ≥ 0 }`                       |
-| `firewater.level.start`   | command (host action) | host        | `{}`                                                         |
-| `firewater.level.next`    | command (host action) | host        | `{}`                                                         |
-| `firewater.level.restart` | command (host action) | host        | `{}`, with confirmation                                      |
-| `firewater.level.play`    | command (host action) | host        | `{ choice: '1'…'15' }`, picked from a list (ADR-0020)        |
-| `firewater.level.started` | event                 | —           | `{ levelIndex, attempt }`                                    |
-| `firewater.player.died`   | event                 | —           | `{ element, cause: 'lava' \| 'water' \| 'acid', heartsLeft }` |
-| `firewater.gem.collected` | event                 | —           | `{ element, gemIndex, collected, total }`                    |
-| `firewater.door.opened`   | event                 | —           | `{ element }`                                                |
-| `firewater.level.cleared` | event                 | —           | `{ levelIndex, timeMs, hearts: { fire, water } }`            |
-| `firewater.level.failed`  | event                 | —           | `{ levelIndex, reason: 'hearts' \| 'time', timeMs }`          |
+| Name                       | Kind                  | Actor       | Payload                                                       |
+| -------------------------- | --------------------- | ----------- | ------------------------------------------------------------- |
+| `firewater.input.set`      | command               | participant | `{ buttons: int 0..15, seq: int ≥ 0 }`                        |
+| `firewater.level.start`    | command (host action) | host        | `{}`                                                          |
+| `firewater.level.pause`    | command (host action) | host        | `{}`                                                          |
+| `firewater.level.resume`   | command (host action) | host        | `{}`                                                          |
+| `firewater.level.previous` | command (host action) | host        | `{}`                                                          |
+| `firewater.level.next`     | command (host action) | host        | `{}`                                                          |
+| `firewater.level.restart`  | command (host action) | host        | `{}`, with confirmation                                       |
+| `firewater.level.play`     | command (host action) | host        | `{ choice: '1'…'15' }`, picked from a list (ADR-0020)         |
+| `firewater.level.started`  | event                 | —           | `{ levelIndex, attempt }`                                     |
+| `firewater.player.died`    | event                 | —           | `{ element, cause: 'lava' \| 'water' \| 'acid', heartsLeft }` |
+| `firewater.gem.collected`  | event                 | —           | `{ element, gemIndex, collected, total }`                     |
+| `firewater.door.opened`    | event                 | —           | `{ element }`                                                 |
+| `firewater.level.cleared`  | event                 | —           | `{ levelIndex, timeMs, hearts: { fire, water } }`             |
+| `firewater.level.failed`   | event                 | —           | `{ levelIndex, reason: 'hearts' \| 'time', timeMs }`          |
 
 Rejections, all `COMMAND_NOT_ALLOWED`:
 
 - `input.set` from a participant without a role, or outside Countdown, Playing and Paused (input in Paused is
   stored and applies on resume);
 - `level.start` outside the lobby, or without both roles seated and online;
+- `level.pause` outside Countdown, Playing and Paused, or when the host already paused the level;
+- `level.resume` unless the host paused the level;
+- `level.previous` on the first level;
 - `level.next` outside Cleared (clearing the last level goes straight to Finished);
 - `level.restart` in the lobby, or with a role empty;
 - `level.play` for a level the room does not have.
@@ -440,7 +489,8 @@ Rejections, all `COMMAND_NOT_ALLOWED`:
 Play level declares a `choice` (ADR-0020): the definition's `hostActionOptions` gives the room's levels from its
 configuration, each with the value `'1'` to `'15'` and its title (a built-in level's catalog label, or
 `firewater.level.title` with the number and the custom level's name), and the platform shows them as a list beside
-the button. The other host actions send an empty payload.
+the button. Its `choice.current` is the public state's `levelNumber`, so the list shows the level being played. The
+other host actions send an empty payload.
 
 Events are for the screens (effects, sounds, vibration, toasts); the public state alone must be enough to draw the
 game.
@@ -449,13 +499,15 @@ game.
 **Public state** (defined in `src/contracts.ts`; integers wherever possible):
 
 - `phase`: `lobby`, `countdown`, `playing`, `paused`, `cleared`, `failed` or `finished`;
-- `levelIndex` (0-based), `attempt`, `tick`, the countdown's end tick, and the clock (ms left);
+- `levelIndex` (0-based) and `levelNumber` (`levelIndex + 1`, the value of its option in Play level's list),
+  `attempt`, `tick`, the countdown's end tick, and the clock (ms left);
 - `roles: { fire, water }`, each `{ participantId, nickname, online }` or `null`;
 - per character: position in sixteenths of a tile, facing, alive, respawn steps left, hearts and gems collected;
 - `devices`: one boolean per device, in level order (lever on, button pressed);
 - `movers`: one position per mover, in level order;
 - `gems`: one boolean per gem, in level order (collected);
 - `waitingFor`: the participant id the game waits for while paused, or `null`;
+- `pausedByHost`: the host paused the level, so it waits for Resume level (`false` outside Paused);
 - `outcome` of the current level (cleared or failed, the reason and the time) and the clears of this room session,
   for the summaries.
 
@@ -510,6 +562,7 @@ experiences/firewater/src/
 │   ├── editors.ts           # `./editors`: the room form's `levels` editor (§7, Level editor)
 │   ├── level-editor.ts      # the room's levels: list, adding, saving, import and export, checks
 │   ├── level-board.ts       # one level's board: tools, marks, panel and broken rules
+│   ├── tool-icons.ts        # pure: the icons of the tools and linked pieces, in the big screen's art
 │   ├── level-editor-model.ts # pure: the edits of one level and its broken rules in words
 │   └── saved-levels.ts      # levels saved in the browser's local storage
 └── conformance.test.ts
@@ -529,7 +582,8 @@ The renderer is replaceable without touching the game:
 
 1. `ui/scene.ts` is pure. It turns the level, the interpolated state and the time into a `Scene`: layers
    (background, tiles, pools, devices, movers, gems, doors, characters, effects, overlays), each a list of plain
-   shapes. It can be unit-tested without a canvas.
+   shapes, in the space of the level inside its frame (the big screen's frame; none in the editor). It can be
+   unit-tested without a canvas.
 2. `ui/renderer.ts` declares `Renderer { mount(host), draw(scene), resize(), destroy() }`.
 3. `ui/canvas2d-renderer.ts` implements it with the 2D canvas API, without a dependency.
 
@@ -569,10 +623,14 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
 - [ ] The clock stops the level at zero ("Time's up") and does not run during the countdown or a pause.
 - [ ] A disconnect freezes the level with "Waiting for <nickname>…"; reconnecting resumes it after 3-2-1; leaving
       returns to the lobby.
+- [ ] Pause level freezes the level with "The host paused the level" until Resume level, which carries on after
+      3-2-1.
 - [ ] Next level is accepted only after a clear; Restart level works from play and from the summaries; clearing
       the room's last level shows the final summary with each time and the total.
 - [ ] Play level plays the level picked from its list from any phase, the final summary included, with none of
-      the others cleared.
+      the others cleared; the list shows the level being played. Previous level plays the one before it, except on
+      the first level.
+- [ ] The big screen shows the level's title beside the timer during play.
 - [ ] The phone shows the role, hearts and gems and the four controls in landscape, and vibrates on death.
 - [ ] Once its sound is turned on, the big screen plays the sounds of §7 (Sound); the phones stay silent.
 - [ ] `startLevel`, `hearts` and `timeLimitSeconds` change the game as specified.

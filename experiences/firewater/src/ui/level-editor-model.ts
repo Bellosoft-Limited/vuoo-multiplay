@@ -22,13 +22,17 @@ import {
   type MoverKind,
 } from '../contracts.js';
 import {
+  isBorderCell,
   MOVER_SIZE_MAX,
   MOVER_SIZE_MIN,
   MOVER_SPEED_MAX,
   MOVER_SPEED_MIN,
+  openBorderCells,
   TILES,
+  validateLevel,
   type Box,
   type LevelIssue,
+  type PieceRef,
   type Tile,
 } from '../rules/level.js';
 
@@ -37,7 +41,8 @@ export type Translate = (key: FirewaterKey, params?: Record<string, string | num
 // ---------------------------------------------------------------------------------------------------------------
 // Tools.
 
-export const TILE_TOOLS = ['empty', 'wall', 'oneWay', 'lava', 'water', 'acid'] as const;
+/** No tool paints an empty tile: Remove clears a tile with nothing on it. */
+export const TILE_TOOLS = ['wall', 'oneWay', 'lava', 'water', 'acid'] as const;
 export const PIECE_TOOLS = [
   'fireSpawn',
   'waterSpawn',
@@ -56,7 +61,6 @@ export type TileTool = (typeof TILE_TOOLS)[number];
 export type Tool = (typeof TOOLS)[number];
 
 export const TILE_OF_TOOL: Readonly<Record<TileTool, Tile>> = {
-  empty: TILES.empty,
   wall: TILES.solid,
   oneWay: TILES.oneWay,
   lava: TILES.lava,
@@ -77,7 +81,11 @@ export interface Edit {
   readonly selection?: Selection;
   /** A platform or gate was just placed: the next click on the board says where it moves to. */
   readonly pickEnd?: number;
+  /** Nothing changed: the edit would break a level rule (GDD §6), such as a piece on another or with no ground. */
+  readonly blocked?: true;
 }
+
+const BLOCKED = (level: CustomLevel): Edit => ({ level, blocked: true });
 
 /** A new platform's box, and a new gate's: a gate stands tall in a passage. */
 export const NEW_MOVER_SIZE: Readonly<Record<MoverKind, readonly [number, number]>> = {
@@ -243,6 +251,39 @@ function clampBox([x, y]: Cell, [w, h]: readonly [number, number]): Cell {
   return [Math.max(0, Math.min(x, GRID_W - w)), Math.max(0, Math.min(y, GRID_H - h))];
 }
 
+const issueKey = (issue: LevelIssue): string =>
+  JSON.stringify([issue.code, issue.path, issue.params]);
+
+/**
+ * Whether an edit breaks a level rule (GDD §6): `next` has an issue `level` did not have, or `moved` (the piece just
+ * placed or moved) has any, as it must go where it can stay. A level that came with issues can still be edited; its
+ * edits add none. Removing a piece is not checked: it breaks no rule, and the pieces after it change index.
+ */
+function breaksRule(level: CustomLevel, next: CustomLevel, moved?: PieceRef): boolean {
+  const before = new Set(validateLevel(level).map(issueKey));
+  return validateLevel(next).some(
+    (issue) =>
+      (moved !== undefined && issue.path[0] === moved.field && issue.path[1] === moved.key) ||
+      !before.has(issueKey(issue)),
+  );
+}
+
+/** The edit, unless it breaks a level rule. */
+function checked(level: CustomLevel, edit: Edit, moved?: PieceRef): Edit {
+  return breaksRule(level, edit.level, moved) ? BLOCKED(level) : edit;
+}
+
+/**
+ * `tile` painted on `cell`, unless it opens the border, which stays wall (GDD §6): refused even in a level that came
+ * with its border open, as the rule has one issue for the whole border.
+ */
+function paint(level: CustomLevel, [x, y]: Cell, tile: Tile): Edit | null {
+  const painted = setTile(level, [x, y], tile);
+  if (!painted) return null;
+  if (tile !== TILES.solid && isBorderCell(x, y)) return BLOCKED(level);
+  return checked(level, { level: painted });
+}
+
 function placeGem(level: CustomLevel, element: Element, cell: Cell): Edit | null {
   const index = gemAt(level, cell);
   const existing = level.gems[index];
@@ -250,16 +291,13 @@ function placeGem(level: CustomLevel, element: Element, cell: Cell): Edit | null
     return { level: { ...level, gems: level.gems.filter((_, i) => i !== index) } };
   }
   if (existing) {
-    return {
-      level: {
-        ...level,
-        gems: level.gems.map((gem, i) => (i === index ? { element, at: gem.at } : gem)),
-      },
-    };
+    const gems = level.gems.map((gem, i) => (i === index ? { element, at: gem.at } : gem));
+    return checked(level, { level: { ...level, gems } });
   }
   const count = level.gems.filter((gem) => gem.element === element).length;
   if (count >= MAX_GEMS_PER_ELEMENT) return null;
-  return { level: { ...level, gems: [...level.gems, { element, at: cell }] } };
+  const gems = [...level.gems, { element, at: cell }];
+  return checked(level, { level: { ...level, gems } }, { field: 'gems', key: level.gems.length });
 }
 
 function placeDevice(level: CustomLevel, kind: DeviceKind, cell: Cell): Edit | null {
@@ -278,10 +316,15 @@ function placeDevice(level: CustomLevel, kind: DeviceKind, cell: Cell): Edit | n
   }
   if (level.devices.length >= MAX_DEVICES) return null;
   const device = { id: freePieceId(level, kind), kind, at: cell };
-  return {
-    level: { ...level, devices: [...level.devices, device] },
-    selection: { kind: 'device', index: level.devices.length },
-  };
+  const added = level.devices.length;
+  return checked(
+    level,
+    {
+      level: { ...level, devices: [...level.devices, device] },
+      selection: { kind: 'device', index: added },
+    },
+    { field: 'devices', key: added },
+  );
 }
 
 function placeMover(level: CustomLevel, kind: MoverKind, cell: Cell): Edit | null {
@@ -300,11 +343,15 @@ function placeMover(level: CustomLevel, kind: MoverKind, cell: Cell): Edit | nul
     triggeredBy: [],
   };
   const added = level.movers.length;
-  return {
-    level: { ...level, movers: [...level.movers, mover] },
-    selection: { kind: 'mover', index: added },
-    pickEnd: added,
-  };
+  return checked(
+    level,
+    {
+      level: { ...level, movers: [...level.movers, mover] },
+      selection: { kind: 'mover', index: added },
+      pickEnd: added,
+    },
+    { field: 'movers', key: added },
+  );
 }
 
 /** Removes the lever or button and every link to it. */
@@ -325,7 +372,10 @@ export function removeMover(level: CustomLevel, index: number): CustomLevel {
   return { ...level, movers: level.movers.filter((_, i) => i !== index) };
 }
 
-/** Removes what is on the cell: a gem, else a lever or button, else a platform or gate. Starts and doors stay. */
+/**
+ * Removes what is on the cell: a gem, else a lever or button, else a platform or gate, else its tile (the cell is left
+ * empty), unless a piece needs that tile as its ground or it is part of the border. Starts and doors stay.
+ */
 function removeAt(level: CustomLevel, cell: Cell): Edit | null {
   const gem = gemAt(level, cell);
   if (gem >= 0) return { level: { ...level, gems: level.gems.filter((_, i) => i !== gem) } };
@@ -333,17 +383,18 @@ function removeAt(level: CustomLevel, cell: Cell): Edit | null {
   if (device >= 0) return { level: removeDevice(level, device), selection: null };
   const mover = moverAt(level, cell);
   if (mover >= 0) return { level: removeMover(level, mover), selection: null };
-  return null;
+  return paint(level, cell, TILES.empty);
 }
 
-/** What a click (or a drag, for the tiles) with `tool` on `cell` does; `null` when nothing changes. */
+/**
+ * What a click (or a drag, for the tiles and Remove) with `tool` on `cell` does; `null` when nothing changes, and
+ * `blocked` when the edit would break a level rule (GDD §6): pieces go on empty tiles with what they need around them,
+ * never on another piece, and no tile is painted or cleared from under a piece that needs it.
+ */
 export function applyTool(level: CustomLevel, tool: Tool, cell: Cell): Edit | null {
   const [x, y] = cell;
   if (x < 0 || y < 0 || x >= GRID_W || y >= GRID_H) return null;
-  if (isTileTool(tool)) {
-    const painted = setTile(level, cell, TILE_OF_TOOL[tool]);
-    return painted ? { level: painted } : null;
-  }
+  if (isTileTool(tool)) return paint(level, cell, TILE_OF_TOOL[tool]);
   switch (tool) {
     case 'fireSpawn':
     case 'waterSpawn':
@@ -352,7 +403,8 @@ export function applyTool(level: CustomLevel, tool: Tool, cell: Cell): Edit | nu
       const field = tool.endsWith('Spawn') ? 'spawns' : 'doors';
       const element = elementOf(tool);
       if (sameCell(level[field][element], cell)) return null;
-      return { level: { ...level, [field]: { ...level[field], [element]: cell } } };
+      const next = { ...level, [field]: { ...level[field], [element]: cell } };
+      return checked(level, { level: next }, { field, key: element });
     }
     case 'fireGem':
     case 'waterGem':
@@ -370,32 +422,93 @@ export function applyTool(level: CustomLevel, tool: Tool, cell: Cell): Edit | nu
   }
 }
 
+/** What a click would take, for the board to draw under the pointer: its tiles, and whether the click does it. */
+export interface Placement {
+  readonly box: Box;
+  readonly free: boolean;
+}
+
+/** The tiles a click with `tool` on `cell` takes: a door its tile and the one above, a platform or gate its box. */
+function footprint(level: CustomLevel, tool: Tool, [x, y]: Cell): Box {
+  if (tool === 'fireDoor' || tool === 'waterDoor') {
+    const top = Math.max(0, y - 1);
+    return { x, y: top, w: 1, h: y - top + 1 };
+  }
+  // A platform or gate tool on one selects it; Remove takes one away when no gem or lever is on the cell.
+  const onMover =
+    tool === 'platform' ||
+    tool === 'gate' ||
+    (tool === 'remove' && gemAt(level, [x, y]) < 0 && deviceAt(level, [x, y]) < 0);
+  const mover = onMover ? level.movers[moverAt(level, [x, y])] : undefined;
+  if (mover) return moverBox(mover, mover.from);
+  if (tool === 'platform' || tool === 'gate') {
+    const [w, h] = NEW_MOVER_SIZE[tool];
+    const [fromX, fromY] = clampBox([x, y], [w, h]);
+    return { x: fromX, y: fromY, w, h };
+  }
+  return { x, y, w: 1, h: 1 };
+}
+
+/**
+ * What a click with `tool` on `cell` takes (the piece it places, moves or removes, or the tile it paints or clears)
+ * and whether it does it: `free` is false when the click would break a level rule (another piece there, no ground
+ * below, a pool…) or pass a limit. `null` for Select, for Remove with nothing to take away, and outside the grid.
+ */
+export function placement(level: CustomLevel, tool: Tool, cell: Cell): Placement | null {
+  const [x, y] = cell;
+  if (x < 0 || y < 0 || x >= GRID_W || y >= GRID_H || tool === 'select') return null;
+  const edit = applyTool(level, tool, cell);
+  if (edit) return { box: footprint(level, tool, cell), free: edit.blocked !== true };
+  // Nothing would change: the tile is painted already or the start or door is there (fine), a limit is reached, or
+  // there is nothing to remove.
+  if (tool === 'remove') return null;
+  const free = isTileTool(tool) || tool.endsWith('Spawn') || tool.endsWith('Door');
+  return { box: footprint(level, tool, cell), free };
+}
+
+/** Where a click sets a platform's or gate's end: its box there, and whether its way there breaks no rule. */
+export function endPlacement(level: CustomLevel, index: number, cell: Cell): Placement | null {
+  const mover = level.movers[index];
+  if (!mover) return null;
+  return {
+    box: moverBox(mover, endOf(mover, cell)),
+    free: setMoverEnd(level, index, cell) !== level,
+  };
+}
+
+/** The end a click on `cell` sets: along the row or the column of `from`, the box inside the grid. */
+function endOf(mover: Mover, [x, y]: Cell): Cell {
+  const [fx, fy] = mover.from;
+  return clampBox(Math.abs(x - fx) >= Math.abs(y - fy) ? [x, fy] : [fx, y], mover.size);
+}
+
 /**
  * Where a platform or gate moves to: the clicked cell becomes the top-left corner of its box at `to`, on the row or
- * the column of `from`, whichever the click is further along. Clicking its own start leaves it still.
+ * the column of `from`, whichever the click is further along. Clicking its own start leaves it still. An end whose way
+ * breaks a level rule (over a start or a door) is refused: the level comes back as it was.
  */
-export function setMoverEnd(level: CustomLevel, index: number, [x, y]: Cell): CustomLevel {
+export function setMoverEnd(level: CustomLevel, index: number, cell: Cell): CustomLevel {
   const mover = level.movers[index];
   if (!mover) return level;
-  const [fx, fy] = mover.from;
-  const along: Cell = Math.abs(x - fx) >= Math.abs(y - fy) ? [x, fy] : [fx, y];
-  const to = clampBox(along, mover.size);
-  return {
+  const to = endOf(mover, cell);
+  const next = {
     ...level,
     movers: level.movers.map((current, i) => (i === index ? { ...current, to } : current)),
   };
+  return breaksRule(level, next) ? level : next;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
 /**
  * Changes a platform or gate. The size and speed are kept within the level rules, and a box that grows is pulled
- * back inside the grid at both ends.
+ * back inside the grid at both ends. A size that would break a level rule (cover another piece) is refused: the
+ * level comes back as it was.
  */
 export function updateMover(
   level: CustomLevel,
   index: number,
-  change: { kind?: MoverKind; width?: number; height?: number; speed?: number },
+  change: { width?: number; height?: number; speed?: number },
 ): CustomLevel {
   const mover = level.movers[index];
   if (!mover) return level;
@@ -415,8 +528,12 @@ export function updateMover(
   // `to` keeps its offset along the path; a still mover stays still.
   const still = mover.from[0] === mover.to[0] && mover.from[1] === mover.to[1];
   const to = still ? from : clampBox(mover.to, size);
-  const next: Mover = { ...mover, kind: change.kind ?? mover.kind, size, speed, from, to };
-  return { ...level, movers: level.movers.map((current, i) => (i === index ? next : current)) };
+  const changed: Mover = { ...mover, size, speed, from, to };
+  const next = {
+    ...level,
+    movers: level.movers.map((current, i) => (i === index ? changed : current)),
+  };
+  return breaksRule(level, next) ? level : next;
 }
 
 /** Links a lever or button to a platform or gate, or unlinks it. */
@@ -497,6 +614,7 @@ const ISSUE_KEYS: Readonly<Record<LevelIssue['code'], FirewaterKey>> = {
   ROW_COUNT: 'firewater.editor.issue.grid',
   ROW_LENGTH: 'firewater.editor.issue.grid',
   UNKNOWN_TILE: 'firewater.editor.issue.grid',
+  OPEN_BORDER: 'firewater.editor.issue.openBorder',
   OUTSIDE_GRID: 'firewater.editor.issue.outsideGrid',
   IN_POOL: 'firewater.editor.issue.inPool',
   NOT_EMPTY: 'firewater.editor.issue.notEmpty',
@@ -504,6 +622,7 @@ const ISSUE_KEYS: Readonly<Record<LevelIssue['code'], FirewaterKey>> = {
   STANDS_IN_POOL: 'firewater.editor.issue.standsInPool',
   NO_GROUND: 'firewater.editor.issue.noGround',
   ON_MOVER_PATH: 'firewater.editor.issue.onMoverPath',
+  OVERLAP: 'firewater.editor.issue.overlap',
   TOO_MANY_GEMS: 'firewater.editor.issue.tooManyGems',
   TOO_MANY_DEVICES: 'firewater.editor.issue.tooManyDevices',
   TOO_MANY_MOVERS: 'firewater.editor.issue.tooManyMovers',
@@ -531,6 +650,9 @@ export function issueText(
   if (issue.code === 'ON_MOVER_PATH' && typeof issue.params.mover === 'number') {
     params.mover = moverLabel(t, level, issue.params.mover);
   }
+  if (issue.code === 'OVERLAP') {
+    params.other = subjectOf(t, level, [issue.params.field ?? '', issue.params.key ?? '']) ?? '';
+  }
   if (
     issue.code === 'TOO_MANY_GEMS' &&
     (issue.params.element === 'fire' || issue.params.element === 'water')
@@ -542,6 +664,9 @@ export function issueText(
 
 /** Where on the board an issue is: the cells to mark. */
 export function issueBoxes(level: CustomLevel, issue: LevelIssue): Box[] {
+  if (issue.code === 'OPEN_BORDER') {
+    return openBorderCells(level).map(([x, y]) => ({ x, y, w: 1, h: 1 }));
+  }
   const [field, key] = issue.path;
   const cellBox = ([x, y]: Cell, h = 1): Box => ({ x, y: y - h + 1, w: 1, h });
   if (field === 'spawns' && (key === 'fire' || key === 'water'))
