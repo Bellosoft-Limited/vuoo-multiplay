@@ -446,10 +446,12 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
     } else if (view.screen === 'paused') {
       showBanner(
         null,
-        view.waitingFor === null
-          ? t('firewater.pause.title')
-          : t('firewater.pause.waitingFor', { nickname: view.waitingFor }),
-        t('firewater.pause.body'),
+        view.pausedByHost
+          ? t('firewater.pause.byHost')
+          : view.waitingFor === null
+            ? t('firewater.pause.title')
+            : t('firewater.pause.waitingFor', { nickname: view.waitingFor }),
+        t(view.pausedByHost ? 'firewater.pause.hostBody' : 'firewater.pause.body'),
         null,
       );
     } else if (view.dead) {

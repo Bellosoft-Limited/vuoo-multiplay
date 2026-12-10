@@ -3,7 +3,15 @@
 // and Water differ by shape as well as colour (angular Fire gems, round Water gems; lava bubbles, water waves, acid
 // bubbling green). Pure: positions come from the level and the view state, motion from `timeMs`.
 import { ELEMENTS, GRID_H, GRID_W, type Element, type Pool } from '../contracts.js';
-import { gemTotals, isPoolTile, poolAt, tileAt, TILES, type Level } from '../rules/level.js';
+import {
+  gemTotals,
+  isPoolTile,
+  poolAt,
+  tileAt,
+  TILES,
+  type Level,
+  type Tile,
+} from '../rules/level.js';
 import {
   circle,
   clamp,
@@ -33,24 +41,64 @@ function pick<T>(list: readonly [T, ...T[]], value: number): T {
   return list[Math.floor(value * list.length) % list.length] ?? list[0];
 }
 
-const isSolid = (level: Level, x: number, y: number): boolean =>
-  x < 0 || y < 0 || x >= GRID_W || y >= GRID_H || tileAt(level, x, y) === TILES.solid;
+/**
+ * A frame of wall around the level: `top` rows above it and `side` columns at its left and right. The big screen draws
+ * one, so its HUD sits on two rows of stone; the editor draws none.
+ */
+export interface Frame {
+  readonly top: number;
+  readonly side: number;
+}
+
+export const NO_FRAME: Frame = { top: 0, side: 0 };
+
+/** The space a level takes with its frame, in tiles: the level's cell (x, y) is at (x + side, y + top). */
+export function framedSize(frame: Frame): { readonly width: number; readonly height: number } {
+  return { width: GRID_W + frame.side * 2, height: GRID_H + frame.top };
+}
+
+/** The cells the static art covers: the level inside its frame, the frame all solid, in the frame's space. */
+interface Grid {
+  readonly w: number;
+  readonly h: number;
+  readonly tile: (x: number, y: number) => Tile | undefined;
+}
+
+function gridOf(level: Level, frame: Frame): Grid {
+  const { width: w, height: h } = framedSize(frame);
+  return {
+    w,
+    h,
+    tile: (x, y) => {
+      if (x < 0 || y < 0 || x >= w || y >= h) return undefined;
+      const inLevel = x >= frame.side && x < frame.side + GRID_W && y >= frame.top;
+      return inLevel ? tileAt(level, x - frame.side, y - frame.top) : TILES.solid;
+    },
+  };
+}
+
+const isSolid = (grid: Grid, x: number, y: number): boolean =>
+  x < 0 || y < 0 || x >= grid.w || y >= grid.h || grid.tile(x, y) === TILES.solid;
 
 /** Solid or a pool (a pool is floor sunk half a tile): what hides the faces of a neighbouring block. */
-const isFloor = (level: Level, x: number, y: number): boolean =>
-  isSolid(level, x, y) || isPoolTile(tileAt(level, x, y));
+const isFloor = (grid: Grid, x: number, y: number): boolean =>
+  isSolid(grid, x, y) || isPoolTile(grid.tile(x, y));
 
 /** Runs `[x0, x1)` of consecutive cells in row `y` that satisfy `test`. */
-function runs(y: number, test: (x: number, y: number) => boolean): [number, number][] {
+function runs(
+  width: number,
+  y: number,
+  test: (x: number, y: number) => boolean,
+): [number, number][] {
   const out: [number, number][] = [];
   let x = 0;
-  while (x < GRID_W) {
+  while (x < width) {
     if (!test(x, y)) {
       x += 1;
       continue;
     }
     let end = x + 1;
-    while (end < GRID_W && test(end, y)) end += 1;
+    while (end < width && test(end, y)) end += 1;
     out.push([x, end]);
     x = end;
   }
@@ -61,24 +109,25 @@ function runs(y: number, test: (x: number, y: number) => boolean): [number, numb
 // Static: background and tiles.
 
 /** Dark navy stone with faint staggered bricks; bricks hidden behind solid tiles are skipped. */
-export function backgroundShapes(level: Level): Shape[] {
+export function backgroundShapes(level: Level, frame: Frame = NO_FRAME): Shape[] {
+  const grid = gridOf(level, frame);
   const random = seededRandom(hashString(level.id));
   const shapes: Shape[] = [
-    rect(0, 0, GRID_W, GRID_H, {
-      fill: linear(0, 0, 0, GRID_H, [
+    rect(0, 0, grid.w, grid.h, {
+      fill: linear(0, 0, 0, grid.h, [
         [0, PALETTE.sky[0]],
         [1, PALETTE.sky[1]],
       ]),
       tag: 'sky',
     }),
   ];
-  for (let row = 0; row < GRID_H * 2; row += 1) {
+  for (let row = 0; row < grid.h * 2; row += 1) {
     const y = row / 2;
     const cellY = Math.floor(y);
-    for (let x = row % 2 === 0 ? 0 : -0.5; x < GRID_W; x += 1) {
+    for (let x = row % 2 === 0 ? 0 : -0.5; x < grid.w; x += 1) {
       const shade = random();
       const crack = random();
-      if (isSolid(level, Math.floor(x), cellY) && isSolid(level, Math.floor(x + 0.96), cellY)) {
+      if (isSolid(grid, Math.floor(x), cellY) && isSolid(grid, Math.floor(x + 0.96), cellY)) {
         continue;
       }
       shapes.push(
@@ -97,21 +146,23 @@ export function backgroundShapes(level: Level): Shape[] {
   return shapes;
 }
 
-/** Stone blocks with a soft lit top edge, one-way ledges, pool beds and a vignette. */
-export function tileShapes(level: Level): Shape[] {
+/** Stone blocks with a soft lit top edge, one-way ledges, pool beds and a vignette; the frame is wall. */
+export function tileShapes(level: Level, frame: Frame = NO_FRAME): Shape[] {
+  const grid = gridOf(level, frame);
   const random = seededRandom(hashString(level.id) ^ 0x9e3779b9);
-  const solid = (x: number, y: number) => isSolid(level, x, y);
-  const floor = (x: number, y: number) => isFloor(level, x, y);
-  const inGrid = (x: number, y: number) => x >= 0 && y >= 0 && x < GRID_W && y < GRID_H;
+  const solid = (x: number, y: number) => isSolid(grid, x, y);
+  const floor = (x: number, y: number) => isFloor(grid, x, y);
+  const inGrid = (x: number, y: number) => x >= 0 && y >= 0 && x < grid.w && y < grid.h;
+  const row = (y: number, test: (x: number, y: number) => boolean) => runs(grid.w, y, test);
   const shapes: Shape[] = [];
 
-  for (let y = 0; y < GRID_H; y += 1) {
+  for (let y = 0; y < grid.h; y += 1) {
     // Mortar under each run of blocks, slightly taller so rows never show a seam.
-    for (const [x0, x1] of runs(y, (x) => tileAt(level, x, y) === TILES.solid)) {
+    for (const [x0, x1] of row(y, (x) => grid.tile(x, y) === TILES.solid)) {
       shapes.push(rect(x0, y - 0.01, x1 - x0, 1.02, { fill: PALETTE.stoneMortar, tag: 'solid' }));
     }
     // Blocks two tiles long, staggered row by row like masonry (one tile long at the end of a run).
-    for (const [x0, x1] of runs(y, (x) => tileAt(level, x, y) === TILES.solid)) {
+    for (const [x0, x1] of row(y, (x) => grid.tile(x, y) === TILES.solid)) {
       let x = x0;
       while (x < x1) {
         const end = Math.min(x1, (x + y) % 2 === 0 ? x + 2 : x + 1);
@@ -130,8 +181,8 @@ export function tileShapes(level: Level): Shape[] {
         x = end;
       }
     }
-    for (let x = 0; x < GRID_W; x += 1) {
-      const tile = tileAt(level, x, y);
+    for (let x = 0; x < grid.w; x += 1) {
+      const tile = grid.tile(x, y);
       const shade = random();
       if (tile === TILES.solid) {
         if (!floor(x - 1, y)) {
@@ -147,7 +198,7 @@ export function tileShapes(level: Level): Shape[] {
       }
     }
     // A soft, lighter top edge where a block faces open air.
-    for (const [x0, x1] of runs(y, (x) => solid(x, y) && inGrid(x, y) && !floor(x, y - 1))) {
+    for (const [x0, x1] of row(y, (x) => solid(x, y) && inGrid(x, y) && !floor(x, y - 1))) {
       shapes.push(
         rect(x0, y, x1 - x0, 0.2, {
           r: 0.07,
@@ -160,7 +211,7 @@ export function tileShapes(level: Level): Shape[] {
       );
     }
     // Underside shade and the shadow the block casts on the wall behind.
-    for (const [x0, x1] of runs(y, (x) => solid(x, y) && inGrid(x, y) && !floor(x, y + 1))) {
+    for (const [x0, x1] of row(y, (x) => solid(x, y) && inGrid(x, y) && !floor(x, y + 1))) {
       shapes.push(
         rect(x0, y + 0.86, x1 - x0, 0.14, { fill: PALETTE.stoneBottom }),
         rect(x0, y + 1, x1 - x0, 0.35, {
@@ -172,7 +223,7 @@ export function tileShapes(level: Level): Shape[] {
       );
     }
     // One-way ledges: a thin slab on brackets (characters jump up through it).
-    for (const [x0, x1] of runs(y, (x) => tileAt(level, x, y) === TILES.oneWay)) {
+    for (const [x0, x1] of row(y, (x) => grid.tile(x, y) === TILES.oneWay)) {
       const w = x1 - x0;
       shapes.push(
         polygon([x0 + 0.1, y + 0.28, x0 + 0.45, y + 0.28, x0 + 0.1, y + 0.62], {
@@ -191,8 +242,8 @@ export function tileShapes(level: Level): Shape[] {
     }
   }
   shapes.push(
-    rect(0, 0, GRID_W, GRID_H, {
-      fill: radial(GRID_W / 2, GRID_H / 2, 19, [
+    rect(0, 0, grid.w, grid.h, {
+      fill: radial(grid.w / 2, grid.h / 2, (19 * grid.w) / GRID_W, [
         [0, 'rgba(0,0,0,0)'],
         [0.62, 'rgba(0,0,0,0)'],
         [1, 'rgba(2,4,14,0.5)'],
@@ -359,7 +410,31 @@ export const linkColor = (deviceIndex: number): string =>
 
 /** How long a lever takes to swing after a toggle. */
 const LEVER_SWING_MS = 160;
-const LEVER_ANGLE = 0.62;
+/** How far a lever leans either way: its scaled ball stays within its tile's width, clear of a gate beside it. */
+const LEVER_ANGLE = 0.45;
+/**
+ * Levers and buttons are drawn this much larger than their tile, whole, from the middle of its floor: big enough for
+ * their colour to read at a glance. A lever rises a little above its tile.
+ */
+const DEVICE_SCALE = 1.3;
+
+/** A device drawn in its tile's space (0 to 1 across and down), scaled by `DEVICE_SCALE` from the tile's floor. */
+function deviceGroup(x: number, y: number, children: Shape[], tag: string): Shape {
+  return group(x + 0.5, y + 1, [group(-0.5, -1, children)], { scale: DEVICE_SCALE, tag });
+}
+
+/** A lever's stick turns about this point of its tile, and its ball sits this far from it. */
+const LEVER_PIVOT_Y = 0.84;
+const LEVER_REACH = 0.63;
+
+/** Where the ball of the lever in cell (x, y) rests, on or off: the click effect bursts there. */
+export function leverBall(x: number, y: number, on: boolean): readonly [number, number] {
+  const angle = on ? LEVER_ANGLE : -LEVER_ANGLE;
+  return [
+    x + 0.5 + Math.sin(angle) * LEVER_REACH * DEVICE_SCALE,
+    y + 1 - (1 - LEVER_PIVOT_Y + Math.cos(angle) * LEVER_REACH) * DEVICE_SCALE,
+  ];
+}
 
 export interface DeviceMotion {
   /** Local time the lever started swinging to its current position; `null` when it is at rest. */
@@ -383,16 +458,16 @@ export function deviceShapes(
       const swing = start === null ? 1 : easeOut((timeMs - start) / LEVER_SWING_MS);
       const angle = lerp(-target, target, clamp(swing, 0, 1));
       shapes.push(
-        group(
+        deviceGroup(
           x,
           y,
           [
             group(
               0.5,
-              0.84,
+              LEVER_PIVOT_Y,
               [
                 rect(-0.035, -0.6, 0.07, 0.6, { r: 0.03, fill: PALETTE.metalLight }),
-                circle(0, -0.63, 0.11, {
+                circle(0, -LEVER_REACH, 0.11, {
                   fill: color,
                   stroke: { color: 'rgba(0,0,0,0.3)', width: 0.02 },
                 }),
@@ -408,12 +483,12 @@ export function deviceShapes(
               ...(on ? { glow: { color, blur: 0.25 } } : {}),
             }),
           ],
-          { tag: `lever:${index}:${on ? 'on' : 'off'}` },
+          `lever:${index}:${on ? 'on' : 'off'}`,
         ),
       );
     } else {
       shapes.push(
-        group(
+        deviceGroup(
           x,
           y,
           [
@@ -430,7 +505,7 @@ export function deviceShapes(
             rect(0.12, 0.86, 0.76, 0.14, { r: 0.05, fill: PALETTE.metal }),
             rect(0.14, 0.86, 0.72, 0.04, { r: 0.02, fill: PALETTE.metalLight }),
           ],
-          { tag: `button:${index}:${on ? 'pressed' : 'up'}` },
+          `button:${index}:${on ? 'pressed' : 'up'}`,
         ),
       );
     }
@@ -477,13 +552,24 @@ function moverArrow(x: number, y: number, name: ArrowName, lit: boolean, tag: st
   );
 }
 
-/** Diagonal stripes across a `w` × `h` box, taking `colors` in turn. */
+/** Stripes wide enough for their colours to read at a glance: 3 across a new platform (3 × 1), 2 or 3 on a gate. */
+const STRIPE_PERIOD = 4 / 3;
+
+/**
+ * Diagonal stripes across a `w` × `h` box, centred on it, taking `colors` in turn; narrower when the box has more
+ * colours than wide stripes, so every colour shows.
+ */
 function hazardStripes(w: number, h: number, colors: readonly string[]): Shape[] {
+  const period = Math.min(STRIPE_PERIOD, (w + h) / colors.length);
+  const band = period / 2;
+  // A stripe runs from (k, h) up to (k + h, 0), `band` wide; the middle one crosses the centre of the box.
+  const middle = w / 2 - h / 2 - band / 2;
+  const first = middle - Math.floor((middle + h + band) / period) * period;
   const stripes: Shape[] = [];
   let index = 0;
-  for (let k = -h; k < w + h; k += 0.4) {
+  for (let k = first; k < w; k += period) {
     const fill = colors[index % colors.length] ?? PALETTE.metalLight;
-    stripes.push(polygon([k, h, k + h, 0, k + h + 0.2, 0, k + 0.2, h], { fill }));
+    stripes.push(polygon([k, h, k + h, 0, k + h + band, 0, k + band, h], { fill }));
     index += 1;
   }
   return stripes;

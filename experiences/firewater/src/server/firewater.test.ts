@@ -19,6 +19,7 @@ import {
   levelFailedPayloadSchema,
   levelStartedPayloadSchema,
   playerDiedPayloadSchema,
+  SUBTILE,
   type FirewaterConfiguration,
   type FirewaterPrivateState,
   type FirewaterPublicState,
@@ -42,14 +43,21 @@ function level(options: TestLevelOptions = {}): Level {
 
 /** An empty room: nothing happens unless the players walk to their doors. */
 const room = () => level();
-/** Doors on the spawns: the level clears on the first played step. */
-const instant = () => level({ doors: { fire: [2, 15], water: [4, 15] } });
-/** Fire stands on a lever, has one gem to its right and a water pool further on. */
+/**
+ * Doors on the spawns: the level clears on the first played step. It breaks one level rule on purpose, each door on
+ * its start (`OVERLAP`), so a room cannot be made with it.
+ */
+function instant(): Level {
+  const built = testLevel({ doors: { fire: [2, 15], water: [4, 15] } });
+  expect(validateLevel(built).map((issue) => issue.code)).toEqual(['OVERLAP', 'OVERLAP']);
+  return built;
+}
+/** Fire has a lever next to it, one gem to its right and a water pool further on. */
 const playground = () =>
   level({
     paint: [{ at: [12, FLOOR_Y], tiles: 'WWW' }],
     gems: [{ element: 'fire', at: [6, 15] }],
-    devices: [{ id: 'lever', kind: 'lever', at: [2, 15] }],
+    devices: [{ id: 'lever', kind: 'lever', at: [3, 15] }],
   });
 
 const EVENT_SCHEMAS: Record<string, z.ZodType> = {
@@ -81,6 +89,7 @@ const host = (type: string) => command(type, { role: 'host' });
 /** Play level with `level` chosen in its list, as the room settings and Game controls send it. */
 const play = (level: string) =>
   command(FIREWATER_COMMANDS.levelPlay, { role: 'host' }, { choice: level });
+const previous = () => command(FIREWATER_COMMANDS.levelPrevious, { role: 'host' }, {});
 const input = (participantId: string, buttons: number, seq: number) =>
   command(FIREWATER_COMMANDS.inputSet, { role: 'participant', participantId }, { buttons, seq });
 
@@ -307,10 +316,20 @@ describe('Fire x Water server: commands', () => {
   it('plays the ten built-in levels by default', async () => {
     const { game, state } = await running({ participants: [ana, bia], levels: 'configuration' });
     await game.handleCommand(play('10'));
-    expect(state()).toMatchObject({ phase: 'countdown', levelIndex: 9 });
+    expect(state()).toMatchObject({ phase: 'countdown', levelIndex: 9, levelNumber: 10 });
     await expect(game.handleCommand(play('11'))).rejects.toMatchObject({
       code: 'COMMAND_NOT_ALLOWED',
     });
+  });
+
+  it('plays the level before this one with Previous level, and refuses it on the first level', async () => {
+    const { game, state } = await running({ participants: [ana, bia], levels: 'configuration' });
+    await expect(game.handleCommand(previous())).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.handleCommand(play('5'));
+    await game.handleCommand(previous());
+    expect(state()).toMatchObject({ phase: 'countdown', levelIndex: 3, levelNumber: 4 });
   });
 
   it('restarts the level from its countdown as a new attempt', async () => {
@@ -407,14 +426,17 @@ describe('Fire x Water server: simulation and publishing', () => {
     await start();
     await advance(1);
     const published = () => recorded.states.length;
-    let count = published();
 
-    await game.handleCommand(input(ana.participantId, BUTTONS.action, 1));
+    // Fire walks onto the lever beside its start, then pulls it.
+    await game.handleCommand(input(ana.participantId, BUTTONS.right, 1));
+    for (let i = 0; i < 60 && state().characters.fire.x < 2.5 * SUBTILE; i += 1) await advance(1);
+    let count = published();
+    await game.handleCommand(input(ana.participantId, BUTTONS.right | BUTTONS.action, 2));
     await advance(1);
     expect(published()).toBe(count + 1);
     expect(state().devices).toEqual([true]);
 
-    await game.handleCommand(input(ana.participantId, BUTTONS.right, 2));
+    await game.handleCommand(input(ana.participantId, BUTTONS.right, 3));
     const seen: string[] = [];
     for (let i = 0; i < 200 && state().characters.fire.alive; i += 1) {
       count = published();
@@ -544,6 +566,36 @@ describe('Fire x Water server: phases and presence', () => {
     expect(state()).toMatchObject({ phase: 'playing', clockMs: frozen.clockMs });
     await advance(30);
     expect(state().characters.fire.facing).toBe(-1);
+  });
+
+  it('freezes on Pause until the host resumes, even with everyone online', async () => {
+    const { game, state, advance, loop, privateOf, start } = await running({
+      participants: [ana, bia],
+    });
+    await start();
+    await advance(120);
+    const frozen = state();
+    await game.handleCommand(host(FIREWATER_COMMANDS.levelPause));
+    expect(state()).toMatchObject({ phase: 'paused', pausedByHost: true, waitingFor: null });
+    expect(loop.running).toBe(false);
+    expect(privateOf(ana.participantId)?.phase).toBe('paused');
+    await expect(game.handleCommand(host(FIREWATER_COMMANDS.levelPause))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
+    await game.participantDisconnected?.(bia.participantId);
+    await game.participantReconnected?.(bia);
+    await advance(600);
+    expect(state()).toMatchObject({ phase: 'paused', tick: frozen.tick, clockMs: frozen.clockMs });
+    await game.handleCommand(host(FIREWATER_COMMANDS.levelResume));
+    expect(state()).toMatchObject({
+      phase: 'countdown',
+      pausedByHost: false,
+      countdownEndTick: frozen.tick + COUNTDOWN_STEPS,
+    });
+    expect(loop.running).toBe(true);
+    await expect(game.handleCommand(host(FIREWATER_COMMANDS.levelResume))).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
   });
 
   it('resumes a reloaded phone: its private state is current and its restarted `seq` is heard', async () => {

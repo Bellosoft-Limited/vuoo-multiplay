@@ -61,6 +61,8 @@ export interface PhoneView {
   readonly slots: readonly RoleSlot[];
   /** Paused: the nickname of the player the game waits for. */
   readonly waitingFor: string | null;
+  /** Paused: the host paused the level, so it waits for the host's Resume. */
+  readonly pausedByHost: boolean;
   readonly outcome: OutcomeWire | null;
   /** Hearts each character has left (cleared summary). */
   readonly heartsLeft: Readonly<Record<Element, number>>;
@@ -136,6 +138,7 @@ export function phoneViewOf(
       return { element, nickname: seat?.nickname ?? null, online: seat?.online ?? false };
     }),
     waitingFor: screen === 'paused' ? (waiting?.nickname ?? null) : null,
+    pausedByHost: screen === 'paused' && shared?.pausedByHost === true,
     outcome: shared?.outcome ?? null,
     heartsLeft: {
       fire: shared?.characters.fire.hearts ?? 0,

@@ -211,6 +211,8 @@ export const firewaterConfigurationSchema = z
       .default('1')
       .meta({
         ...formText('startLevel'),
+        // Lists only the levels the room has, following the levels editor (ADR-0021).
+        [CONFIG_EDITOR_META_KEY]: 'startLevel',
         [CONFIG_OPTION_LABELS_META_KEY]: Object.fromEntries(
           START_LEVELS.map((level) => [level, `firewater.config.startLevel.option.${level}`]),
         ),
@@ -260,6 +262,12 @@ export const FIREWATER_COMMANDS = {
   levelStart: 'firewater.level.start',
   /** Host action: after a clear, the next level. */
   levelNext: 'firewater.level.next',
+  /** Host action: the level before this one, from any phase, like Play level; refused on the first level. */
+  levelPrevious: 'firewater.level.previous',
+  /** Host action: freeze the level in its countdown or in play until the host resumes it. */
+  levelPause: 'firewater.level.pause',
+  /** Host action: carry on the level the host paused, with a 3-2-1 (or keep waiting for an offline player). */
+  levelResume: 'firewater.level.resume',
   /** Host action (with confirmation): the current level again, from its countdown, with full hearts. */
   levelRestart: 'firewater.level.restart',
   /** Host action with a list of the room's levels (ADR-0020): play the chosen level from any phase. */
@@ -436,6 +444,11 @@ export const firewaterPublicStateSchema = z.strictObject({
   phase: z.enum(PHASES),
   /** 0-based index into the room's levels (`levelSetOf`: built-in or custom), not relative to `startLevel`. */
   levelIndex: levelIndexSchema,
+  /**
+   * The level's number as screens title it, `levelIndex + 1`: the value of its option in Play level's list, which the
+   * platform selects (`choice.current`, ADR-0020).
+   */
+  levelNumber: z.int().min(1).max(MAX_LEVELS),
   /** Attempt at this level: 0 in the lobby, 1 on its first countdown, +1 on every restart; 1 again on the next level. */
   attempt: z.int().min(0).max(MAX_INT32),
   /**
@@ -465,6 +478,8 @@ export const firewaterPublicStateSchema = z.strictObject({
   doorsOpen: z.strictObject({ fire: z.boolean(), water: z.boolean() }),
   /** The participant the game waits for in `paused` (the nickname is in `roles`); `null` otherwise. */
   waitingFor: participantIdSchema.nullable(),
+  /** The host paused the level (Pause): it stays in `paused` until the host resumes it; `false` outside `paused`. */
+  pausedByHost: z.boolean(),
   /** Set in `cleared`, `failed` and `finished` (the last level's clear); `null` otherwise. */
   outcome: outcomeWireSchema.nullable(),
   /** One entry per level cleared in this room session, its latest clear, by `levelIndex` ascending. */

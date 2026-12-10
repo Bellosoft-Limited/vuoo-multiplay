@@ -177,12 +177,15 @@ describe('GET /api/v1/admin/rooms/:roomId/host-actions (ADR-0020)', () => {
     const { hostActions } = response.json<RoomHostActionsResponse>();
     expect(hostActions.map((action) => action.command)).toEqual([
       'firewater.level.start',
+      'firewater.level.pause',
+      'firewater.level.resume',
+      'firewater.level.previous',
       'firewater.level.next',
       'firewater.level.restart',
       'firewater.level.play',
     ]);
     const play = hostActions.at(-1);
-    expect(play?.choice).toEqual({ label: 'firewater.admin.chooseLevel' });
+    expect(play?.choice).toEqual({ label: 'firewater.admin.chooseLevel', current: 'levelNumber' });
     expect(play?.options?.map((option) => option.value)).toEqual(
       Array.from({ length: 11 }, (_, index) => String(index + 1)),
     );

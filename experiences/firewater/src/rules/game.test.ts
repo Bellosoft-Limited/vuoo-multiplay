@@ -16,9 +16,12 @@ import {
   dropParticipant,
   leaveParticipant,
   nextLevel,
+  pauseLevel,
   playLevel,
+  previousLevel,
   publicStateOf,
   restartLevel,
+  resumeLevel,
   seatOf,
   startLevel,
   stepGame,
@@ -58,8 +61,15 @@ function level(options: TestLevelOptions = {}): Level {
   return built;
 }
 
-/** Doors on the spawns and no gems: the level clears on the first played step. */
-const instantClear = () => level({ doors: { fire: [2, 15], water: [4, 15] } });
+/**
+ * Doors on the spawns and no gems: the level clears on the first played step. It breaks one level rule on purpose,
+ * each door on its start (`OVERLAP`); the game plays any level it is given.
+ */
+function instantClear(): Level {
+  const built = testLevel({ doors: { fire: [2, 15], water: [4, 15] } });
+  expect(validateLevel(built).map((issue) => issue.code)).toEqual(['OVERLAP', 'OVERLAP']);
+  return built;
+}
 /** A water pool three tiles right of Fire's spawn: Fire walking right dies in it. */
 const waterPool = () => level({ paint: [{ at: [8, FLOOR_Y], tiles: 'WWW' }] });
 
@@ -133,6 +143,7 @@ describe('lobby and start', () => {
         timeLimitMs: levelTimeLimitMs(built),
         roles: { fire: null, water: null },
         waitingFor: null,
+        pausedByHost: false,
         outcome: null,
         clears: [],
       });
@@ -625,11 +636,101 @@ describe('play level', () => {
     expect(game.levelIndex).toBe(0);
   });
 
+  it('plays the level before this one with Previous level, from any phase; the first level has none', () => {
+    const game = playing([instantClear(), instantClear(), instantClear()]);
+    expect(previousLevel(game)).toMatchObject({ ok: false });
+    expect(playLevel(game, 2)).toMatchObject({ ok: true });
+    steps(game, COUNTDOWN_STEPS + 1);
+    expect(game.phase).toBe('finished');
+    expect(previousLevel(game)).toMatchObject({ ok: true });
+    expect(publicStateOf(game)).toMatchObject({
+      phase: 'countdown',
+      levelIndex: 1,
+      levelNumber: 2,
+      attempt: 1,
+    });
+    expect(previousLevel(game)).toMatchObject({ ok: true });
+    expect(publicStateOf(game)).toMatchObject({ levelIndex: 0, levelNumber: 1 });
+    expect(previousLevel(game)).toMatchObject({ ok: false });
+  });
+
   it('refuses a level outside the list', () => {
     const game = newGame([level()]);
     expect(playLevel(game, 1)).toMatchObject({ ok: false });
     expect(playLevel(game, -1)).toMatchObject({ ok: false });
     expect(game.phase).toBe('lobby');
+  });
+});
+
+describe('host pause', () => {
+  it('freezes a level in play until the host resumes it, then carries on after a 3-2-1', () => {
+    const game = playing([level()]);
+    steps(game, 60, { fire: BUTTONS.right });
+    const frozen = publicStateOf(game);
+    expect(pauseLevel(game)).toEqual({
+      ok: true,
+      events: [{ type: 'phaseChanged', phase: 'paused' }],
+    });
+    expect(steps(game, 120, { fire: BUTTONS.left })).toEqual([]);
+    expect(publicStateOf(game)).toEqual({ ...frozen, phase: 'paused', pausedByHost: true });
+    expect(resumeLevel(game)).toEqual({
+      ok: true,
+      events: [{ type: 'phaseChanged', phase: 'countdown' }],
+    });
+    expect(game.countdownEndTick).toBe(frozen.tick + COUNTDOWN_STEPS);
+    steps(game, COUNTDOWN_STEPS);
+    expect(publicStateOf(game)).toMatchObject({
+      phase: 'playing',
+      clockMs: frozen.clockMs,
+      pausedByHost: false,
+    });
+  });
+
+  it('pauses a countdown too, once, and resumes only a level the host paused', () => {
+    const game = newGame([instantClear(), instantClear()]);
+    expect(pauseLevel(game)).toMatchObject({ ok: false });
+    expect(resumeLevel(game)).toMatchObject({ ok: false });
+    startLevel(game);
+    expect(pauseLevel(game)).toMatchObject({ ok: true });
+    expect(publicStateOf(game)).toMatchObject({ phase: 'paused', countdownEndTick: null });
+    expect(pauseLevel(game)).toMatchObject({ ok: false });
+    expect(resumeLevel(game)).toMatchObject({ ok: true });
+    expect(resumeLevel(game)).toMatchObject({ ok: false });
+    steps(game, COUNTDOWN_STEPS + 1);
+    expect(game.phase).toBe('cleared');
+    expect(pauseLevel(game)).toMatchObject({ ok: false });
+  });
+
+  it('stays paused when a player comes back, and after Resume waits for a player still offline', () => {
+    const game = playing([level()]);
+    dropParticipant(game, WATER_ID);
+    expect(pauseLevel(game)).toEqual({ ok: true, events: [] });
+    expect(publicStateOf(game)).toMatchObject({ pausedByHost: true, waitingFor: WATER_ID });
+    expect(connectParticipant(game, PLAYERS.water)).toEqual([]);
+    expect(game.phase).toBe('paused');
+    dropParticipant(game, FIRE_ID);
+    expect(resumeLevel(game)).toEqual({ ok: true, events: [] });
+    expect(publicStateOf(game)).toMatchObject({
+      phase: 'paused',
+      pausedByHost: false,
+      waitingFor: FIRE_ID,
+    });
+    expect(connectParticipant(game, PLAYERS.fire)).toEqual([
+      { type: 'phaseChanged', phase: 'countdown' },
+    ]);
+  });
+
+  it('forgets the pause when the level is set up again or abandoned', () => {
+    const game = playing([level(), level()]);
+    pauseLevel(game);
+    expect(restartLevel(game)).toMatchObject({ ok: true });
+    expect(publicStateOf(game)).toMatchObject({ phase: 'countdown', pausedByHost: false });
+    pauseLevel(game);
+    expect(playLevel(game, 1)).toMatchObject({ ok: true });
+    expect(publicStateOf(game)).toMatchObject({ phase: 'countdown', pausedByHost: false });
+    pauseLevel(game);
+    leaveParticipant(game, FIRE_ID);
+    expect(publicStateOf(game)).toMatchObject({ phase: 'lobby', pausedByHost: false });
   });
 });
 

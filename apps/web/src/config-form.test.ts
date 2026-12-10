@@ -54,11 +54,13 @@ describe('configFieldsFrom', () => {
     ]);
   });
 
-  it('reads the editor a JSON field names in x-vuoo-editor; ignores an unsafe one (ADR-0017)', () => {
+  it('reads the editor a field names in x-vuoo-editor, but not a checkbox; ignores an unsafe one (ADR-0017, ADR-0021)', () => {
     const fields = configFieldsFrom({
       properties: {
         track: { type: 'object', 'x-vuoo-editor': 'track' },
         laps: { type: 'integer', 'x-vuoo-editor': 'laps-picker' },
+        start: { type: 'string', enum: ['1', '2'], 'x-vuoo-editor': 'start' },
+        ghost: { type: 'boolean', 'x-vuoo-editor': 'ghost' },
         bad: { type: 'object', 'x-vuoo-editor': '<img src=x>' },
         odd: { type: 'object', 'x-vuoo-editor': { name: 'track' } },
         plain: { type: 'object' },
@@ -66,12 +68,15 @@ describe('configFieldsFrom', () => {
     });
     expect(fields.map((f) => [f.name, f.kind, f.editor])).toEqual([
       ['track', 'json', 'track'],
-      ['laps', 'integer', undefined],
+      ['laps', 'integer', 'laps-picker'],
+      ['start', 'enum', 'start'],
+      ['ghost', 'boolean', undefined],
       ['bad', 'json', undefined],
       ['odd', 'json', undefined],
       ['plain', 'json', undefined],
     ]);
-    expect(fields[2]).not.toHaveProperty('editor');
+    expect(fields[3]).not.toHaveProperty('editor');
+    expect(fields[4]).not.toHaveProperty('editor');
   });
 
   it('a schema without properties generates no fields', () => {

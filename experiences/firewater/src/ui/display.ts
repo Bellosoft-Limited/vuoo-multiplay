@@ -21,8 +21,6 @@ import {
   firewaterConfigurationSchema,
   firewaterPublicStateSchema,
   gemCollectedPayloadSchema,
-  GRID_H,
-  GRID_W,
   playerDiedPayloadSchema,
   type FirewaterPublicState,
 } from '../contracts.js';
@@ -35,8 +33,11 @@ import { fitSpace, type Renderer } from './renderer.js';
 import {
   buildScene,
   EFFECT_MS,
+  framedBox,
+  framedSize,
   LOBBY_QR,
   MINI_QR,
+  SCREEN_FRAME,
   staticLayers,
   type Box,
   type SceneEffect,
@@ -91,12 +92,16 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** Positions `node` over `box` (tiles) inside the stage, which covers exactly the virtual space. */
-function place(node: HTMLElement, box: Box): void {
-  node.style.left = `${(box.x / GRID_W) * 100}%`;
-  node.style.top = `${(box.y / GRID_H) * 100}%`;
-  node.style.width = `${(box.w / GRID_W) * 100}%`;
-  node.style.height = `${(box.h / GRID_H) * 100}%`;
+/** The virtual space of the big screen: the level in its frame of wall, in tiles. */
+const SCREEN = framedSize(SCREEN_FRAME);
+
+/** Positions `node` over `box` (tiles of the level) inside the stage, which covers exactly the virtual space. */
+function place(node: HTMLElement, levelBox: Box): void {
+  const box = framedBox(levelBox, SCREEN_FRAME);
+  node.style.left = `${(box.x / SCREEN.width) * 100}%`;
+  node.style.top = `${(box.y / SCREEN.height) * 100}%`;
+  node.style.width = `${(box.w / SCREEN.width) * 100}%`;
+  node.style.height = `${(box.h / SCREEN.height) * 100}%`;
 }
 
 /** Texts of the visually hidden status, from the newest state. */
@@ -124,9 +129,11 @@ function statusTexts(kit: TextKit, state: FirewaterPublicState): { phase: string
         (role) => role !== null && role.participantId === state.waitingFor,
       );
       return {
-        phase: seat
-          ? t('firewater.pause.waitingFor', { nickname: seat.nickname })
-          : t('firewater.pause.title'),
+        phase: state.pausedByHost
+          ? t('firewater.pause.byHost')
+          : seat
+            ? t('firewater.pause.waitingFor', { nickname: seat.nickname })
+            : t('firewater.pause.title'),
         detail: '',
       };
     }
@@ -367,11 +374,11 @@ export function mountFirewaterDisplay(
     if (width === stageWidth && height === stageHeight) return;
     stageWidth = width;
     stageHeight = height;
-    const fit = fitSpace(width, height, GRID_W, GRID_H);
+    const fit = fitSpace(width, height, SCREEN.width, SCREEN.height);
     stage.style.left = `${fit.offsetX}px`;
     stage.style.top = `${fit.offsetY}px`;
-    stage.style.width = `${GRID_W * fit.scale}px`;
-    stage.style.height = `${GRID_H * fit.scale}px`;
+    stage.style.width = `${SCREEN.width * fit.scale}px`;
+    stage.style.height = `${SCREEN.height * fit.scale}px`;
     stage.style.setProperty('--fw-tile', `${fit.scale}px`);
   }
 
@@ -386,7 +393,7 @@ export function mountFirewaterDisplay(
     if (levelIndex !== staticsIndex) {
       staticsIndex = levelIndex;
       const level = levelIndex === null ? undefined : levels[levelIndex];
-      statics = level ? staticLayers(level) : null;
+      statics = level ? staticLayers(level, SCREEN_FRAME) : null;
     }
     const maxHearts = Math.max(
       configuredHearts,
@@ -402,6 +409,7 @@ export function mountFirewaterDisplay(
         maxHearts,
         join,
         miniQr: join !== null && latest !== null && latest.phase !== 'lobby',
+        frame: SCREEN_FRAME,
       }),
     );
   }

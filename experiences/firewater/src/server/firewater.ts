@@ -34,9 +34,12 @@ import {
   isRunning,
   leaveParticipant,
   nextLevel,
+  pauseLevel,
   playLevel,
+  previousLevel,
   publicStateOf,
   restartLevel,
+  resumeLevel,
   seatOf,
   startLevel,
   stepGame,
@@ -280,6 +283,12 @@ export function createFirewater(
           return apply(startLevel(currentGame()));
         case FIREWATER_COMMANDS.levelNext:
           return apply(nextLevel(currentGame()));
+        case FIREWATER_COMMANDS.levelPause:
+          return apply(pauseLevel(currentGame()));
+        case FIREWATER_COMMANDS.levelResume:
+          return apply(resumeLevel(currentGame()));
+        case FIREWATER_COMMANDS.levelPrevious:
+          return apply(previousLevel(currentGame()));
         case FIREWATER_COMMANDS.levelRestart:
           return apply(restartLevel(currentGame()));
         case FIREWATER_COMMANDS.levelPlay: {

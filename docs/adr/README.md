@@ -23,10 +23,11 @@ The other docs describe how the system **is**; ADRs explain **why** it is that w
 | [0014](0014-continuous-integration.md) | Continuous integration | Accepted |
 | [0015](0015-capacity-testing.md) | Capacity testing with our own script | Accepted |
 | [0016](0016-two-presentation-modes.md) | Two presentation modes: with or without a big screen | Accepted |
-| [0017](0017-experience-configuration-editors.md) | Experiences may supply editors for their configuration fields | Accepted |
+| [0017](0017-experience-configuration-editors.md) | Experiences may supply editors for their configuration fields | Accepted; the JSON-only rule superseded by 0021 |
 | [0018](0018-localized-configuration-labels.md) | Configuration form labels are keys of the experience catalogs | Accepted |
 | [0019](0019-host-actions-on-the-creators-big-screen.md) | Host actions also on the creator's big screen | Proposed |
 | [0020](0020-host-actions-with-a-list-of-the-rooms-options.md) | Host actions with a list of the room's options | Proposed |
+| [0021](0021-configuration-editors-for-any-field.md) | Configuration editors for any field of the form | Proposed |
 
 ## When to write an ADR
 

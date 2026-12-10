@@ -80,6 +80,22 @@ export function tileAt(level: Pick<Level, 'tiles'>, x: number, y: number): Tile 
   return isTile(char) ? char : undefined;
 }
 
+/** A cell of the level's border: its top and bottom rows and its first and last columns. */
+export function isBorderCell(x: number, y: number): boolean {
+  return x === 0 || y === 0 || x === GRID_W - 1 || y === GRID_H - 1;
+}
+
+/** The cells of the border that are not wall, row by row (the border is wall all round, GDD §6). */
+export function openBorderCells(level: Pick<Level, 'tiles'>): Cell[] {
+  const open: Cell[] = [];
+  for (let y = 0; y < GRID_H; y += 1) {
+    for (let x = 0; x < GRID_W; x += 1) {
+      if (isBorderCell(x, y) && tileAt(level, x, y) !== TILES.solid) open.push([x, y]);
+    }
+  }
+  return open;
+}
+
 /** The pool liquid at a cell, or `null` when the cell is not a pool. */
 export function poolAt(level: Pick<Level, 'tiles'>, x: number, y: number): Pool | null {
   const tile = tileAt(level, x, y);
@@ -118,6 +134,60 @@ function boxHasCell(box: Box, x: number, y: number): boolean {
   return x >= box.x && x < box.x + box.w && y >= box.y && y < box.y + box.h;
 }
 
+/** A piece of a level, by where it is in the level JSON. */
+export type PieceRef =
+  | { readonly field: 'spawns' | 'doors'; readonly key: Element }
+  | { readonly field: 'gems' | 'devices' | 'movers'; readonly key: number };
+
+/** The cells a start or a door takes: a start its cell, a door (1 × 2) its cell and the one above. */
+function placeCells(field: 'spawns' | 'doors', [x, y]: Cell): Cell[] {
+  return field === 'doors'
+    ? [
+        [x, y],
+        [x, y - 1],
+      ]
+    : [[x, y]];
+}
+
+/** The cells of a `w` × `h` box whose top-left cell is (`x`, `y`). */
+function boxCells([x, y]: Cell, [w, h]: readonly [number, number]): Cell[] {
+  const cells: Cell[] = [];
+  for (let dy = 0; dy < h; dy += 1) for (let dx = 0; dx < w; dx += 1) cells.push([x + dx, y + dy]);
+  return cells;
+}
+
+/**
+ * Every piece with the cells it takes at rest, in level order: the starts, the doors, the gems, the levers and buttons,
+ * then the platforms and gates, each in its box where it starts.
+ */
+function pieceCells(
+  level: Pick<Level, 'spawns' | 'doors' | 'gems' | 'devices' | 'movers'>,
+): { ref: PieceRef; cells: Cell[] }[] {
+  return [
+    ...(['spawns', 'doors'] as const).flatMap((field) =>
+      ELEMENTS.map((element) => ({
+        ref: { field, key: element } as const,
+        cells: placeCells(field, level[field][element]),
+      })),
+    ),
+    ...level.gems.map((gem, index) => ({
+      ref: { field: 'gems', key: index } as const,
+      cells: [gem.at],
+    })),
+    ...level.devices.map((device, index) => ({
+      ref: { field: 'devices', key: index } as const,
+      cells: [device.at],
+    })),
+    ...level.movers.map((mover, index) => ({
+      ref: { field: 'movers', key: index } as const,
+      cells: boxCells(mover.from, mover.size),
+    })),
+  ];
+}
+
+const shareCell = (a: readonly Cell[], b: readonly Cell[]): boolean =>
+  a.some(([ax, ay]) => b.some(([bx, by]) => ax === bx && ay === by));
+
 /** The level's time limit in ms (GDD §5.6): the configured one, else the level's own, else 180 s. */
 export function levelTimeLimitMs(
   level: Pick<Level, 'timeLimitSeconds'>,
@@ -140,6 +210,7 @@ export const LEVEL_ISSUE_CODES = [
   'ROW_COUNT',
   'ROW_LENGTH',
   'UNKNOWN_TILE',
+  'OPEN_BORDER',
   'OUTSIDE_GRID',
   'IN_POOL',
   'NOT_EMPTY',
@@ -147,6 +218,7 @@ export const LEVEL_ISSUE_CODES = [
   'STANDS_IN_POOL',
   'NO_GROUND',
   'ON_MOVER_PATH',
+  'OVERLAP',
   'TOO_MANY_GEMS',
   'TOO_MANY_DEVICES',
   'TOO_MANY_MOVERS',
@@ -218,6 +290,12 @@ export function validateLevel(level: Level): LevelIssue[] {
     }
   });
   if (issues.length > 0) return issues;
+
+  // The border is wall all round, as in the built-in levels: one issue for the whole border, wherever it is open.
+  const [open] = openBorderCells(level);
+  if (open) {
+    add(['tiles'], 'OPEN_BORDER', `the border must be wall all round; ${at(open)} is not`);
+  }
 
   const moverPaths = level.movers.map((mover) => ({ id: mover.id, box: moverPathBox(mover) }));
 
@@ -372,6 +450,42 @@ export function validateLevel(level: Level): LevelIssue[] {
         );
       }
     });
+  });
+
+  // No two pieces on the same cell. A start or a door on a platform's or gate's way is ON_MOVER_PATH already.
+  const pieces = pieceCells(level);
+  const isPlace = (ref: PieceRef) => ref.field === 'spawns' || ref.field === 'doors';
+  const describe = (ref: PieceRef): string => {
+    switch (ref.field) {
+      case 'spawns':
+        return `${ref.key} spawn`;
+      case 'doors':
+        return `${ref.key} door`;
+      case 'gems':
+        return `gem ${ref.key}`;
+      case 'devices':
+        return `device "${level.devices[ref.key]?.id ?? ''}"`;
+      case 'movers':
+        return `mover "${level.movers[ref.key]?.id ?? ''}"`;
+    }
+  };
+  pieces.forEach((piece, index) => {
+    const other = pieces
+      .slice(0, index)
+      .find(
+        (earlier) =>
+          !(isPlace(piece.ref) && earlier.ref.field === 'movers') &&
+          !(piece.ref.field === 'movers' && isPlace(earlier.ref)) &&
+          shareCell(earlier.cells, piece.cells),
+      );
+    if (!other) return;
+    const { field, key } = piece.ref;
+    add(
+      field === 'gems' || field === 'devices' ? [field, key, 'at'] : [field, key],
+      'OVERLAP',
+      `${describe(piece.ref)} overlaps ${describe(other.ref)}`,
+      { field: other.ref.field, key: other.ref.key },
+    );
   });
 
   // The level's own time limit, when present.

@@ -67,6 +67,9 @@ runExperienceConformance(firewaterExperience, {
     { type: 'firewater.input.set', actor: 'participant', payload: { buttons: 5, seq: 1 } },
     { type: 'firewater.level.start', actor: 'host', payload: {} },
     { type: 'firewater.level.next', actor: 'host', payload: {} },
+    { type: 'firewater.level.previous', actor: 'host', payload: {} },
+    { type: 'firewater.level.pause', actor: 'host', payload: {} },
+    { type: 'firewater.level.resume', actor: 'host', payload: {} },
     { type: 'firewater.level.restart', actor: 'host', payload: {} },
     { type: 'firewater.level.play', actor: 'host', payload: { choice: '1' } },
     { type: 'firewater.level.play', actor: 'host', payload: { choice: '15' } },
@@ -91,6 +94,9 @@ runExperienceConformance(firewaterExperience, {
     },
     { type: 'firewater.level.start', actor: 'host', payload: { levelIndex: 2 } },
     { type: 'firewater.level.next', actor: 'host', payload: { levelIndex: 1 } },
+    { type: 'firewater.level.previous', actor: 'host', payload: { levelIndex: 0 } },
+    { type: 'firewater.level.pause', actor: 'host', payload: { seconds: 30 } },
+    { type: 'firewater.level.resume', actor: 'host', payload: { now: true } },
     { type: 'firewater.level.restart', actor: 'host', payload: null },
     // Play level carries the level chosen in its list, as the start level writes it, and nothing else.
     { type: 'firewater.level.play', actor: 'host', payload: {} },
@@ -139,7 +145,11 @@ describe('Fire x Water configuration', () => {
       })),
     );
     const withOwn = play({ customLevels: [custom(2, 'Lava Leap')] });
-    expect(withOwn?.choice).toEqual({ label: 'firewater.admin.chooseLevel' });
+    // The list shows the level being played: the public state's `levelNumber` is the value of its option.
+    expect(withOwn?.choice).toEqual({
+      label: 'firewater.admin.chooseLevel',
+      current: 'levelNumber',
+    });
     expect(withOwn?.options).toHaveLength(11);
     expect(withOwn?.options?.[10]).toEqual({
       value: '11',

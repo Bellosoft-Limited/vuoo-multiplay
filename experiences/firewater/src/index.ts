@@ -80,6 +80,9 @@ export function defineFirewater(options: FirewaterOptions = {}) {
       presentation: { display: 'required', creator: 'display' },
       hostActions: [
         { command: FIREWATER_COMMANDS.levelStart, label: 'firewater.admin.startLevel' },
+        { command: FIREWATER_COMMANDS.levelPause, label: 'firewater.admin.pauseLevel' },
+        { command: FIREWATER_COMMANDS.levelResume, label: 'firewater.admin.resumeLevel' },
+        { command: FIREWATER_COMMANDS.levelPrevious, label: 'firewater.admin.previousLevel' },
         { command: FIREWATER_COMMANDS.levelNext, label: 'firewater.admin.nextLevel' },
         {
           command: FIREWATER_COMMANDS.levelRestart,
@@ -95,10 +98,12 @@ export function defineFirewater(options: FirewaterOptions = {}) {
         {
           command: FIREWATER_COMMANDS.levelPlay,
           label: 'firewater.admin.playLevel',
-          choice: { label: 'firewater.admin.chooseLevel' },
+          // The list shows the level being played until the host picks another.
+          choice: { label: 'firewater.admin.chooseLevel', current: 'levelNumber' },
         },
       ],
-      // No `pause`: the freeze while a player is offline is the game's own phase (GDD §3).
+      // No `pause` capability: the game freezes in its own `paused` phase, for an offline player or the host's Pause
+      // (GDD §3).
       capabilities: ['multiplayer', 'controller'],
       entrypoints: { server: 'server', display: 'display', controller: 'controller' },
     },
@@ -107,7 +112,10 @@ export function defineFirewater(options: FirewaterOptions = {}) {
     commands: {
       [FIREWATER_COMMANDS.inputSet]: { actors: ['participant'], payload: inputSetPayloadSchema },
       [FIREWATER_COMMANDS.levelStart]: { actors: ['host'], payload: emptyPayloadSchema },
+      [FIREWATER_COMMANDS.levelPause]: { actors: ['host'], payload: emptyPayloadSchema },
+      [FIREWATER_COMMANDS.levelResume]: { actors: ['host'], payload: emptyPayloadSchema },
       [FIREWATER_COMMANDS.levelNext]: { actors: ['host'], payload: emptyPayloadSchema },
+      [FIREWATER_COMMANDS.levelPrevious]: { actors: ['host'], payload: emptyPayloadSchema },
       [FIREWATER_COMMANDS.levelRestart]: { actors: ['host'], payload: emptyPayloadSchema },
       [FIREWATER_COMMANDS.levelPlay]: { actors: ['host'], payload: levelPlayPayloadSchema },
     },

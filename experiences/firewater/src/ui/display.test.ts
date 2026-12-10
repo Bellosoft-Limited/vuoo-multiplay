@@ -239,6 +239,8 @@ describe('Fire x Water big screen', () => {
     expect(q('firewater-status')?.textContent).toContain('Desconectado');
     game.push(playing({ phase: 'paused', waitingFor: 'p-bia', roles }));
     expect(q('firewater-phase')?.textContent).toBe('Aguardando Bia…');
+    game.push(playing({ phase: 'paused', pausedByHost: true, roles }));
+    expect(q('firewater-phase')?.textContent).toBe('O anfitri\u00E3o pausou a fase');
     expect(visible(q('firewater-join'))).toBe(false);
     expect(visible(q('firewater-join-mini'))).toBe(true);
     expect(q('firewater-join-mini')?.dataset.size).toBe('small');
@@ -308,6 +310,28 @@ describe('Fire x Water big screen', () => {
     expect(fake.calls).toEqual(['mount', 'destroy']);
     clock.run();
     expect(fake.scenes.length).toBe(before + 2);
+  });
+
+  it('draws the level in its frame of wall, with the small QR Code over the slot the scene keeps', () => {
+    const fake = fakeRenderer();
+    mountFirewaterDisplay(document.body, harness(playing()).context, {
+      createRenderer: () => fake.renderer,
+      now: clock.now,
+    });
+    clock.run();
+    const scene = fake.scenes.at(-1);
+    expect(scene).toMatchObject({ width: 34, height: 19 });
+    const slot = flatten(scene?.layers.find((layer) => layer.name === 'hud')?.shapes ?? []).find(
+      (shape) => shape.tag === 'qr:mini',
+    );
+    expect(slot?.kind).toBe('rect');
+    if (slot?.kind !== 'rect' || !scene) return;
+    expect(q('firewater-join-mini')?.style).toMatchObject({
+      left: `${(slot.x / scene.width) * 100}%`,
+      top: `${(slot.y / scene.height) * 100}%`,
+      width: `${(slot.w / scene.width) * 100}%`,
+      height: `${(slot.h / scene.height) * 100}%`,
+    });
   });
 
   it('plays effects from events once the delayed drawing reaches them, and clears them on a new level', () => {

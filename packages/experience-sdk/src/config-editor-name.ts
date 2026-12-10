@@ -1,5 +1,5 @@
-// The configuration field editor marker (docs/experience-sdk.md §11.1, ADR-0017). Kept free of DOM types so the
-// server side of the SDK can export the key.
+// The configuration field editor marker (docs/experience-sdk.md §11.1, ADR-0017, ADR-0021). Kept free of DOM types so
+// the server side of the SDK can export the key.
 
 /** JSON Schema keyword, carried from `.meta()` by `describeExperienceConfig`, that names a field's editor. */
 export const CONFIG_EDITOR_META_KEY = 'x-vuoo-editor';

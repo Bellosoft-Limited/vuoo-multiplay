@@ -17,15 +17,18 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+/** A name with an accented first letter, which code-point order would sort after "Zebra" (written as an escape). */
+const ACCENTED = '\u00C1gua';
+
 describe('saved levels', () => {
   it('saves, lists by name in the form’s language, finds and forgets levels', () => {
     const store = createSavedLevelStore(window, 'pt-BR');
     expect(store.save(level('Zebra'))).toBe('saved');
-    expect(store.save(level('Água'))).toBe('saved');
-    expect(store.list().map((saved) => saved.name)).toEqual(['Água', 'Zebra']);
+    expect(store.save(level(ACCENTED))).toBe('saved');
+    expect(store.list().map((saved) => saved.name)).toEqual([ACCENTED, 'Zebra']);
     expect(store.find('  Zebra ')?.name).toBe('Zebra');
     store.remove('Zebra');
-    expect(store.list().map((saved) => saved.name)).toEqual(['Água']);
+    expect(store.list().map((saved) => saved.name)).toEqual([ACCENTED]);
   });
 
   it('replaces a level of the same name instead of adding another', () => {

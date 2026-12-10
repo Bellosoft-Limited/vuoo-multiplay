@@ -1,7 +1,7 @@
 import type { RoomHostAction } from '@vuoo/contracts';
 import type { ExperienceClient } from '@vuoo/experience-sdk/client';
 import { createTranslator } from '@vuoo/i18n';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
 import { ApiError } from './api.js';
 import { useAuth } from './auth.js';
@@ -59,6 +59,49 @@ export function useRoomHostActions(roomId: string, enabled = true): readonly Roo
   }, [api, roomId, enabled, handleError]);
 
   return enabled ? actions : [];
+}
+
+/**
+ * The option in effect of each host action whose `choice` names it (`choice.current`, ADR-0020), by command: the
+ * value, a string or a number, of that top-level field of the game's public state. Actions without one are left out.
+ */
+export function currentChoices(
+  actions: readonly RoomHostAction[],
+  publicState: unknown,
+): Readonly<Record<string, string>> {
+  const current: Record<string, string> = {};
+  if (typeof publicState !== 'object' || publicState === null) return current;
+  for (const action of actions) {
+    const field = action.choice?.current;
+    if (field === undefined || !Object.hasOwn(publicState, field)) continue;
+    const value: unknown = (publicState as Record<string, unknown>)[field];
+    if (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) {
+      current[action.command] = String(value);
+    }
+  }
+  return current;
+}
+
+const NO_STATE = () => null;
+const NO_SUBSCRIPTION = () => () => undefined;
+
+/**
+ * `currentChoices` from the public state the host connection last received, kept up to date as it changes; none
+ * while there is no host client yet.
+ */
+export function useCurrentChoices(
+  client: ExperienceClient | null,
+  actions: readonly RoomHostAction[],
+): Readonly<Record<string, string>> {
+  const subscribe = useCallback(
+    (listener: () => void) => (client ? client.subscribe(listener) : NO_SUBSCRIPTION()),
+    [client],
+  );
+  const publicState = useSyncExternalStore(
+    subscribe,
+    client ? () => client.getSnapshot().publicState : NO_STATE,
+  );
+  return currentChoices(actions, publicState);
 }
 
 /** A key of the game's catalogs in the interface language, with its parameters. */

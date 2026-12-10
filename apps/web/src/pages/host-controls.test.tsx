@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { loadExperienceCatalogs } from '../experience-catalogs.js';
+import { currentChoices } from '../host-actions.js';
 import { createAdminTranslator, UiLocaleProvider } from '../i18n.js';
 import { HostControls } from './host-controls.js';
 
@@ -62,12 +63,28 @@ afterEach(() => {
   container.remove();
 });
 
-/** A host client that answers every command with `reply` and records what it sent. */
-function hostClient(reply: ExperienceUiCommandResult = { ok: true }) {
+/**
+ * A host client that answers every command with `reply` and records what it sent; `setState` delivers a new public
+ * state of the game, as the host connection receives it.
+ */
+function hostClient(reply: ExperienceUiCommandResult = { ok: true }, publicState: unknown = null) {
   const sent: string[] = [];
   const payloads: unknown[] = [];
   const close = vi.fn();
+  const listeners = new Set<() => void>();
+  let snapshot = { publicState };
+  const setState = (state: unknown) => {
+    act(() => {
+      snapshot = { publicState: state };
+      for (const listener of listeners) listener();
+    });
+  };
   const client = {
+    getSnapshot: () => snapshot,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     createUiSession: () => ({
       context: {
         sendCommand: (type: string, payload: unknown) => {
@@ -79,7 +96,7 @@ function hostClient(reply: ExperienceUiCommandResult = { ok: true }) {
       close,
     }),
   } as unknown as ExperienceClient;
-  return { client, sent, payloads, close };
+  return { client, sent, payloads, close, setState };
 }
 
 function render(
@@ -226,5 +243,58 @@ describe('host controls on the big screen', () => {
     expect(sent).toEqual(['firewater.level.play']);
     expect(payloads).toEqual([{ choice: '6' }]);
     expect(panel()).toBeNull();
+  });
+
+  it("shows the option in effect, keeps the host's pick until it changes, then follows the game again", async () => {
+    // Play level names the public state's `levelNumber` as the option in effect: the level being played.
+    const following: RoomHostAction = {
+      ...PLAY,
+      choice: { label: 'firewater.admin.chooseLevel', current: 'levelNumber' },
+      options: ['1', '2', '3'].map((value) => ({
+        value,
+        label: `firewater.config.startLevel.option.${value}`,
+      })),
+    };
+    const { client, setState, payloads } = hostClient({ ok: true }, { levelNumber: 2 });
+    render(client, [following]);
+    await click(toggle() as HTMLButtonElement);
+    const select = () => panel()?.querySelector('select') as HTMLSelectElement;
+    expect(select().value).toBe('2');
+
+    await act(async () => {
+      select().value = '3';
+      select().dispatchEvent(new Event('change', { bubbles: true }));
+      await Promise.resolve();
+    });
+    setState({ levelNumber: 2, phase: 'playing' });
+    expect(select().value).toBe('3');
+
+    // The game moved to another level: the list shows it, and Play level sends it.
+    setState({ levelNumber: 1 });
+    expect(select().value).toBe('1');
+    await click(await actionButton(game('en-GB')('firewater.admin.playLevel')));
+    expect(payloads).toEqual([{ choice: '1' }]);
+  });
+});
+
+describe('the option in effect of a list', () => {
+  const action = (current?: string): RoomHostAction => ({
+    command: 'game.play',
+    label: 'game.play',
+    choice: { label: 'game.choose', ...(current === undefined ? {} : { current }) },
+    options: [{ value: '1', label: 'game.one' }],
+  });
+
+  it('is the named field of the public state, a string or a number, by command', () => {
+    expect(currentChoices([action('level')], { level: 4 })).toEqual({ 'game.play': '4' });
+    expect(currentChoices([action('level')], { level: 'b' })).toEqual({ 'game.play': 'b' });
+  });
+
+  it('is none without a named field, a state, or a string or number there', () => {
+    expect(currentChoices([action()], { level: 4 })).toEqual({});
+    expect(currentChoices([action('level')], null)).toEqual({});
+    expect(currentChoices([action('level')], { level: { n: 4 } })).toEqual({});
+    expect(currentChoices([action('level')], { level: Number.NaN })).toEqual({});
+    expect(currentChoices([action('toString')], {})).toEqual({});
   });
 });

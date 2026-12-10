@@ -14,17 +14,22 @@ import {
 import { levelSchema, levelTimeLimitMs, type Level } from '../rules/level.js';
 import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
 import { lobbyPublicState, testLevel } from '../rules/test-support.js';
+import { fitLine } from './art-hud.js';
 import { linkColor, moverShapes } from './art-world.js';
 import { viewOf } from './interpolation.js';
 import {
   buildScene,
+  framedBox,
   LAYER_NAMES,
+  MINI_QR,
+  SCREEN_FRAME,
   staticLayers,
   type LayerName,
   type Scene,
   type SceneEffect,
   type SceneInput,
   type Shape,
+  type StaticLayers,
 } from './scene.js';
 
 // A level of our own, so these tests do not follow the built-in layouts as they are tuned.
@@ -71,6 +76,7 @@ const LEVEL: Level = levelSchema.parse({
   timeLimitSeconds: 180,
 });
 const STATICS = staticLayers(LEVEL);
+const SCREEN_STATICS = staticLayers(LEVEL, SCREEN_FRAME);
 const JOIN = { url: 'https://vuoo.test/j/ABC234', publicCode: 'ABC234' };
 const ROLES: FirewaterPublicState['roles'] = {
   fire: { participantId: 'p-ana', nickname: 'Ana', online: true },
@@ -96,11 +102,11 @@ function playing(overrides: Partial<FirewaterPublicState> = {}): FirewaterPublic
 
 function scene(
   publicState: FirewaterPublicState | null,
-  options: Partial<SceneInput> & { locale?: Locale } = {},
+  options: Partial<SceneInput> & { locale?: Locale; statics?: StaticLayers } = {},
 ): Scene {
-  const locale = options.locale ?? 'en-GB';
+  const { locale = 'en-GB', statics = STATICS, ...input } = options;
   const t = createTestTranslator(locale, catalogs);
-  return buildScene(STATICS, {
+  return buildScene(statics, {
     view: publicState ? viewOf(publicState) : null,
     timeMs: 5000,
     effects: [],
@@ -108,9 +114,15 @@ function scene(
     maxHearts: 3,
     join: JOIN,
     miniQr: publicState !== null && publicState.phase !== 'lobby',
-    ...options,
+    ...input,
   });
 }
+
+/** The scene of the big screen: the level in its frame of wall. */
+const screen = (
+  publicState: FirewaterPublicState | null,
+  options: Partial<SceneInput> = {},
+): Scene => scene(publicState, { statics: SCREEN_STATICS, frame: SCREEN_FRAME, ...options });
 
 function flatten(shapes: readonly Shape[]): Shape[] {
   return shapes.flatMap((shape) =>
@@ -138,6 +150,28 @@ const textsOf = (built: Scene, name: LayerName) =>
 
 function tagged(built: Scene, name: LayerName, tag: string): Shape | undefined {
   return layer(built, name).find((shape) => shape.tag === tag);
+}
+
+/** Where the centre of each circle that passes `test` is drawn, through the moves, turns and scales of its groups. */
+function circleCentres(shapes: readonly Shape[], test: (r: number) => boolean): [number, number][] {
+  const out: [number, number][] = [];
+  const walk = (list: readonly Shape[], at: (x: number, y: number) => [number, number]) => {
+    for (const shape of list) {
+      if (shape.kind === 'group') {
+        const cos = Math.cos(shape.angle ?? 0);
+        const sin = Math.sin(shape.angle ?? 0);
+        const sx = shape.sx ?? 1;
+        const sy = shape.sy ?? 1;
+        walk(shape.children, (x, y) =>
+          at(shape.x + cos * sx * x - sin * sy * y, shape.y + sin * sx * x + cos * sy * y),
+        );
+      } else if (shape.kind === 'circle' && test(shape.r)) {
+        out.push(at(shape.x, shape.y));
+      }
+    }
+  };
+  walk(shapes, (x, y) => [x, y]);
+  return out;
 }
 
 /** The box (in tiles) a rectangle or a straight-edged path covers; `null` for other shapes. */
@@ -261,7 +295,9 @@ describe('scene', () => {
     it('shows the timer with the time left, and each player with hearts and gems', () => {
       const built = scene(live());
       const texts = textsOf(built, 'hud');
-      expect(texts).toEqual(expect.arrayContaining(['2:15', 'Ana', 'Bia', '1/2', '0/1']));
+      expect(texts).toEqual(
+        expect.arrayContaining(['Level 2: Hold On', '2:15', 'Ana', 'Bia', '1/2', '0/1']),
+      );
       const tags = tagsOf(built, 'hud');
       expect(tags.filter((tag) => tag === 'heart:full')).toHaveLength(5);
       expect(tags.filter((tag) => tag === 'heart:empty')).toHaveLength(1);
@@ -270,17 +306,40 @@ describe('scene', () => {
       );
     });
 
+    it("titles the level beside the timer, cutting short a creator's long name", () => {
+      const t = createTestTranslator('en-GB', catalogs);
+      const custom = { ...LEVEL, name: 'The Long and Winding Lava Road of Doom' };
+      const built = scene(playing({ levelIndex: 10 }), {
+        kit: {
+          t: (key, params) => t(key, params),
+          locale: 'en-GB',
+          levels: [...BUILT_IN_LEVELS, custom],
+        },
+      });
+      const title = tagged(built, 'hud', 'hud:level');
+      const shown = title?.kind === 'text' ? title.text : '';
+      expect(shown.startsWith('Level 11: The Long')).toBe(true);
+      expect(shown.endsWith('…')).toBe(true);
+    });
+
+    it('keeps a line that fits and cuts one that would be squeezed too far', () => {
+      expect(fitLine('Level 10: Grand Finale', 0.36, 4.6)).toBe('Level 10: Grand Finale');
+      const cut = fitLine('x'.repeat(60), 0.36, 4.6);
+      expect(cut.endsWith('…')).toBe(true);
+      expect(cut.length).toBeLessThan(60);
+    });
+
     it('keeps the player panels clear of the creator screen buttons in the top corners', () => {
-      // On a 1280 px-wide screen a tile is 40 px; the back and full-screen buttons reach 46 px from each side.
-      const px = 1280 / GRID_W;
-      const built = scene(live());
-      const frame = (element: 'fire' | 'water') => {
+      // The back and full-screen buttons reach 46 px from each side of the screen, 1280 px wide or more.
+      const built = screen(live());
+      const px = 1280 / built.width;
+      const pill = (element: 'fire' | 'water') => {
         const panel = tagged(built, 'hud', `hud:panel:${element}`);
         const first = panel?.kind === 'group' ? panel.children[0] : undefined;
         return first ? boundsOf(first) : null;
       };
-      expect((frame('fire')?.x0 ?? 0) * px).toBeGreaterThan(46);
-      expect((GRID_W - (frame('water')?.x1 ?? GRID_W)) * px).toBeGreaterThan(46);
+      expect((pill('fire')?.x0 ?? 0) * px).toBeGreaterThan(46);
+      expect((built.width - (pill('water')?.x1 ?? built.width)) * px).toBeGreaterThan(46);
     });
 
     it('keeps the small QR Code frame in the corner during play', () => {
@@ -498,12 +557,68 @@ describe('scene', () => {
       expect(fills).toEqual(new Set([linkColor(0), linkColor(1)]));
     });
 
+    it('draws a few wide stripes, more only when more levers and buttons drive it', () => {
+      const devices = [0, 1, 2, 3].map((n) => ({
+        id: `lever-${String(n)}`,
+        kind: 'lever' as const,
+        at: [2 + 2 * n, 15] as [number, number],
+      }));
+      const stripesOf = (size: [number, number], triggeredBy: string[]) => {
+        const level = testLevel({
+          devices,
+          movers: [
+            {
+              id: 'm',
+              kind: 'platform',
+              size,
+              from: [10, 10],
+              to: [10, 10],
+              speed: 2,
+              triggeredBy,
+            },
+          ],
+        });
+        const stripes: Shape[] = [];
+        const collect = (shape: Shape): void => {
+          if (shape.kind === 'path' && !isArrow(shape)) stripes.push(shape);
+          if (shape.kind === 'group') shape.children.forEach(collect);
+        };
+        moverShapes(level, [[10, 10]], [false, false, false, false]).forEach(collect);
+        return stripes;
+      };
+      expect(stripesOf([3, 1], ['lever-0'])).toHaveLength(3);
+      const crowded = stripesOf([1, 1], ['lever-0', 'lever-1', 'lever-2', 'lever-3']);
+      expect(new Set(crowded.map((stripe) => stripe.kind === 'path' && stripe.fill))).toEqual(
+        new Set([0, 1, 2, 3].map(linkColor)),
+      );
+    });
+
     it('shows levers and buttons in their state', () => {
       expect(tagsOf(scene(playing()), 'devices')).toEqual(['lever:0:off', 'button:1:up']);
       expect(tagsOf(scene(playing({ devices: [true, true] })), 'devices')).toEqual([
         'lever:0:on',
         'button:1:pressed',
       ]);
+    });
+
+    it('draws a lever and a button larger than their tile, whole, so they keep their proportions', () => {
+      const scales = (shape: Shape): number[] =>
+        shape.kind === 'group'
+          ? [
+              ...(shape.sx === undefined ? [] : [shape.sx, shape.sy ?? shape.sx]),
+              ...shape.children.flatMap(scales),
+            ]
+          : [];
+      const devices = layer(scene(playing()), 'devices').filter((shape) =>
+        /^(lever|button):/.test(shape.tag ?? ''),
+      );
+      expect(devices).toHaveLength(2);
+      for (const device of devices) {
+        // One scale for the whole device, the same across and down: no part grows on its own.
+        const [scale, ...rest] = scales(device);
+        expect(scale).toBeGreaterThan(1);
+        expect(rest).toEqual([scale]);
+      }
     });
 
     it('hides collected gems', () => {
@@ -535,6 +650,18 @@ describe('scene', () => {
       'overlays',
     );
     expect(texts).toEqual(expect.arrayContaining(['Paused', 'Waiting for Bia…']));
+  });
+
+  it('says the host paused the level, until the host resumes it', () => {
+    const texts = textsOf(scene(playing({ phase: 'paused', pausedByHost: true })), 'overlays');
+    expect(texts).toEqual(
+      expect.arrayContaining([
+        'Paused',
+        'The host paused the level',
+        'The level carries on when the host resumes it.',
+      ]),
+    );
+    expect(texts).not.toContain('The level carries on when everyone is back.');
   });
 
   describe('summaries', () => {
@@ -691,9 +818,113 @@ describe('scene', () => {
       expect(tagged(built, 'effects', 'effect:gem')).toMatchObject({ x: 17.5, y: 12.5 });
     });
 
+    it('bursts a lever click where the ball of the lever comes to rest', () => {
+      // The lever is done swinging 160 ms after the click; the burst runs for 400 ms.
+      const built = scene(playing({ devices: [true, false] }), { effects, timeMs: 5200 });
+      const lever = tagged(built, 'devices', 'lever:0:on');
+      const [ball] = lever ? circleCentres([lever], (r) => r === 0.11) : [];
+      const click = tagged(built, 'effects', 'effect:lever');
+      expect(click?.kind).toBe('group');
+      expect(click?.kind === 'group' ? click.x : 0).toBeCloseTo(ball?.[0] ?? 0, 6);
+      expect(click?.kind === 'group' ? click.y : 0).toBeCloseTo(ball?.[1] ?? 0, 6);
+    });
+
     it('draws nothing before an effect starts or after it ends', () => {
       expect(layer(scene(playing(), { effects, timeMs: 4000 }), 'effects')).toEqual([]);
       expect(layer(scene(playing(), { effects, timeMs: 9000 }), 'effects')).toEqual([]);
+    });
+  });
+
+  describe('big screen frame', () => {
+    const rowOfSolid = (built: Scene, y: number) =>
+      layer(built, 'tiles').flatMap((shape) =>
+        shape.kind === 'rect' && shape.tag === 'solid' && shape.y === y - 0.01
+          ? [[shape.x, shape.x + shape.w]]
+          : [],
+      );
+
+    it('puts the level in a frame of wall: a row above it and a column at each side, 16:9', () => {
+      const built = screen(playing());
+      expect(built).toMatchObject({ width: GRID_W + 2, height: GRID_H + 1 });
+      expect(built.width / built.height).toBeCloseTo(16 / 9, 1);
+      expect(tagged(built, 'background', 'sky')).toMatchObject({ w: GRID_W + 2, h: GRID_H + 1 });
+      // The frame's row and the level's top row of wall: two rows of stone across the screen.
+      expect(rowOfSolid(built, 0)).toEqual([[0, GRID_W + 2]]);
+      expect(rowOfSolid(built, 1)).toEqual([[0, GRID_W + 2]]);
+      // A row with wall only at the level's edges: the frame makes each side two tiles thick.
+      expect(rowOfSolid(built, 6)).toEqual([
+        [0, 2],
+        [GRID_W, GRID_W + 2],
+      ]);
+    });
+
+    it('draws the level one tile in from the left and one row down, as it is in the editor', () => {
+      const plain = scene(playing());
+      const built = screen(playing());
+      for (const name of ['devices', 'movers', 'gems', 'doors', 'characters', 'pools'] as const) {
+        const shapes = built.layers.find((entry) => entry.name === name)?.shapes;
+        expect(shapes).toEqual([
+          {
+            kind: 'group',
+            x: SCREEN_FRAME.side,
+            y: SCREEN_FRAME.top,
+            children: plain.layers.find((entry) => entry.name === name)?.shapes,
+          },
+        ]);
+      }
+    });
+
+    it('sits the HUD on the two rows of wall at the top, clear of the level below them', () => {
+      const built = screen(playing());
+      const timer = tagged(built, 'hud', 'hud:timer');
+      const pills = [
+        timer?.kind === 'group' ? timer.children[0] : undefined,
+        ...(['fire', 'water'] as const).map((element) => {
+          const panel = tagged(built, 'hud', `hud:panel:${element}`);
+          return panel?.kind === 'group' ? panel.children[0] : undefined;
+        }),
+      ];
+      const offsetY = timer?.kind === 'group' ? timer.y : 0;
+      const boxes = pills.map((pill, index) => {
+        const box = pill ? boundsOf(pill) : null;
+        return box && index === 0 ? { ...box, y0: box.y0 + offsetY, y1: box.y1 + offsetY } : box;
+      });
+      for (const box of boxes) {
+        expect(box?.y0).toBeGreaterThan(0);
+        expect(box?.y1).toBeLessThan(SCREEN_FRAME.top + 1);
+        expect((box?.y0 ?? 0) + (box?.y1 ?? 0)).toBeCloseTo(SCREEN_FRAME.top + 1, 6);
+      }
+      // Centred across the screen.
+      const [, fire, water] = boxes;
+      expect((fire?.x0 ?? 0) + (water?.x1 ?? 0)).toBeCloseTo(built.width, 6);
+    });
+
+    it('keeps the small QR Code frame where the display places the QR Code', () => {
+      const built = screen(playing());
+      const qr = tagged(built, 'hud', 'qr:mini');
+      expect(qr).toMatchObject(framedBox(MINI_QR, SCREEN_FRAME));
+    });
+
+    it('veils the whole screen, frame and all, under an overlay', () => {
+      const built = screen(state());
+      const veil = layer(built, 'overlays')[2];
+      expect(veil).toMatchObject({
+        kind: 'rect',
+        x: -SCREEN_FRAME.side,
+        y: -SCREEN_FRAME.top,
+        w: built.width,
+        h: built.height,
+      });
+      expect(layer(built, 'overlays')[0]).toMatchObject({
+        kind: 'group',
+        x: SCREEN_FRAME.side,
+        y: SCREEN_FRAME.top,
+      });
+    });
+
+    it('fills the frame before the first state', () => {
+      const built = scene(null, { statics: undefined, frame: SCREEN_FRAME });
+      expect(built).toMatchObject({ width: GRID_W + 2, height: GRID_H + 1 });
     });
   });
 

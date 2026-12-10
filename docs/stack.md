@@ -219,7 +219,7 @@ The core is implemented by the application, in two parts:
   `POST .../realtime-credential`.
 - **Room creation form:** the experience's `configurationSchema` arrives as JSON Schema and the form is built from
   it; a field that names an editor (`x-vuoo-editor`) mounts the game's editor from `experienceConfigEditors`, with
-  the JSON text area as fallback (ADR-0017). The server keeps validating. QR Codes are SVG generated in the browser with `qrcode-generator`, only from the
+  the generic input as fallback (ADR-0017, ADR-0021). The server keeps validating. QR Codes are SVG generated in the browser with `qrcode-generator`, only from the
   join URL.
 - Local state is always replaceable by the server snapshot; no component computes results or scores with authority.
 

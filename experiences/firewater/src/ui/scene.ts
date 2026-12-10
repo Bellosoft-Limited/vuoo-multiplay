@@ -1,8 +1,9 @@
 // The rendering seam (GDD §12). Pure: turns the level, the interpolated state, the local time and the running
-// effects into a `Scene`: layers of plain shapes in the fixed 32 × 18-tile virtual space. A `Renderer` only draws
-// shapes, so the engine can be replaced without touching the game. The background and tiles of a level are built
-// once (`staticLayers`) and handed over by identity on every frame, so a renderer may cache them as a bitmap.
-import { GRID_H, GRID_W, type Element } from '../contracts.js';
+// effects into a `Scene`: layers of plain shapes in a fixed virtual space, the 32 × 18-tile level inside its frame of
+// wall (the big screen's `SCREEN_FRAME`; none in the editor). A `Renderer` only draws shapes, so the engine can be
+// replaced without touching the game. The background and tiles of a level are built once (`staticLayers`) and
+// handed over by identity on every frame, so a renderer may cache them as a bitmap.
+import { type Element } from '../contracts.js';
 import type { Level } from '../rules/level.js';
 import { characterShape } from './art-characters.js';
 import {
@@ -14,17 +15,21 @@ import {
   type SceneEffect,
 } from './art-effects.js';
 import { hudShapes, overlayShapes, type JoinInfo, type TextKit } from './art-hud.js';
-import { PALETTE, rect, type Shape } from './art-shapes.js';
+import { group, PALETTE, rect, type Shape } from './art-shapes.js';
 import {
   backgroundShapes,
   deviceShapes,
   doorShapes,
+  framedSize,
   gemShapes,
+  leverBall,
   linkColor,
   moverShapes,
+  NO_FRAME,
   poolShapes,
   tileShapes,
   type DoorInput,
+  type Frame,
 } from './art-world.js';
 import type { ViewState } from './interpolation.js';
 
@@ -32,8 +37,10 @@ export type * from './art-shapes.js';
 export type { SceneEffect } from './art-effects.js';
 export { EFFECT_MS } from './art-effects.js';
 export { isRunning, strideAt } from './art-characters.js';
+export { framedSize, NO_FRAME, type Frame } from './art-world.js';
 export {
   countdownDigit,
+  framedBox,
   goFlashTick,
   LOBBY_QR,
   MINI_QR,
@@ -81,18 +88,24 @@ export interface Scene {
   readonly layers: readonly Layer[];
 }
 
-/** The layers of a level that never change: built once per level. */
+/**
+ * The big screen's frame: a row of wall above the level, so the HUD sits on two rows of stone, and a column at each
+ * side, which keeps the screen 16:9.
+ */
+export const SCREEN_FRAME: Frame = { top: 1, side: 1 };
+
+/** The layers of a level that never change: built once per level, in the frame of the scene they go in. */
 export interface StaticLayers {
   readonly level: Level;
   readonly background: Layer;
   readonly tiles: Layer;
 }
 
-export function staticLayers(level: Level): StaticLayers {
+export function staticLayers(level: Level, frame: Frame = NO_FRAME): StaticLayers {
   return {
     level,
-    background: { name: 'background', shapes: backgroundShapes(level), static: true },
-    tiles: { name: 'tiles', shapes: tileShapes(level), static: true },
+    background: { name: 'background', shapes: backgroundShapes(level, frame), static: true },
+    tiles: { name: 'tiles', shapes: tileShapes(level, frame), static: true },
   };
 }
 
@@ -109,10 +122,11 @@ export interface SceneInput {
   readonly join: JoinInfo | null;
   /** The small join QR Code is shown during play. */
   readonly miniQr: boolean;
+  /** The frame the static layers were built in (`staticLayers`); none when left out. */
+  readonly frame?: Frame;
 }
 
 const EMPTY: readonly Shape[] = [];
-const BLANK: readonly Shape[] = [rect(0, 0, GRID_W, GRID_H, { fill: PALETTE.sky[1] })];
 
 /** The age of an effect in [0, 1), or `null` when it has not started or is over. */
 function progressOf(effect: SceneEffect, timeMs: number): number | null {
@@ -180,10 +194,8 @@ function effectShapes(
       case 'lever': {
         const device = level.devices[effect.deviceIndex];
         if (device) {
-          const [x, y] = device.at;
-          const knobX = x + 0.5 + Math.sin(effect.on ? 0.62 : -0.62) * 0.63;
-          const knobY = y + 0.84 - Math.cos(0.62) * 0.63;
-          shapes.push(leverClick(knobX, knobY, linkColor(effect.deviceIndex), progress));
+          const [ballX, ballY] = leverBall(device.at[0], device.at[1], effect.on);
+          shapes.push(leverClick(ballX, ballY, linkColor(effect.deviceIndex), progress));
         }
         break;
       }
@@ -207,13 +219,20 @@ function characterShapes(view: ViewState, timeMs: number): Shape[] {
 /** The scene of one frame. Without a state yet, or with a level the screen does not know, only what it can draw. */
 export function buildScene(statics: StaticLayers | null, input: SceneInput): Scene {
   const { view, timeMs, effects } = input;
+  const frame = input.frame ?? NO_FRAME;
+  const { width, height } = framedSize(frame);
+  const framed = frame.top !== 0 || frame.side !== 0;
   const layer = (name: LayerName, shapes: readonly Shape[]): Layer => ({
     name,
     shapes,
     static: false,
   });
+  // Drawn in the level's space, moved into its frame.
+  const inLevel = (name: LayerName, shapes: readonly Shape[]): Layer =>
+    layer(name, framed && shapes.length > 0 ? [group(frame.side, frame.top, shapes)] : shapes);
   const layers: Layer[] = [
-    statics?.background ?? { name: 'background', shapes: BLANK, static: true },
+    statics?.background ??
+      layer('background', [rect(0, 0, width, height, { fill: PALETTE.sky[1] })]),
     statics?.tiles ?? { name: 'tiles', shapes: EMPTY, static: true },
   ];
   const level = statics?.level ?? null;
@@ -227,24 +246,24 @@ export function buildScene(statics: StaticLayers | null, input: SceneInput): Sce
       };
     }
     layers.push(
-      layer(
+      inLevel(
         'devices',
         deviceShapes(level, view.devices, timeMs, {
           leverSwingStart: (deviceIndex) =>
             startedAt(effects, 'lever', timeMs, (effect) => effect.deviceIndex === deviceIndex),
         }),
       ),
-      layer('movers', moverShapes(level, view.movers, view.devices)),
-      layer('gems', gemShapes(level, view.gems, timeMs)),
-      layer(
+      inLevel('movers', moverShapes(level, view.movers, view.devices)),
+      inLevel('gems', gemShapes(level, view.gems, timeMs)),
+      inLevel(
         'doors',
         doorShapes(level, doors, timeMs, (collected, total) =>
           input.kit.t('firewater.hud.count', { collected, total }),
         ),
       ),
-      layer('characters', characterShapes(view, timeMs)),
-      layer('pools', poolShapes(level, timeMs)),
-      layer('effects', effectShapes(level, view, effects, timeMs)),
+      inLevel('characters', characterShapes(view, timeMs)),
+      inLevel('pools', poolShapes(level, timeMs)),
+      inLevel('effects', effectShapes(level, view, effects, timeMs)),
     );
   } else {
     for (const name of [
@@ -270,10 +289,11 @@ export function buildScene(statics: StaticLayers | null, input: SceneInput): Sce
             maxHearts: input.maxHearts,
             timeMs,
             miniQr: input.miniQr,
+            frame,
           })
         : EMPTY,
     ),
-    layer(
+    inLevel(
       'overlays',
       view
         ? overlayShapes({
@@ -282,9 +302,10 @@ export function buildScene(statics: StaticLayers | null, input: SceneInput): Sce
             maxHearts: input.maxHearts,
             timeMs,
             join: input.join,
+            frame,
           })
         : EMPTY,
     ),
   );
-  return { width: GRID_W, height: GRID_H, background: PALETTE.letterbox, layers };
+  return { width, height, background: PALETTE.letterbox, layers };
 }

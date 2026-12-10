@@ -103,6 +103,8 @@ describe('GET /api/v1/admin/experiences', () => {
           name: 'TypeShot',
           // The Admin offers only the locales the experience supports (ADR-0011): TypeShot has only a pt-BR repertoire.
           locales: ['pt-BR'],
+          // A participant limit is asked only of a game without a fixed number of players.
+          players: { min: 1, max: 100 },
           // Admin creation form (ADR-0009).
           configurationSchema: {
             type: 'object',
