@@ -57,6 +57,14 @@
   "tictaccrazy.lobby.waitingHost": "Waiting for the host to start",
   "tictaccrazy.lobby.mode.single.description": "One match decides it.",
   "tictaccrazy.lobby.mode.bestOf3.description": "The first team to win two matches takes the series. The other team opens each next match.",
+  "tictaccrazy.lobby.mode.arena": "Arena",
+  "tictaccrazy.lobby.mode.arena.description": "More people than seats: the losing team goes to the end of the queue and the first two waiting take its place. The winner stays up to two matches in a row.",
+  "tictaccrazy.arena.queue": "Waiting for the table: {names}",
+  "tictaccrazy.arena.ranking": "Ranking",
+  "tictaccrazy.arena.wins": {
+    "one": "{count} win",
+    "other": "{count} wins"
+  },
   "tictaccrazy.lobby.size.description": "{length} in a row wins",
   "tictaccrazy.lobby.push.label": "Push",
   "tictaccrazy.lobby.push.classic": "Classic",

@@ -11,7 +11,7 @@ export const SERIES_MAX_MATCHES = 5;
 /** How long the score stays on screen before the next match starts by itself. */
 export const NEXT_MATCH_MS = 10_000;
 
-export type SeriesMode = 'single' | 'bestOf3';
+export type SeriesMode = 'single' | 'bestOf3' | 'arena';
 
 export interface Series {
   wins: Record<Team, number>;

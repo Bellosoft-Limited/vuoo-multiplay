@@ -9,6 +9,9 @@ import { createGame } from './game.js';
 const ANA = { participantId: 'p-ana', nickname: 'Ana' };
 const BIA = { participantId: 'p-bia', nickname: 'Bia' };
 const CAIO = { participantId: 'p-caio', nickname: 'Caio' };
+const DUDA = { participantId: 'p-duda', nickname: 'Duda' };
+const EVA = { participantId: 'p-eva', nickname: 'Eva' };
+const FABI = { participantId: 'p-fabi', nickname: 'Fabi' };
 
 let commandCount = 0;
 const id = () => `c-${String((commandCount += 1))}`;
@@ -108,7 +111,10 @@ const setSize = (participantId: string, size: 3 | 4 | 5): ExperienceCommand => (
   actor: { role: 'participant', participantId },
   payload: { size },
 });
-const setMode = (participantId: string, mode: 'single' | 'bestOf3'): ExperienceCommand => ({
+const setMode = (
+  participantId: string,
+  mode: 'single' | 'bestOf3' | 'arena',
+): ExperienceCommand => ({
   type: 'tictaccrazy.mode.set',
   commandId: id(),
   actor: { role: 'participant', participantId },
@@ -1759,5 +1765,193 @@ describe('powers game', () => {
     // The bot answered with a normal move: a push, no power on an almost empty board.
     expect(room.pub().lastMove).toMatchObject({ team: 'O', power: null });
     expect(room.pub().powers?.O.used).toBe(false);
+  });
+});
+
+describe('arena', () => {
+  const TABLE = [ANA, BIA, CAIO, DUDA, EVA, FABI];
+  const nameOf = (room: Awaited<ReturnType<typeof opened>>, seat: number) =>
+    room.pub().players[seat]?.nickname;
+  const sidesOf = (room: Awaited<ReturnType<typeof opened>>) =>
+    room.pub().players.map((player) => player.side);
+
+  /** Ana and Bia (X) against Caio and Duda (O); Eva and Fabi wait. The draw gives X the opening. */
+  async function arena(participants = TABLE) {
+    const room = await opened(0, participants);
+    await room.game.handleCommand(choose(ANA.participantId, 'X'));
+    await room.game.handleCommand(choose(BIA.participantId, 'X'));
+    await room.game.handleCommand(choose(CAIO.participantId, 'O'));
+    await room.game.handleCommand(choose(DUDA.participantId, 'O'));
+    await room.game.handleCommand(setMode(ANA.participantId, 'arena'));
+    await room.game.handleCommand(start());
+    return room;
+  }
+
+  /** Whoever has the turn moves: the winning team fills row 0, the other pushes marks that never line up. */
+  async function win(room: Awaited<ReturnType<typeof opened>>, winner: 'X' | 'O') {
+    const losing = [
+      ['left', 3],
+      ['right', 3],
+      ['bottom', 1],
+      ['right', 2],
+    ] as const;
+    let won = 0;
+    let lost = 0;
+    while (room.pub().phase === 'playing') {
+      const seat = room.pub().turn as number;
+      const mover = room.pub().players[seat];
+      const id = TABLE.find((person) => person.nickname === mover?.nickname)
+        ?.participantId as string;
+      if (mover?.side === winner) {
+        await room.game.handleCommand(push(id, won % 2 ? 'right' : 'left', 0));
+        won += 1;
+      } else {
+        const [edge, index] = losing[lost] as (typeof losing)[number];
+        await room.game.handleCommand(push(id, edge, index));
+        lost += 1;
+      }
+    }
+  }
+
+  it('publishes the arena with the queue, and nothing in the other modes', async () => {
+    const room = await arena();
+    expect(room.pub().mode).toBe('arena');
+    expect(room.pub().arena).toEqual({ queue: [4, 5], ranking: [], streak: { X: 0, O: 0 } });
+    const single = await playing();
+    expect(single.pub().arena).toBeNull();
+  });
+
+  it('shows the people without a side as the queue already in the lobby', async () => {
+    const room = await opened(0, TABLE);
+    await room.game.handleCommand(setMode(ANA.participantId, 'arena'));
+    expect(room.pub().arena?.queue).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+
+  it('takes the people on the table as the lobby sides and starts the match as usual', async () => {
+    const room = await arena();
+    expect(room.pub().phase).toBe('playing');
+    expect(sidesOf(room)).toEqual(['X', 'X', 'O', 'O', null, null]);
+  });
+
+  it('counts the win of each person of the winning team and waits for the next match', async () => {
+    const room = await arena();
+    await win(room, 'X');
+    expect(room.pub().phase).toBe('finished');
+    expect(room.pub().arena).toEqual({
+      queue: [4, 5],
+      ranking: [
+        { seat: 0, wins: 1 },
+        { seat: 1, wins: 1 },
+      ],
+      streak: { X: 1, O: 0 },
+    });
+    expect(room.timers.active()).toHaveLength(1);
+  });
+
+  it('puts the losing team at the end of the queue and brings the first two in on its side', async () => {
+    const room = await arena();
+    await win(room, 'X');
+    await room.game.handleCommand(nextMatch());
+    expect(room.pub().phase).toBe('playing');
+    expect(sidesOf(room)).toEqual(['X', 'X', null, null, 'O', 'O']);
+    expect(room.pub().arena?.queue).toEqual([2, 3]);
+    expect(room.pub().board.every((cell) => cell === null)).toBe(true);
+  });
+
+  it('starts the next match by itself when the host does not', async () => {
+    const room = await arena();
+    await win(room, 'X');
+    await room.timers.fire();
+    expect(room.pub().phase).toBe('playing');
+    expect(sidesOf(room)).toEqual(['X', 'X', null, null, 'O', 'O']);
+  });
+
+  it('sends the winning team out too after two matches in a row', async () => {
+    const room = await arena();
+    await win(room, 'X');
+    await room.game.handleCommand(nextMatch());
+    await win(room, 'X');
+    expect(room.pub().arena?.streak.X).toBe(2);
+    await room.game.handleCommand(nextMatch());
+    expect(sidesOf(room)).toEqual([null, null, 'O', 'O', 'X', 'X']);
+    expect(room.pub().arena?.queue).toEqual([0, 1]);
+    expect(room.pub().arena?.streak).toEqual({ X: 0, O: 0 });
+    expect(room.pub().arena?.ranking).toEqual([
+      { seat: 0, wins: 2 },
+      { seat: 1, wins: 2 },
+    ]);
+  });
+
+  it('plays the same teams again when the queue cannot replace the loser', async () => {
+    const room = await arena([ANA, BIA, CAIO, DUDA]);
+    await win(room, 'O');
+    await room.game.handleCommand(nextMatch());
+    expect(sidesOf(room)).toEqual(['X', 'X', 'O', 'O']);
+  });
+
+  it('puts a newcomer at the end of the queue, and drops someone who leaves from it', async () => {
+    const room = await arena();
+    await room.game.participantJoined?.({ participantId: 'p-gabi', nickname: 'Gabi' });
+    expect(room.pub().arena?.queue).toEqual([4, 5, 6]);
+    await room.game.participantLeft?.(EVA.participantId);
+    expect(room.pub().phase).toBe('playing');
+    expect(room.pub().arena?.queue.map((seat) => nameOf(room, seat))).toEqual(['Fabi', 'Gabi']);
+  });
+
+  it('ends the match and goes back to the lobby when someone at the table leaves', async () => {
+    const room = await arena();
+    await room.game.participantLeft?.(ANA.participantId);
+    expect(room.pub().phase).toBe('lobby');
+    expect(room.pub().arena?.queue.length).toBeGreaterThan(0);
+  });
+
+  it('keeps the ranking in the lobby after the host goes back, and restarts the table from the sides', async () => {
+    const room = await arena();
+    await win(room, 'X');
+    await room.game.handleCommand(backToLobby());
+    expect(room.pub().phase).toBe('lobby');
+    expect(room.pub().arena?.ranking).toEqual([
+      { seat: 0, wins: 1 },
+      { seat: 1, wins: 1 },
+    ]);
+    await room.game.handleCommand(start());
+    await win(room, 'X');
+    expect(room.pub().arena?.ranking).toEqual([
+      { seat: 0, wins: 2 },
+      { seat: 1, wins: 2 },
+    ]);
+  });
+
+  it('shows at most five people in the ranking', async () => {
+    const six = [ANA, BIA, CAIO, DUDA, EVA, FABI];
+    const room = await arena(six);
+    await win(room, 'X');
+    await room.game.handleCommand(nextMatch());
+    await win(room, 'O');
+    await room.game.handleCommand(nextMatch());
+    expect(room.pub().arena?.ranking.length).toBeLessThanOrEqual(5);
+  });
+
+  it('has no Powers game: not at the same time as the Arena, in either order', async () => {
+    const room = await opened(0, TABLE);
+    await room.game.handleCommand(setMode(ANA.participantId, 'arena'));
+    await expect(
+      room.game.handleCommand({
+        type: 'tictaccrazy.game.set',
+        commandId: id(),
+        actor: { role: 'participant', participantId: ANA.participantId },
+        payload: { game: 'powers' },
+      }),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    const other = await opened(0, TABLE);
+    await other.game.handleCommand({
+      type: 'tictaccrazy.game.set',
+      commandId: id(),
+      actor: { role: 'participant', participantId: ANA.participantId },
+      payload: { game: 'powers' },
+    });
+    await expect(
+      other.game.handleCommand(setMode(ANA.participantId, 'arena')),
+    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
   });
 });

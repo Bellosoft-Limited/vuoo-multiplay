@@ -57,6 +57,14 @@
   "tictaccrazy.lobby.waitingHost": "Aguardando o anfitrião começar",
   "tictaccrazy.lobby.mode.single.description": "Uma partida decide tudo.",
   "tictaccrazy.lobby.mode.bestOf3.description": "O primeiro time a vencer duas partidas leva a série. O outro time abre cada próxima partida.",
+  "tictaccrazy.lobby.mode.arena": "Arena",
+  "tictaccrazy.lobby.mode.arena.description": "Mais gente que lugares: o time que perde vai para o fim da fila e os dois primeiros da fila entram no lugar. O vencedor fica até duas partidas seguidas.",
+  "tictaccrazy.arena.queue": "Esperando a mesa: {names}",
+  "tictaccrazy.arena.ranking": "Ranking",
+  "tictaccrazy.arena.wins": {
+    "one": "{count} vitória",
+    "other": "{count} vitórias"
+  },
   "tictaccrazy.lobby.size.description": "{length} em linha vencem",
   "tictaccrazy.lobby.push.label": "Empurrão",
   "tictaccrazy.lobby.push.classic": "Clássico",
