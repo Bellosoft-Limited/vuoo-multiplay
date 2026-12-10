@@ -63,6 +63,11 @@ export const experienceListResponseSchema = z.object({
       description: z.string().optional(),
       /** Locales the experience supports (manifest `locales`); the Admin offers only these for the room. */
       locales: z.array(localeSchema).min(1),
+      /**
+       * Players the game takes (manifest `catalog.players`). With a fixed number (`min` equal to `max`) the Admin asks
+       * for no participant limit and creates the room with that number.
+       */
+      players: experienceCatalogSchema.shape.players,
       /** How the game is played (ADR-0008) and the creator's screen (ADR-0008). */
       presentation: experiencePresentationSchema,
       /** Host actions for the room settings (ADR-0008); empty when the game declares none. */

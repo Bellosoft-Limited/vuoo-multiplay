@@ -89,6 +89,7 @@ describe('experienceListResponseSchema', () => {
     key: 'vuoo.sample',
     name: 'Sample',
     locales: ['en-GB', 'pt-BR'],
+    players: { min: 2, max: 2 },
     presentation: { display: 'required' },
     hostActions: [],
     configurationSchema: { type: 'object', properties: {} },
@@ -98,6 +99,11 @@ describe('experienceListResponseSchema', () => {
     expect(experienceListResponseSchema.safeParse({ experiences: [experience] }).success).toBe(
       true,
     );
+  });
+
+  it('requires the players, so the creation form knows whether to ask for a participant limit', () => {
+    const without = { ...experience, players: undefined };
+    expect(experienceListResponseSchema.safeParse({ experiences: [without] }).success).toBe(false);
   });
 
   it('requires the configuration JSON Schema', () => {

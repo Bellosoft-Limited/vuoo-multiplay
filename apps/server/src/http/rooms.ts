@@ -52,13 +52,15 @@ export function registerRoomRoutes(scope: FastifyInstance, deps: RoomRouteDepend
       experiences: deps.experiences.keys().flatMap((key) => {
         const definition = deps.experiences.get(key);
         if (!definition) return [];
-        const { name, description, locales, presentation, hostActions } = definition.manifest;
+        const { name, description, locales, catalog, presentation, hostActions } =
+          definition.manifest;
         return [
           {
             key,
             name,
             ...(description ? { description } : {}),
             locales,
+            players: catalog.players,
             presentation,
             hostActions: hostActions ?? [],
             configurationSchema: describeExperienceConfig(definition),
