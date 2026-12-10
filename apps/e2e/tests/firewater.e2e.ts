@@ -8,9 +8,10 @@ import { openRoomAsAdmin, readQrCode, ROOM_LOCALE, test } from './support.js';
 // lobby on the first level with the join QR Code and two empty role slots; two phones join through it, the first as
 // Fire and the second as Water; "Start level" in the big screen's Game controls (a host action, one click) runs the
 // 3-2-1 into play; a press on Water's phone walks it into the lava, and the server takes a heart; "Restart level" (a
-// host action with its confirmation) starts the level again from its countdown with full hearts; and a level's own
+// host action with its confirmation) starts the level again from its countdown with full hearts; "Pause level" freezes
+// it, the big screen and the phones say the host paused it, and "Resume level" carries on; and a level's own
 // Play level, chosen from Game controls' list, plays the last built-in level at once, with none of the others
-// cleared. A level made in the room form's level editor plays after the built-in ones, under its own name.
+// cleared; the list shows the level being played, and Previous level plays the one before it. A level made in the room form's level editor plays after the built-in ones, under its own name, and the form's Start level lists it.
 
 const FIREWATER = 'vuoo.firewater';
 
@@ -166,6 +167,23 @@ test('the creator watches the lobby, two phones take Fire and Water, Start level
     rt('firewater.level.title', { number: 1, name: rt('firewater.level.name.firstSteps') }),
   );
 
+  // "Pause level" freezes the level until "Resume level", and every screen says the host paused it.
+  await hostAction(page, controls, admin('firewater.admin.pauseLevel'));
+  await expect(screen.getByTestId('firewater-phase')).toHaveAttribute('data-phase', 'paused');
+  await expect(screen.getByTestId('firewater-phase')).toHaveText(rt('firewater.pause.byHost'));
+  for (const phone of phones) {
+    await expect(phone.getByTestId('firewater-controller')).toHaveAttribute(
+      'data-screen',
+      'paused',
+    );
+    await expect(phone.getByTestId('firewater-banner')).toContainText(rt('firewater.pause.byHost'));
+  }
+  await hostAction(page, controls, admin('firewater.admin.resumeLevel'));
+  await expect(screen.getByTestId('firewater-phase')).toHaveAttribute(
+    'data-phase',
+    /^(countdown|playing)$/,
+  );
+
   // Any level from Game controls' list, without clearing the ones before it: the last built-in level starts from its
   // countdown.
   await playLevel(page, controls, admin, admin('firewater.config.startLevel.option.10'));
@@ -177,6 +195,22 @@ test('the creator watches the lobby, two phones take Fire and Water, Start level
     'data-phase',
     /^(countdown|playing)$/,
   );
+
+  // The list shows the level being played; Previous level plays the one before it.
+  await page.getByRole('button', { name: controls, exact: true }).click();
+  const list = page.getByTestId('host-controls').getByTestId('host-action-choice');
+  await expect(
+    list.getByRole('combobox', { name: admin('firewater.admin.chooseLevel') }),
+  ).toHaveValue('10');
+  await page
+    .getByTestId('host-controls')
+    .getByRole('button', { name: admin('firewater.admin.previousLevel'), exact: true })
+    .click();
+  await expect(screen.getByTestId('firewater-level')).toHaveText(
+    rt('firewater.level.title', { number: 9, name: rt('firewater.level.name.relay') }),
+  );
+  await page.getByRole('button', { name: controls, exact: true }).click();
+  await expect(list.getByRole('combobox')).toHaveValue('9');
 });
 
 test('a level made in the room form plays after the built-in ones, under its own name, from Game controls’ list', async ({
@@ -186,9 +220,19 @@ test('a level made in the room form plays after the built-in ones, under its own
 }) => {
   const name = `Fire x Water levels E2E ${t.locale}`;
   await openRoomAsAdmin(page, name, t, FIREWATER, async (creation) => {
+    // Fire x Water is for exactly two players: the form asks for no participant limit.
+    await expect(creation.getByLabel(t('admin.createRoom.maxParticipants.label'))).toHaveCount(0);
+    // Start level lists only the room's levels: the ten built-in ones, then each of the creator's under its name.
+    const own = createTranslator(t.locale, firewaterCatalogs);
+    const startLevels = creation.getByTestId('firewater-start-level').locator('option');
+    await expect(startLevels).toHaveCount(10);
     const editor = creation.getByTestId('firewater-levels-editor');
     await editor.getByTestId('firewater-levels-add').selectOption('new');
     await editor.getByTestId('firewater-editor-name').fill('Lava Leap');
+    await expect(startLevels).toHaveCount(11);
+    await expect(startLevels.last()).toHaveText(
+      own('firewater.level.title', { number: 11, name: 'Lava Leap' }),
+    );
 
     // A lava pool in the floor, painted with a click on the board (32 × 18 tiles, 16:9, no letterbox).
     await editor.getByTestId('firewater-editor-tool-lava').click();

@@ -273,8 +273,17 @@ export async function openRoomAsAdmin(
   await signInAsAdmin(page, t);
   await page.goto(`/rooms/new?experience=${experience}`);
   await page.getByLabel(t('admin.createRoom.name.label')).fill(name);
-  await page.getByLabel(t('admin.createRoom.maxParticipants.label')).fill('20');
+  // A game for an exact number of players asks for no limit: its rooms take that number.
+  await expect(page.getByLabel(t('admin.createRoom.experience.label'))).toHaveValue(experience);
+  const limit = page.getByLabel(t('admin.createRoom.maxParticipants.label'));
+  if (await limit.isVisible()) await limit.fill('20');
   await page.getByLabel(t('admin.createRoom.locale.label')).selectOption(ROOM_LOCALE);
+  // The game's settings load after the form, then its editors, each filling its field as it mounts.
+  const settings = page.getByRole('group', { name: t('admin.createRoom.config.legend') });
+  await expect(settings.getByText(t('common.status.loading'))).toHaveCount(0);
+  for (const editor of await settings.locator('[data-testid^="config-editor-"]').all()) {
+    await expect(editor.locator(':scope > *').first()).toBeAttached();
+  }
   await configure?.(page);
   await page.getByRole('button', { name: t('admin.createRoom.submit') }).click();
   await expect(page.getByTestId('creator-screen')).toBeVisible();
