@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { catalogs } from '../arena/catalogs.js';
 import type { GamePublicState } from '../contracts.js';
-import { renderDisplay } from './display-view.js';
+import { renderDisplay, secondsLeft } from './display-view.js';
 
 const t = createTestTranslator('en-GB', catalogs);
 
@@ -162,5 +162,34 @@ describe('the Arena big screen', () => {
     );
     expect(root.querySelector('img')).toBeNull();
     expect(root.querySelector('.tcd-team li')?.textContent).toBe('<img src=x onerror=alert(1)>');
+  });
+
+  it('shows the turn countdown in a match and the wait for the next match in the result', () => {
+    const playing = renderDisplay(
+      document,
+      context(true),
+      state({ phase: 'playing', turn: 0, turnEndsInMs: 12_300 }),
+    );
+    expect(playing.querySelector('.tcd-timer')?.textContent).toBe('13 s');
+    const finished = renderDisplay(
+      document,
+      context(true),
+      state({ phase: 'finished', winner: { team: 'X', cells: [0, 1, 2, 3] }, turnEndsInMs: 8_000 }),
+    );
+    expect(finished.querySelector('.tcd-timer')?.textContent).toBe('Next match in 8 s');
+  });
+
+  it('has no clock in the lobby', () => {
+    const root = renderDisplay(document, context(true), state({ turnEndsInMs: 5_000 }));
+    expect(root.querySelector('.tcd-timer')).toBeNull();
+  });
+
+  it('counts the seconds left down from the time of publication and stops at zero', () => {
+    const playing = state({ phase: 'playing', turn: 0, turnEndsInMs: 10_000 });
+    expect(secondsLeft(playing, 0)).toBe(10);
+    expect(secondsLeft(playing, 2_500)).toBe(8);
+    expect(secondsLeft(playing, 20_000)).toBe(0);
+    expect(secondsLeft(state({ phase: 'playing', turnEndsInMs: null }), 0)).toBeNull();
+    expect(secondsLeft(state({ turnEndsInMs: 5_000 }), 0)).toBeNull();
   });
 });

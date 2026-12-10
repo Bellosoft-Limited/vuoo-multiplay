@@ -16,9 +16,12 @@ export const DISPLAY_CSS = `
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
 .tcd h1, .tcd h2, .tcd p { margin: 0; }
 .tcd-muted { color: #9aa6bf; }
-.tcd-top { display: flex; justify-content: space-between; align-items: center; gap: 2vw; }
+.tcd-top { display: flex; justify-content: space-between; align-items: center; gap: 2vw; padding-inline: 3rem; }
+.tcd-timer { font-size: 3vh; font-variant-numeric: tabular-nums; }
+.tcd-timer-urgent { color: #ff6b6b; }
 .tcd-title { font-size: 4vh; }
 .tcd-status { font-size: 3vh; text-align: center; }
+.tcd-status-block { display: grid; gap: .4vh; justify-items: end; }
 .tcd-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 3vw;
   align-items: center; min-height: 0; }
 .tcd-lobby { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -136,6 +139,22 @@ function headline(state: GamePublicState, t: ExperienceUiContext<GamePublicState
   return mover ? t('tictacarena.display.turn', { name: mover.nickname }) : '';
 }
 
+/** Seconds left to show: the turn countdown or the wait for the next match; `null` when no clock runs. */
+export function secondsLeft(state: GamePublicState, elapsedMs: number): number | null {
+  if (state.turnEndsInMs === null || state.phase === 'lobby') return null;
+  return Math.max(0, Math.ceil((state.turnEndsInMs - elapsedMs) / 1000));
+}
+
+function timerText(
+  state: GamePublicState,
+  seconds: number,
+  t: ExperienceUiContext<GamePublicState>['t'],
+): string {
+  return t(state.phase === 'finished' ? 'tictaccrazy.game.nextIn' : 'tictaccrazy.game.timeLeft', {
+    seconds,
+  });
+}
+
 /** The screen for one public state. */
 export function renderDisplay(
   doc: Document,
@@ -151,7 +170,15 @@ export function renderDisplay(
   }
   const top = el(doc, 'header', 'tcd-top');
   top.append(el(doc, 'h1', 'tcd-title', t('tictacarena.catalog.title')));
-  top.append(el(doc, 'p', 'tcd-status', headline(state, t)));
+  const status = el(doc, 'div', 'tcd-status-block');
+  status.append(el(doc, 'p', 'tcd-status', headline(state, t)));
+  const seconds = secondsLeft(state, 0);
+  if (seconds !== null) {
+    const timer = el(doc, 'p', 'tcd-timer tcd-muted', timerText(state, seconds, t));
+    timer.dataset['testid'] = 'tictacarena-timer';
+    status.append(timer);
+  }
+  top.append(status);
   root.append(top);
 
   const body = el(doc, 'div', `tcd-body${state.phase === 'lobby' ? ' tcd-lobby' : ''}`);
@@ -184,12 +211,30 @@ export function mountArenaDisplay(
 ): () => void {
   const doc = element.ownerDocument;
   const style = el(doc, 'style', '', DISPLAY_CSS);
+  // The server sends the time left at publication; the screen counts it down between states.
+  let receivedAt = Date.now();
+  let lastState: GamePublicState | null = null;
   const draw = () => {
-    element.replaceChildren(style, renderDisplay(doc, context, context.getSnapshot().publicState));
+    const state = context.getSnapshot().publicState;
+    if (state !== lastState) {
+      lastState = state;
+      receivedAt = Date.now();
+    }
+    element.replaceChildren(style, renderDisplay(doc, context, state));
   };
   draw();
   const stop = context.subscribe(draw);
+  const tick = setInterval(() => {
+    const state = lastState;
+    const timer = element.querySelector('.tcd-timer');
+    if (!state || !timer) return;
+    const seconds = secondsLeft(state, Date.now() - receivedAt);
+    if (seconds === null) return;
+    timer.textContent = timerText(state, seconds, context.t);
+    timer.classList.toggle('tcd-timer-urgent', state.phase === 'playing' && seconds <= 5);
+  }, 250);
   return () => {
+    clearInterval(tick);
     stop();
     element.replaceChildren();
   };
