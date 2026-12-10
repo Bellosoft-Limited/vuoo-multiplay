@@ -27,6 +27,7 @@ const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   vanishing: null,
   blockedEntries: [],
   powers: null,
+  arena: null,
   reactions: [],
   pushStyle: 'classic',
   series: null,
@@ -2174,5 +2175,82 @@ describe('powers game', () => {
     expect(document.querySelector('.vm-power-prompt')).not.toBeNull();
     update({ publicState: powered('remove', { turn: 1 }) });
     expect(document.querySelector('.vm-power-prompt')).toBeNull();
+  });
+});
+
+describe('arena', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true, hint: null };
+  const four = (extra: Partial<GamePublicState> = {}) =>
+    playing({
+      mode: 'arena',
+      players: [
+        { nickname: 'Ana', side: 'X', online: true, bot: false, level: null },
+        { nickname: 'Bia', side: 'O', online: true, bot: false, level: null },
+        { nickname: 'Caio', side: null, online: true, bot: false, level: null },
+        { nickname: 'Duda', side: null, online: true, bot: false, level: null },
+      ],
+      arena: {
+        queue: [2, 3],
+        ranking: [
+          { seat: 0, wins: 2 },
+          { seat: 1, wins: 1 },
+        ],
+        streak: { X: 2, O: 0 },
+      },
+      ...extra,
+    });
+
+  it('offers the Arena as a game type in the lobby, and the host picks it', () => {
+    const { context, sendCommand } = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, context);
+    [...document.querySelectorAll('button')].find((node) => node.textContent === 'Arena')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.mode.set', { mode: 'arena' });
+  });
+
+  it('leaves Powers out of the Arena, and the Arena out of Powers', () => {
+    const arenaLobby = harness(player, lobby({ mode: 'arena' }), hostPrivate);
+    mountGameController(document.body, arenaLobby.context);
+    const labels = () => [...document.querySelectorAll('button')].map((node) => node.textContent);
+    expect(labels()).not.toContain('Powers');
+    document.body.replaceChildren();
+    const powersLobby = harness(player, lobby({ game: 'powers' }), hostPrivate);
+    mountGameController(document.body, powersLobby.context);
+    expect(labels()).not.toContain('Arena');
+  });
+
+  it('shows who waits and the ranking during the match', () => {
+    const { context } = harness(player, four(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-arena-queue')?.textContent).toBe(
+      'Waiting for the table: Caio, Duda',
+    );
+    expect([...document.querySelectorAll('.vm-arena-row')].map((row) => row.textContent)).toEqual([
+      'Ana 2 wins',
+      'Bia 1 win',
+    ]);
+  });
+
+  it('says who won the match, and gives the host the next-match button in the result', () => {
+    const result = four({
+      phase: 'finished',
+      turn: null,
+      winner: { team: 'X', cells: [0, 1, 2, 3] },
+      turnEndsInMs: 8_000,
+    });
+    const host = harness(player, result, hostPrivate);
+    mountGameController(document.body, host.context);
+    expect(document.body.textContent).toContain('Team X wins the match!');
+    expect(document.body.textContent).toContain('Next match in 8 s');
+    const next = [...document.querySelectorAll('button')].find(
+      (node) => node.textContent === 'Next match',
+    );
+    next?.click();
+    expect(host.sendCommand).toHaveBeenCalledWith('tictaccrazy.match.next', {});
+  });
+
+  it('shows nothing of it outside the Arena', () => {
+    const { context } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-arena')).toBeNull();
   });
 });

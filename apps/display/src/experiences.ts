@@ -11,4 +11,5 @@ export const experienceUis: ExperienceUiRegistry = {
   'vuoo.superautorama': () => import('@vuoo/superautorama/display'),
   'vuoo.bandeja': () => import('@vuoo/bandeja/display'),
   'vuoo.firewater': () => import('@vuoo/firewater/display'),
+  'vuoo.tictacarena': () => import('@vuoo/tictaccrazy/arena-display'),
 };

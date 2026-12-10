@@ -1,5 +1,6 @@
 // The lobby: the two sides with their players, who waits without a side, why the match cannot start yet and, for the
 // game host, the start button.
+import { createArenaPanel } from '../components/arena.js';
 import type { GamePublicState, Team } from '../../contracts.js';
 import { button } from '../components/button.js';
 import { createChoiceGroup } from '../components/choice-group.js';
@@ -125,7 +126,7 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
   return card;
 }
 
-const MODES: readonly SeriesMode[] = ['single', 'bestOf3'];
+const MODES: readonly SeriesMode[] = ['single', 'bestOf3', 'arena'];
 const PUSH_STYLES: readonly PushStyle[] = ['classic', 'sliding'];
 
 type TimeChoice = 'normal' | 'fast';
@@ -217,18 +218,21 @@ function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
   return [
     createChoiceGroup<GameKind>(doc, {
       label: t('tictaccrazy.lobby.game.label'),
-      options: GAME_KINDS.map((game) => ({
-        value: game,
-        label: t(`tictaccrazy.lobby.game.${game}`),
-        description: t(`tictaccrazy.lobby.game.${game}.description`),
-      })),
+      // The Arena has no Powers game.
+      options: GAME_KINDS.filter((game) => state.mode !== 'arena' || game !== 'powers').map(
+        (game) => ({
+          value: game,
+          label: t(`tictaccrazy.lobby.game.${game}`),
+          description: t(`tictaccrazy.lobby.game.${game}.description`),
+        }),
+      ),
       selected: state.game,
       editable: options.isHost,
       onPick: options.actions.chooseGame,
     }),
     createChoiceGroup(doc, {
       label: t('tictaccrazy.lobby.mode.label'),
-      options: MODES.map((mode) => ({
+      options: MODES.filter((mode) => state.game !== 'powers' || mode !== 'arena').map((mode) => ({
         value: mode,
         label: t(`tictaccrazy.lobby.mode.${mode}`),
         description: t(`tictaccrazy.lobby.mode.${mode}.description`),
@@ -294,12 +298,14 @@ function teams(doc: Document, options: LobbyOptions): HTMLElement {
   const { state, t } = options;
   const sides = el(doc, 'div', 'vm-sides');
   sides.append(...TEAMS.map((team) => sideCard(doc, team, options)));
-  const children = [sides];
+  const children: HTMLElement[] = [sides];
   const waiting = state.players.filter((player) => player.side === null);
   if (waiting.length > 0) {
     const names = waiting.map((player) => player.nickname).join(', ');
     children.push(el(doc, 'p', 'vm-muted', `${t('tictaccrazy.lobby.noSide')}: ${names}`));
   }
+  const arenaPanel = createArenaPanel(doc, state, t);
+  if (arenaPanel) children.push(arenaPanel);
   return createPanel(doc, t('tictaccrazy.lobby.panel.teams'), children);
 }
 

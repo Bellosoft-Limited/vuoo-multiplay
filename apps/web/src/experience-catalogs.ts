@@ -33,6 +33,13 @@ export const experienceCatalogs: Readonly<Record<string, () => Promise<Experienc
     ]);
     return { catalogs, iconUrl: icon.default };
   },
+  'vuoo.tictacarena': async () => {
+    const [{ catalogs }, icon] = await Promise.all([
+      import('@vuoo/tictaccrazy/arena-locales'),
+      import('@vuoo/tictaccrazy/assets/icon.svg?url'),
+    ]);
+    return { catalogs, iconUrl: icon.default };
+  },
   'vuoo.superautorama': async () => {
     const [{ catalogs }, icon] = await Promise.all([
       import('@vuoo/superautorama/locales'),

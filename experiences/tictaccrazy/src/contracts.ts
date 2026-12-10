@@ -73,7 +73,9 @@ const sideSchema = z.enum(['X', 'O']);
 const edgeSchema = z.enum(['left', 'right', 'top', 'bottom']);
 
 /** `tictaccrazy.mode.set`: single match or best of 3. */
-export const setModePayloadSchema = z.strictObject({ mode: z.enum(['single', 'bestOf3']) });
+export const setModePayloadSchema = z.strictObject({
+  mode: z.enum(['single', 'bestOf3', 'arena']),
+});
 
 /** `tictaccrazy.size.set`: 3 x 3, 4 x 4 or 5 x 5. */
 export const setSizePayloadSchema = z.strictObject({
@@ -262,6 +264,15 @@ export interface GamePublicState {
     champion: Team | null;
     /** No more matches: a champion, or the most matches played (a drawn series). */
     over: boolean;
+  } | null;
+  /** The Arena in progress or picked in the lobby (seat indexes in `players`); `null` in the other modes. */
+  arena: {
+    /** The people waiting for the table, the next to play first. */
+    queue: number[];
+    /** The people with most wins, most first (at most five). */
+    ranking: { seat: number; wins: number }[];
+    /** Matches each team won in a row at the table. */
+    streak: Record<Team, number>;
   } | null;
   /** Seconds per move of the fast mode picked in the lobby; `null` for normal turns (20 s). */
   turnSeconds: number | null;

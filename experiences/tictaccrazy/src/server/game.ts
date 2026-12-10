@@ -29,6 +29,15 @@ import {
   type BotMove,
 } from '../rules/bot.js';
 import { vanishingCell, type GameKind } from '../rules/ghost.js';
+import {
+  joinQueue,
+  leaveArena,
+  ranking,
+  recordResult,
+  rotate,
+  startArena,
+  type Arena,
+} from '../rules/arena.js';
 import { drawPowers, type PowerUse } from '../rules/powers.js';
 import { emptyBoard, type PushStyle, type Team } from '../rules/board.js';
 import {
@@ -88,6 +97,8 @@ export interface GameOptions {
   scheduler?: Scheduler;
   /** Server clock in integer ms; tests pass a fake. Default: `Date.now`. */
   now?: () => number;
+  /** The game type a new room starts with; the Arena experience starts in `arena`. Default: `single`. */
+  mode?: SeriesMode;
 }
 
 /** The most of a move a bot spends thinking, so fast turns stay playable. */
@@ -125,7 +136,11 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   /** The match in progress or just finished; `null` in the lobby. */
   let match: Match | null = null;
   /** Single match or best of 3, picked in the lobby by the game host. */
-  let mode: SeriesMode = 'single';
+  let mode: SeriesMode = options.mode ?? 'single';
+  /** The Arena in progress (mode `arena`): who plays and who waits. */
+  let arena: Arena | null = null;
+  /** Wins of each person in the room's Arena; they stay between matches and in the lobby, not past the room. */
+  let arenaWins: Record<string, number> = {};
   /** Board size picked in the lobby by the game host. */
   let boardSize: BoardSize = BOARD_SIZE;
   /** How marks enter the board, picked in the lobby by the game host. */
@@ -212,6 +227,12 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     return [...players.values()].filter((player) => player.side && !player.bot).length;
   }
 
+  /** Who waits for the table: the queue of the match in progress, or in the lobby the people without a side. */
+  function arenaQueue(): string[] {
+    if (arena) return arena.queue;
+    return [...players].flatMap(([id, player]) => (player.side || player.bot ? [] : [id]));
+  }
+
   function publicState(): GamePublicState {
     const playerIds = ids();
     const mover = match?.status === 'playing' ? match.order[match.turn] : undefined;
@@ -232,6 +253,17 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       winner: match?.winner ? { team: match.winner.winner, cells: match.winner.cells } : null,
       mode,
       pushStyle,
+      arena:
+        mode === 'arena'
+          ? {
+              queue: arenaQueue().map((id) => playerIds.indexOf(id)),
+              ranking: ranking({ wins: arenaWins }, playerIds).map(({ id, wins }) => ({
+                seat: playerIds.indexOf(id),
+                wins,
+              })),
+              streak: arena ? { ...arena.streak } : { X: 0, O: 0 },
+            }
+          : null,
       series: series
         ? {
             wins: { ...series.wins },
@@ -322,7 +354,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** A match of an open series just ended and the next one has not started. */
   function awaitingNextMatch(): boolean {
-    return match?.status === 'finished' && series !== null && !seriesOver(series);
+    if (match?.status !== 'finished') return false;
+    return arena !== null || (series !== null && !seriesOver(series));
   }
 
   /** Gives the player of the turn a fresh turn time, replacing the timer in force. */
@@ -366,6 +399,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       disarmTimer();
       match = null;
       series = null;
+      arena = null;
       lastMove = null;
       notice = 'INACTIVITY';
       await publishAll();
@@ -438,11 +472,34 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     if (refusal) throw new ExperienceError('COMMAND_NOT_ALLOWED', refusal);
     const first: Team = random() < 0.5 ? 'X' : 'O';
     series = mode === 'bestOf3' ? startSeries(first) : null;
+    arena = mode === 'arena' ? openArena() : null;
     await beginMatch(first);
+  }
+
+  /** The Arena of the sides picked in the lobby; everyone without a side waits in seat order. */
+  function openArena(): Arena {
+    const teams: Record<Team, string[]> = { X: [], O: [] };
+    for (const seatOf of lobbySeats()) teams[seatOf.team].push(seatOf.id);
+    return startArena(teams, arenaQueue(), arenaWins);
+  }
+
+  /** The next match of the Arena: the losing team leaves, the queue takes its place and side. */
+  async function beginNextArenaMatch(): Promise<void> {
+    if (!arena) return;
+    arena = rotate(arena);
+    for (const player of players.values()) player.side = null;
+    for (const side of ['X', 'O'] as const) {
+      for (const id of arena.teams[side]) (players.get(id) as Player).side = side;
+    }
+    await beginMatch(random() < 0.5 ? 'X' : 'O');
   }
 
   /** The next match of an open series: the same seats, the other team opens. */
   async function beginNextMatch(): Promise<void> {
+    if (arena) {
+      await beginNextArenaMatch();
+      return;
+    }
     if (!series) return;
     series = nextMatch(series);
     await beginMatch(series.opener);
@@ -463,7 +520,11 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   async function setMode(command: ExperienceCommand): Promise<void> {
     requireMatchControl(command);
     if (match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the mode is picked in the lobby');
-    mode = (command.payload as { mode: SeriesMode }).mode;
+    const picked = (command.payload as { mode: SeriesMode }).mode;
+    if (picked === 'arena' && game === 'powers') {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the Arena has no Powers game');
+    }
+    mode = picked;
     await publishAll();
   }
 
@@ -485,7 +546,11 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   async function setGame(command: ExperienceCommand): Promise<void> {
     requireMatchControl(command);
     if (match) throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the game is picked in the lobby');
-    game = (command.payload as { game: GameKind }).game;
+    const picked = (command.payload as { game: GameKind }).game;
+    if (picked === 'powers' && mode === 'arena') {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the Arena has no Powers game');
+    }
+    game = picked;
     // The Ghost game allows longer limits than pushing: a limit out of the new range is brought into it.
     if (moveLimit !== null) moveLimit = clampMoveLimit(moveLimit, game);
     await publishAll();
@@ -650,7 +715,11 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     if (series) {
       series = match.winner ? recordWin(series, match.winner.winner) : recordDraw(series);
     }
-    if (series && !seriesOver(series)) armNextTimer();
+    if (arena) {
+      arena = recordResult(arena, match.winner?.winner ?? null);
+      arenaWins = arena.wins;
+    }
+    if (arena || (series && !seriesOver(series))) armNextTimer();
     else armResultTimer();
   }
 
@@ -713,6 +782,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
     disarmTimer();
     match = null;
     series = null;
+    arena = null;
     lastMove = null;
     notice = null;
     await publishAll();
@@ -780,7 +850,10 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
     // A newcomer takes a seat without a side. During a match they wait for the next one (GDD, Q9).
     async participantJoined(participant) {
+      const known = players.has(participant.participantId);
       seat(participant);
+      // In the Arena a newcomer takes the end of the queue.
+      if (arena && !known) arena = joinQueue(arena, participant.participantId);
       await publishAll();
     },
 
@@ -789,10 +862,15 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
       const wasPlaying = match?.order.some((seatOf) => seatOf.id === participantId) ?? false;
       players.delete(participantId);
       reactionOf.delete(participantId);
+      arenaWins = Object.fromEntries(
+        Object.entries(arenaWins).filter(([person]) => person !== participantId),
+      );
+      if (arena) arena = leaveArena(arena, participantId);
       if (wasPlaying) {
         disarmTimer();
         match = null;
         series = null;
+        arena = null;
         lastMove = null;
         notice = null;
       }

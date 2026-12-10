@@ -1,0 +1,21 @@
+{
+  "tictacarena.catalog.title": "Tic-Tac-Crazy Arena",
+  "tictacarena.catalog.description": "Tic-Tac-Crazy for a crowd on a big screen: two pairs play, the losers go to the end of the queue and the room ranking shows who wins most.",
+  "tictacarena.display.joinTitle": "Scan to join",
+  "tictacarena.display.joinLabel": "Join QR Code: {url}",
+  "tictacarena.display.code": "Room code {code}",
+  "tictacarena.display.table": "At the table",
+  "tictacarena.display.turn": "{name}'s turn",
+  "tictacarena.display.streak": "{count} in a row",
+  "tictacarena.display.connecting": "Waiting for the game to start",
+  "tictacarena.host.start": "Start",
+  "tictacarena.host.backToLobby": "Back to the lobby",
+  "tictacarena.host.backToLobbyConfirmTitle": "Go back to the lobby?",
+  "tictacarena.host.backToLobbyConfirmBody": "The board is cleared. Everyone keeps their side.",
+  "tictacarena.host.backToLobbyConfirm": "Back to the lobby",
+  "tictacarena.host.restart": "Restart match",
+  "tictacarena.host.restartConfirmTitle": "Restart the match?",
+  "tictacarena.host.restartConfirmBody": "The board is cleared and a new match starts with the same sides.",
+  "tictacarena.host.restartConfirm": "Restart match",
+  "tictacarena.host.nextMatch": "Next match"
+}

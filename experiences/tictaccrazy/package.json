@@ -8,7 +8,11 @@
     ".": "./src/index.ts",
     "./controller": "./src/ui/controller.ts",
     "./assets/*": "./src/assets/*",
-    "./locales": "./src/catalogs.ts"
+    "./locales": "./src/catalogs.ts",
+    "./arena-controller": "./src/ui/arena-controller.ts",
+    "./arena-display": "./src/ui/arena-display.ts",
+    "./arena-locales": "./src/arena/catalogs.ts",
+    "./arena": "./src/arena/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"
