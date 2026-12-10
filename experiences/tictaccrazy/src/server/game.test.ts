@@ -1816,7 +1816,12 @@ describe('arena', () => {
   it('publishes the arena with the queue, and nothing in the other modes', async () => {
     const room = await arena();
     expect(room.pub().mode).toBe('arena');
-    expect(room.pub().arena).toEqual({ queue: [4, 5], ranking: [], streak: { X: 0, O: 0 } });
+    expect(room.pub().arena).toEqual({
+      queue: [4, 5],
+      wins: [0, 0, 0, 0, 0, 0],
+      ranking: [],
+      streak: { X: 0, O: 0 },
+    });
     const single = await playing();
     expect(single.pub().arena).toBeNull();
   });
@@ -1839,6 +1844,7 @@ describe('arena', () => {
     expect(room.pub().phase).toBe('finished');
     expect(room.pub().arena).toEqual({
       queue: [4, 5],
+      wins: [1, 1, 0, 0, 0, 0],
       ranking: [
         { seat: 0, wins: 1 },
         { seat: 1, wins: 1 },

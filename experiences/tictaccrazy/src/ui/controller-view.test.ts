@@ -2191,6 +2191,7 @@ describe('arena', () => {
       ],
       arena: {
         queue: [2, 3],
+        wins: [2, 1, 0, 0],
         ranking: [
           { seat: 0, wins: 2 },
           { seat: 1, wins: 1 },

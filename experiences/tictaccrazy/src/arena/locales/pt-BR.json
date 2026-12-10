@@ -17,5 +17,17 @@
   "tictacarena.host.restartConfirmTitle": "Recomeçar a partida?",
   "tictacarena.host.restartConfirmBody": "O tabuleiro é limpo e uma nova partida começa com os mesmos lados.",
   "tictacarena.host.restartConfirm": "Recomeçar partida",
-  "tictacarena.host.nextMatch": "Próxima partida"
+  "tictacarena.host.nextMatch": "Próxima partida",
+  "tictacarena.display.marks": {
+    "0": "Nenhuma marca no tabuleiro",
+    "one": "{count} marca no tabuleiro",
+    "other": "{count} marcas no tabuleiro"
+  },
+  "tictacarena.display.movesLeft": {
+    "0": "Nenhuma jogada restante",
+    "one": "{count} jogada restante",
+    "other": "{count} jogadas restantes"
+  },
+  "tictacarena.display.offline": "offline",
+  "tictacarena.display.winning": "Vencedor"
 }

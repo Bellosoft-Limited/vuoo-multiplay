@@ -17,5 +17,17 @@
   "tictacarena.host.restartConfirmTitle": "Restart the match?",
   "tictacarena.host.restartConfirmBody": "The board is cleared and a new match starts with the same sides.",
   "tictacarena.host.restartConfirm": "Restart match",
-  "tictacarena.host.nextMatch": "Next match"
+  "tictacarena.host.nextMatch": "Next match",
+  "tictacarena.display.marks": {
+    "0": "No marks on the board",
+    "one": "{count} mark on the board",
+    "other": "{count} marks on the board"
+  },
+  "tictacarena.display.movesLeft": {
+    "0": "No moves left",
+    "one": "{count} move left",
+    "other": "{count} moves left"
+  },
+  "tictacarena.display.offline": "offline",
+  "tictacarena.display.winning": "Winning"
 }

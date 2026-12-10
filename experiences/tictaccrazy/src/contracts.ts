@@ -269,6 +269,8 @@ export interface GamePublicState {
   arena: {
     /** The people waiting for the table, the next to play first. */
     queue: number[];
+    /** Wins of each person, in the order of `players`. */
+    wins: number[];
     /** The people with most wins, most first (at most five). */
     ranking: { seat: number; wins: number }[];
     /** Matches each team won in a row at the table. */
