@@ -297,8 +297,8 @@ labels.
 
 | Preset             | Form label (pt-BR / en-GB)        | Holes | Radius | Targets | Bombs | Barriers | Moving holes |
 | ------------------ | --------------------------------- | ----- | ------ | ------- | ----- | -------- | ------------ |
-| `warmup`           | 1 · Aquecimento / Warm-up         | 7     | 36     | 4       | 1     | 1        | 0            |
-| `stroll`           | 2 · Passeio / Stroll              | 12    | 34     | 5       | 2     | 1        | 1            |
+| `warmup`           | 1 · Aquecimento / Warm-up         | 9     | 36     | 4       | 1     | 1        | 0            |
+| `stroll`           | 2 · Passeio / Stroll              | 13    | 34     | 5       | 2     | 1        | 1            |
 | `zigzag` (default) | 3 · Zigue-zague / Zigzag          | 18    | 32     | 7       | 2     | 2        | 1            |
 | `climb`            | 4 · Escalada / Climb              | 29    | 30     | 9       | 3     | 2        | 1            |
 | `maze`             | 5 · Labirinto / Maze              | 34    | 28     | 11      | 4     | 2        | 2            |

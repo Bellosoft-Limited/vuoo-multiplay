@@ -1,4 +1,4 @@
-// Dense offset rows, eleven targets; with obstacles two moving holes and barriers close the short ways (GDD §6).
+// Dense offset rows, eleven targets that cross the panel from the sixth on; with obstacles two moving holes and barriers close the short ways (GDD §6).
 import { panelFromRows } from './rows.js';
 
 const FOUR = [130, 380, 630, 880];
@@ -13,11 +13,11 @@ export const maze = panelFromRows(
     { y: 552, xs: [630, 880], target: 630 },
     { y: 636, xs: THREE, target: 255 },
     { y: 720, xs: FOUR, target: 880 },
-    { y: 804, xs: [130, 380, 630], target: 380 },
-    { y: 888, xs: [255], target: 255 },
-    { y: 972, xs: FOUR, target: 630 },
-    { y: 1056, xs: [505, 755], target: 505 },
-    { y: 1140, xs: FOUR, target: 880 },
+    { y: 804, xs: [130, 380, 630], target: 130 },
+    { y: 888, xs: [880], target: 880 },
+    { y: 972, xs: FOUR, target: 130 },
+    { y: 1056, xs: [505, 755], target: 755 },
+    { y: 1140, xs: FOUR, target: 380 },
   ],
   {
     bombs: [
@@ -32,7 +32,7 @@ export const maze = panelFromRows(
     ],
     movers: [
       [552, 100, 380],
-      [888, 400, 880],
+      [888, 300, 700],
     ],
   },
 );

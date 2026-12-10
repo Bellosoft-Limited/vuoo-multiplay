@@ -1,4 +1,4 @@
-// Targets zig-zag across rows of three and two; with obstacles a broken wall splits the panel down the middle (GDD §6).
+// Targets swap sides on every row, across rows of three and two; with obstacles a broken wall splits the panel down the middle (GDD §6).
 import { panelFromRows } from './rows.js';
 
 export const zigzag = panelFromRows(
@@ -8,9 +8,9 @@ export const zigzag = panelFromRows(
     { y: 450, xs: [350, 650], target: 350 },
     { y: 580, xs: [150, 500, 850], target: 850 },
     { y: 780, xs: [300, 700], target: 300 },
-    { y: 910, xs: [150, 500, 850], target: 500 },
-    { y: 1040, xs: [300, 700], target: 700 },
-    { y: 1140, xs: [150, 500, 850], target: 150 },
+    { y: 910, xs: [150, 500, 850], target: 850 },
+    { y: 1040, xs: [300, 700], target: 300 },
+    { y: 1140, xs: [150, 500, 850], target: 850 },
   ],
   {
     bombs: [
