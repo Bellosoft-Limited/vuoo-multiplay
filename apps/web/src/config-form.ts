@@ -26,8 +26,8 @@ export interface ConfigField {
   maxLength?: number;
   defaultValue?: unknown;
   /**
-   * Editor the experience supplies for the field (`x-vuoo-editor`, ADR-0017), mounted in place of the JSON input. Only
-   * on `json` fields: the editor exchanges JSON values with the form.
+   * Editor the experience supplies for the field (`x-vuoo-editor`, ADR-0017, ADR-0021), mounted in place of its input.
+   * Not on `boolean` fields, which keep their checkbox.
    */
   editor?: string;
 }
@@ -83,7 +83,7 @@ export function configFieldsFrom(schema: JsonObject): ConfigField[] {
     }
     if ('default' in property) field.defaultValue = property.default;
     const editor = configEditorName(property);
-    if (editor !== undefined && field.kind === 'json') field.editor = editor;
+    if (editor !== undefined && field.kind !== 'boolean') field.editor = editor;
     return field;
   });
 }

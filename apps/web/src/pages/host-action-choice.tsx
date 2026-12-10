@@ -5,12 +5,15 @@ import { useState } from 'react';
 import type { GameLabel } from '../host-actions.js';
 
 // A host action with a list (ADR-0020): the game's options for this room, named for screen readers by the action's
-// `choice.label` (not shown beside it), and the action's button, which sends the chosen option. Used in the room
-// settings and in Game controls.
+// `choice.label` (not shown beside it), and the action's button, which sends the chosen option. The list shows the
+// option in effect (`choice.current`), such as the level being played, until the host picks another; it follows the
+// game again once the option in effect changes. Used in the room settings and in Game controls.
 
 interface HostActionChoiceProps {
   action: RoomHostAction;
   label: GameLabel;
+  /** The value of the option in effect (`currentChoices`), when the game names one. */
+  current?: string | undefined;
   disabled: boolean;
   variant: 'outline' | 'secondary';
   size?: 'sm' | 'default';
@@ -21,17 +24,23 @@ interface HostActionChoiceProps {
 export function HostActionChoice({
   action,
   label,
+  current,
   disabled,
   variant,
   size = 'default',
   onRun,
 }: HostActionChoiceProps) {
   const options = action.options ?? [];
-  const [picked, setPicked] = useState<string | undefined>(undefined);
-  // The first option until one is chosen, and again if the chosen one is no longer offered.
-  const value = options.some((option) => option.value === picked)
-    ? (picked ?? '')
-    : (options[0]?.value ?? '');
+  // The host's pick, with the option in effect when it was made: it lasts until that changes.
+  const [picked, setPicked] = useState<{ value: string; current: string | undefined } | null>(null);
+  const offered = (value: string | undefined): value is string =>
+    options.some((option) => option.value === value);
+  const value =
+    picked !== null && picked.current === current && offered(picked.value)
+      ? picked.value
+      : offered(current)
+        ? current
+        : (options[0]?.value ?? '');
 
   return (
     <div
@@ -47,7 +56,7 @@ export function HostActionChoice({
         value={value}
         disabled={disabled}
         onChange={(event) => {
-          setPicked(event.target.value);
+          setPicked({ value: event.target.value, current });
         }}
       >
         {options.map((option) => (

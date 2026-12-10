@@ -23,19 +23,28 @@ export interface ConfigEditorInputProps {
   /** UI locale of the creator. */
   locale: Locale;
   t: AdminTranslator;
-  /** Stores the field's text: the JSON of the editor's value, empty for `undefined`. */
+  /** Stores the field's text: the JSON of the editor's value, or the string or number it gives; empty for `undefined`. */
   onChange: (text: string) => void;
-  /** The generic JSON input, shown when editing the raw JSON or when the editor is unavailable. */
+  /** The generic input, shown when editing the raw JSON or when the editor is unavailable. */
   children: ReactNode;
 }
 
 const textOf = (value: string | boolean | undefined): string =>
   typeof value === 'string' ? value : '';
 
+/** The text the form keeps for a value an editor gives to a field it does not show as JSON. */
+const plainText = (value: unknown): string =>
+  typeof value === 'string'
+    ? value
+    : typeof value === 'number' && Number.isFinite(value)
+      ? String(value)
+      : '';
+
 /**
- * A configuration field filled by the experience's editor (docs/experience-sdk.md §11.1, ADR-0017). The form keeps the
- * field as JSON text; the editor sees it parsed. A toggle switches to the raw JSON and back. If the editor cannot be
- * loaded or mounted, the JSON input stays. The editor only helps to fill the field: the server validates it.
+ * A configuration field filled by the experience's editor (docs/experience-sdk.md §11.1, ADR-0017, ADR-0021). The form
+ * keeps the field as text; the editor sees it parsed, JSON for a JSON field and as the form parses the others. For a
+ * JSON field a toggle switches to the raw JSON and back. If the editor cannot be loaded or mounted, the generic input
+ * stays. The editor only helps to fill the field: the server validates it.
  */
 export function ConfigEditorInput({
   registry,
@@ -54,11 +63,12 @@ export function ConfigEditorInput({
   const [failed, setFailed] = useState(false);
   const showEditor = !rawJson && !failed;
   const name = field.name;
+  const json = field.kind === 'json';
 
   // The editor's context reads the form as it is now, not as it was when the editor was mounted.
-  const latest = useRef({ fields, values, t, onChange });
+  const latest = useRef({ field, fields, values, t, onChange });
   useLayoutEffect(() => {
-    latest.current = { fields, values, t, onChange };
+    latest.current = { field, fields, values, t, onChange };
   });
 
   const listeners = useRef(new Set<() => void>());
@@ -92,12 +102,19 @@ export function ConfigEditorInput({
         locale,
         field: name,
         get value() {
-          return parseJsonText(textOf(latest.current.values[name]));
+          const current = latest.current;
+          if (current.field.kind === 'json') return parseJsonText(textOf(current.values[name]));
+          return parsedConfigValues([current.field], current.values, current.t)[name];
         },
         onChange(value) {
+          const current = latest.current;
+          if (current.field.kind !== 'json') {
+            current.onChange(plainText(value));
+            return;
+          }
           // `undefined` (or a value JSON cannot represent, such as a function) empties the field.
           const text = JSON.stringify(value) as string | undefined;
-          latest.current.onChange(text ?? '');
+          current.onChange(text ?? '');
         },
         getValues() {
           const current = latest.current;
@@ -142,16 +159,18 @@ export function ConfigEditorInput({
       ) : (
         children
       )}
-      <Button
-        variant="outline"
-        size="sm"
-        className="justify-self-start"
-        onClick={() => {
-          setRawJson((current) => !current);
-        }}
-      >
-        {rawJson ? t('admin.createRoom.config.useEditor') : t('admin.createRoom.config.editJson')}
-      </Button>
+      {json && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="justify-self-start"
+          onClick={() => {
+            setRawJson((current) => !current);
+          }}
+        >
+          {rawJson ? t('admin.createRoom.config.useEditor') : t('admin.createRoom.config.editJson')}
+        </Button>
+      )}
     </>
   );
 }

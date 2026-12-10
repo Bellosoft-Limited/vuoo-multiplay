@@ -4,14 +4,15 @@ import { Alert, AlertDescription, Button, ConfirmDialog } from '@vuoo/ui';
 import { useEffect, useId, useState } from 'react';
 
 import { describeApiError } from '../api.js';
-import { runHostAction, useGameLabel } from '../host-actions.js';
+import { runHostAction, useCurrentChoices, useGameLabel } from '../host-actions.js';
 import { useT } from '../i18n.js';
 import { HostActionChoice } from './host-action-choice.js';
 
 // The game's host actions on the creator's big screen (ADR-0019): a corner button under "back" opens them, so the
 // creator starts a level without leaving the screen. The button shows its name while the creator is using the screen
 // (`awake`) and fades to an icon during play. An action runs on one click unless the game declares a
-// confirmation for it; an action with a list (ADR-0020) sends the option chosen in it. The big screen itself stays a Display that only watches: the platform renders these buttons and
+// confirmation for it; an action with a list (ADR-0020) sends the option chosen in it, the one in effect unless the
+// host picks another. The big screen itself stays a Display that only watches: the platform renders these buttons and
 // sends the commands on the creator's host connection. A paired Display has no host rights and shows none of this.
 
 interface HostControlsProps {
@@ -27,6 +28,7 @@ interface HostControlsProps {
 export function HostControls({ client, experienceKey, actions, awake = false }: HostControlsProps) {
   const t = useT();
   const label = useGameLabel(experienceKey, actions.length > 0);
+  const current = useCurrentChoices(client, actions);
   const panelId = useId();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -120,6 +122,7 @@ export function HostControls({ client, experienceKey, actions, awake = false }: 
                 key={action.command}
                 action={action}
                 label={label}
+                current={current[action.command]}
                 disabled={busy}
                 variant="secondary"
                 size="sm"

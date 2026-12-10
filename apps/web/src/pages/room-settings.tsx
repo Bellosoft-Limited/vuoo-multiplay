@@ -11,7 +11,12 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { createAdminSession, type AdminSession } from '../admin-session.js';
 import { ApiError, describeApiError } from '../api.js';
 import { useAuth } from '../auth.js';
-import { runHostAction, useGameLabel, useRoomHostActions } from '../host-actions.js';
+import {
+  runHostAction,
+  useCurrentChoices,
+  useGameLabel,
+  useRoomHostActions,
+} from '../host-actions.js';
 import { useT } from '../i18n.js';
 import { ROOM_ACTION_COPY } from '../room-actions.js';
 import { HostActionChoice } from './host-action-choice.js';
@@ -51,6 +56,8 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
   // The room's own host actions: a list's options come from its configuration (ADR-0020).
   const actions = useRoomHostActions(room.id, (experience?.hostActions.length ?? 0) > 0);
   const gameLabel = useGameLabel(room.experienceKey, actions.length > 0);
+  // The option in effect of a list, such as the level being played, from the host connection's public state.
+  const current = useCurrentChoices(host?.client ?? null, actions);
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -209,6 +216,7 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
                 key={action.command}
                 action={action}
                 label={gameLabel}
+                current={current[action.command]}
                 disabled={busy || host === null}
                 variant="outline"
                 onRun={(choice) => {
