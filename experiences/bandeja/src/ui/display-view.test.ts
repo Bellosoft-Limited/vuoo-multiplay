@@ -255,8 +255,8 @@ describe('bandeja big screen', () => {
     game.update(publicState({ panel: 'warmup', targetsTotal: 4 }));
     vi.advanceTimersByTime(100);
     expect(text('bandeja-stage')).toBe('Stage 1 · Warm-up');
-    expect(numbers()).toContain('7');
-    expect(numbers()).not.toContain('8');
+    expect(numbers()).toContain('9');
+    expect(numbers()).not.toContain('10');
 
     document.body.replaceChildren();
     const custom = {

@@ -132,11 +132,15 @@ function overlay(panel: PanelSpec, issues: readonly PanelIssue[]): Shape[] {
   return shapes;
 }
 
-/** The panel as the board shows it: the lobby look, each target numbered in the order it lights up. */
+/**
+ * The panel as the board shows it: the lobby look, each target numbered in the order it lights up, and the dashed
+ * open edges when the room has open sides.
+ */
 export function editorScene(
   panel: PanelSpec,
   issues: readonly PanelIssue[],
   number: (value: number) => string,
+  openSides = false,
 ): Scene {
   const order = panel.holes.map((_, hole) => {
     const position = panel.targets.indexOf(hole);
@@ -144,7 +148,7 @@ export function editorScene(
   });
   const scene = buildScene({
     panel,
-    openSides: false,
+    openSides,
     speed: 1,
     phase: 'lobby',
     bar: { left: 60, right: 60 },
@@ -283,6 +287,7 @@ export function mountPanelEditor(
     const choice = choiceOf(values);
     const custom = choice === 'custom';
     const obstacles = values.obstacles === true;
+    const openSides = values.openSides === true;
     notice.hidden = custom || isEmpty(panel);
     for (const control of [tools, settings, help, counts, valid, issuesList])
       control.hidden = !custom;
@@ -310,7 +315,7 @@ export function mountPanelEditor(
     }
     radius.value = String(panel.holeRadius);
     radiusValue.textContent = number(panel.holeRadius);
-    renderer.draw(editorScene(shown, issues, number));
+    renderer.draw(editorScene(shown, issues, number, openSides));
   }
 
   function renderStatus(issues: readonly PanelIssue[]): void {
@@ -480,7 +485,7 @@ export function mountPanelEditor(
 
   // The field is required on the form (so it is not marked optional): with nothing drawn it holds `null`.
   if (context.value === undefined) context.onChange(null);
-  // Panel picks what is shown; Obstacles whether a preset's obstacles are.
+  // Panel picks what is shown; Obstacles whether a preset's obstacles are; Open sides whether the edges are open.
   const unsubscribe = context.subscribe(sync);
   sync();
   // The board has its size once the form lays it out.

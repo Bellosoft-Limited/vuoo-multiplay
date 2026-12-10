@@ -120,6 +120,20 @@ describe('bandeja panel editor', () => {
     expect(fills(view.scenes.at(-1), WELLS.bomb.deep)).toBe(PANEL_PRESETS.climb.bombs?.length);
   });
 
+  it('marks the open edges when Open sides is on', () => {
+    const openEdges = (scene: Scene | undefined) =>
+      all(scene?.shapes ?? []).filter(
+        (shape) => shape.kind === 'polyline' && shape.stroke?.color === COLORS.openEdge,
+      ).length;
+    const game = harness({ values: { panelPreset: 'warmup', obstacles: false } });
+    const { view } = mount(game);
+    expect(openEdges(view.scenes.at(-1))).toBe(0);
+    game.setValues({ panelPreset: 'warmup', obstacles: false, openSides: true });
+    expect(openEdges(view.scenes.at(-1))).toBe(2);
+    game.setValues({ panelPreset: 'custom', obstacles: false, openSides: true });
+    expect(openEdges(view.scenes.at(-1))).toBe(2);
+  });
+
   it('starts empty for Custom, and the mouse places targets in order', () => {
     const game = harness();
     const { board } = mount(game);

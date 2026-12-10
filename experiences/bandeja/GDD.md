@@ -297,8 +297,8 @@ labels.
 
 | Preset             | Form label (pt-BR / en-GB)        | Holes | Radius | Targets | Bombs | Barriers | Moving holes |
 | ------------------ | --------------------------------- | ----- | ------ | ------- | ----- | -------- | ------------ |
-| `warmup`           | 1 · Aquecimento / Warm-up         | 7     | 36     | 4       | 1     | 1        | 0            |
-| `stroll`           | 2 · Passeio / Stroll              | 12    | 34     | 5       | 2     | 1        | 1            |
+| `warmup`           | 1 · Aquecimento / Warm-up         | 9     | 36     | 4       | 1     | 1        | 0            |
+| `stroll`           | 2 · Passeio / Stroll              | 13    | 34     | 5       | 2     | 1        | 1            |
 | `zigzag` (default) | 3 · Zigue-zague / Zigzag          | 18    | 32     | 7       | 2     | 2        | 1            |
 | `climb`            | 4 · Escalada / Climb              | 29    | 30     | 9       | 3     | 2        | 1            |
 | `maze`             | 5 · Labirinto / Maze              | 34    | 28     | 11      | 4     | 2        | 2            |
@@ -315,7 +315,8 @@ than `custom` is refused, so a pasted panel is never silently ignored; with a pr
 form shows it in place of the `panel` field's JSON (the form's toggle still shows the JSON):
 
 - With a preset selected, only the field's title ("Panel preview") and a read-only preview of the preset, with its
-  obstacles when `obstacles` is on.
+  obstacles when `obstacles` is on. With `openSides` on, the preview (and the custom panel) shows the dashed open
+  edges, as the big screen does.
 - With Custom, the editing controls, their help and the empty panel. The creator picks what to place (Target, Hole, Bomb, Barrier, Moving hole) and clicks
   the panel; positions snap to a 10 px grid and are kept where the piece may be. A barrier or a track is drawn by
   dragging from where it is pressed (a click gives the default size, 160 and 300). Dragging a piece moves it; dragging
