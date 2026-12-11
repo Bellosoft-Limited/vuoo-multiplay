@@ -18,6 +18,7 @@ import {
 import type { PanelSpec } from './panel.js';
 import {
   bottomBar,
+  catchUpStep,
   heightForLevel,
   isBarDown,
   spawnBall,
@@ -65,6 +66,8 @@ export interface Seat {
   level: number;
   /** Highest level `seq` accepted from this phone; reset when it reconnects (a reloaded phone counts again). */
   seq: number;
+  /** Distance per step that brings this end to `level` by the time the next level is due (`catchUpStep`). */
+  catchUp: number;
 }
 
 export interface MatchResult {
@@ -260,6 +263,7 @@ function beginCountdown(match: Match): MatchEvent[] {
   for (const seat of [seats.left, seats.right]) {
     seat.ready = false;
     seat.level = 0;
+    seat.catchUp = 0;
   }
   return [
     {
@@ -306,6 +310,7 @@ export function connectParticipant(
     ready: false,
     level: 0,
     seq: -1,
+    catchUp: 0,
   };
   return [];
 }
@@ -400,11 +405,12 @@ export function setLevel(
 ): MatchRefusal | null {
   const side = sideOf(match, participantId);
   const seat = side ? match.seats[side] : null;
-  if (!seat) return { refused: 'no seat' };
+  if (!side || !seat) return { refused: 'no seat' };
   if (!inProgress(match)) return { refused: 'no match in progress' };
   if (seq <= seat.seq) return null;
   seat.seq = seq;
   seat.level = Math.min(LEVEL_MAX, Math.max(0, level));
+  seat.catchUp = catchUpStep(match.bar[side], heightForLevel(seat.level));
   return null;
 }
 
@@ -485,7 +491,11 @@ function stepPlaying(match: Match): MatchEvent[] {
     left: heightForLevel(match.seats.left?.level ?? 0),
     right: heightForLevel(match.seats.right?.level ?? 0),
   };
-  const next = stepBar(before, target, speed);
+  const catchUp = {
+    left: match.seats.left?.catchUp ?? 0,
+    right: match.seats.right?.catchUp ?? 0,
+  };
+  const next = stepBar(before, target, speed, catchUp);
   match.bar = { left: next.left, right: next.right };
   match.atLimit = next.atLimit;
 

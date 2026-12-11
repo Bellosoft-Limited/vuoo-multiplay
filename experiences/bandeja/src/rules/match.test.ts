@@ -24,7 +24,13 @@ import {
   type MatchSettings,
 } from './match.js';
 import type { PanelSpec } from './panel.js';
-import { BAR_MIN, levelForHeight, SPAWN_DELAY_TICKS } from './physics.js';
+import {
+  BAR_MIN,
+  heightForLevel,
+  INPUT_TICKS,
+  levelForHeight,
+  SPAWN_DELAY_TICKS,
+} from './physics.js';
 
 /**
  * Two targets straight above the centre, where every ball appears: lifting the bar level carries the ball into
@@ -49,6 +55,9 @@ const trapAbove: PanelSpec = {
   ],
   targets: [1],
 };
+
+/** One target far off to the side: the ball stays where it appears while the bar goes up level. */
+const clearAbove: PanelSpec = { holeRadius: 30, holes: [[100, 1100]], targets: [0] };
 
 /** Match settings with one stage, `panel`; tests of the stages pass their own `stages`. */
 type TestSettings = Partial<MatchSettings> & { panel?: PanelSpec };
@@ -206,6 +215,7 @@ describe('countdown and go', () => {
     lift(match, 700);
     endMatch(match);
     startMatch(match);
+    expect(match.seats.left).toMatchObject({ level: 0, catchUp: 0 });
     run(match, COUNTDOWN_TICKS + 10);
     expect(match.bar).toEqual({ left: BAR_MIN, right: BAR_MIN });
   });
@@ -420,7 +430,7 @@ describe('pauses', () => {
   it('freezes the clock and the bar while a player is offline and resumes after a countdown', () => {
     const match = playing();
     lift(match, 1000);
-    run(match, 10);
+    run(match, 3);
     const bar = { ...match.bar };
     const elapsed = match.elapsedTicks;
     expect(disconnectParticipant(match, 'bruno')).toEqual([]);
@@ -562,6 +572,33 @@ describe('setLevel', () => {
     expect(match.seats.left?.level).toBe(500);
     expect(setLevel(match, 'ana', 2000, 6)).toBeNull();
     expect(match.seats.left?.level).toBe(1000);
+  });
+
+  it('brings the end to a new level by the time the next one is due, moving every step', () => {
+    const match = playing({ panel: clearAbove });
+    lift(match, 500);
+    const heights: number[] = [];
+    for (let i = 0; i < INPUT_TICKS; i += 1) {
+      run(match, 1);
+      heights.push(match.bar.left);
+    }
+    expect(heights.at(-1)).toBeCloseTo(heightForLevel(500));
+    const moves = heights.map((height, i) => height - (heights[i - 1] ?? BAR_MIN));
+    for (const move of moves)
+      expect(move).toBeCloseTo((heightForLevel(500) - BAR_MIN) / INPUT_TICKS);
+  });
+
+  it('spreads a level that arrives mid-way from where the end is then', () => {
+    const match = playing({ panel: clearAbove });
+    lift(match, 500);
+    run(match, 3);
+    const from = match.bar.left;
+    lift(match, 1000);
+    expect(match.seats.left?.catchUp).toBeCloseTo((heightForLevel(1000) - from) / INPUT_TICKS);
+    run(match, INPUT_TICKS - 1);
+    expect(match.bar.left).toBeLessThan(heightForLevel(1000));
+    run(match, 1);
+    expect(match.bar.left).toBeCloseTo(heightForLevel(1000));
   });
 
   it('counts again from a reconnected phone', () => {

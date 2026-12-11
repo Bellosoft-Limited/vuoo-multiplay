@@ -10,8 +10,13 @@ export const STEP_DT = 1 / TICKS_PER_SECOND;
 export const BAR_MIN = 60;
 /** Highest height of an end of the bar. */
 export const BAR_MAX = 1140;
-/** Fastest an end moves towards the height its player asks for, at `speed` 1. */
+/** Slowest an end moves towards the height its player asks for, at `speed` 1: the floor under `catchUpStep`. */
 export const BAR_SPEED = 800;
+/**
+ * Steps between two levels from a phone (its 100 ms minimum gap at 60 Hz): a new level is spread over them, so the
+ * bar keeps moving until the next one arrives instead of jumping and waiting (GDD §5).
+ */
+export const INPUT_TICKS = 6;
 /** Largest difference between the heights of the two ends (about 42% of the panel height, about 27°). */
 export const MAX_TILT = 500;
 export const BAR_THICKNESS = 12;
@@ -99,20 +104,31 @@ export function isBarDown(bar: Bar): boolean {
   return bar.left <= BOTTOM_ZONE && bar.right <= BOTTOM_ZONE;
 }
 
+/** Distance per step that brings an end from `height` to `target` when the phone's next level is due. */
+export function catchUpStep(height: number, target: number): number {
+  return Math.abs(target - height) / INPUT_TICKS;
+}
+
 function moveToward(from: number, to: number, maxStep: number): number {
   if (Math.abs(to - from) <= maxStep) return to;
   return from + Math.sign(to - from) * maxStep;
 }
 
 /**
- * Moves each end towards the height its player asks for, then enforces the tilt limit: every end that moved away
- * from the other is pulled back, by equal shares when both did, until the ends are exactly `MAX_TILT` apart. An end
- * that moved towards the other is never pulled back, so no player drags the other's end.
+ * Moves each end towards the height its player asks for, by the larger of the bar speed and its `catchUp` step (see
+ * `catchUpStep`), then enforces the tilt limit: every end that moved away from the other is pulled back, by equal
+ * shares when both did, until the ends are exactly `MAX_TILT` apart. An end that moved towards the other is never
+ * pulled back, so no player drags the other's end.
  */
-export function stepBar(bar: Bar, target: Bar, speed: number): BarStep {
+export function stepBar(
+  bar: Bar,
+  target: Bar,
+  speed: number,
+  catchUp: Bar = { left: 0, right: 0 },
+): BarStep {
   const maxStep = BAR_SPEED * speed * STEP_DT;
-  const left = moveToward(bar.left, target.left, maxStep);
-  const right = moveToward(bar.right, target.right, maxStep);
+  const left = moveToward(bar.left, target.left, Math.max(maxStep, catchUp.left));
+  const right = moveToward(bar.right, target.right, Math.max(maxStep, catchUp.right));
   const diff = right - left;
   const excess = Math.abs(diff) - MAX_TILT;
   if (excess <= 0) {
