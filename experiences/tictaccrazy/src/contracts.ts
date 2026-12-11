@@ -282,10 +282,10 @@ export interface GamePublicState {
   moveLimit: number | null;
   /** Moves each team still has in the match; `null` without a limit or outside a match. */
   movesLeft: Record<Team, number> | null;
-  /** The match ended with no winner (limit reached with the same marks on both sides). */
+  /** The match ended with no winner (limit reached with the same marks on both sides, or a position repeated three times). */
   draw: boolean;
   /** How the match ended; `null` while it runs and in the lobby. */
-  endedBy: 'line' | 'limit' | null;
+  endedBy: 'line' | 'limit' | 'repetition' | null;
   /** The game picked in the lobby: pushing the line or the Ghost game. */
   game: GameKind;
   /** Ghost: the cell whose mark vanishes if the team of the turn places another one; `null` otherwise. */

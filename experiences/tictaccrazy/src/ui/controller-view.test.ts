@@ -1385,6 +1385,11 @@ describe('move limit', () => {
     );
     expect(text()).toContain('The series ends in a draw!');
     expect(button('Next match')).toBeUndefined();
+    // A repeated position says why it is a draw.
+    mount(finished({ draw: true, endedBy: 'repetition' }));
+    expect(text()).toContain('Same position three times: it is a draw!');
+    mount(finished({ draw: true, endedBy: 'repetition', mode: 'bestOf3', series: open }));
+    expect(text()).toContain('Same position three times: draw! This match is played again.');
   });
 });
 

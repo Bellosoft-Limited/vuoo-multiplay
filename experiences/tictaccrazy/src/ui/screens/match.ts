@@ -73,8 +73,15 @@ function headline(options: MatchOptions): string {
   const { state, myIndex, t } = options;
   const me = state.players[myIndex];
   if (state.series?.over && !state.series.champion) return t('tictaccrazy.game.seriesDraw');
-  if (state.draw)
-    return t(state.series || state.arena ? 'tictaccrazy.game.matchDraw' : 'tictaccrazy.game.draw');
+  if (state.draw) {
+    const replayed = Boolean(state.series ?? state.arena);
+    if (state.endedBy === 'repetition') {
+      return t(
+        replayed ? 'tictaccrazy.game.repetitionMatchDraw' : 'tictaccrazy.game.repetitionDraw',
+      );
+    }
+    return t(replayed ? 'tictaccrazy.game.matchDraw' : 'tictaccrazy.game.draw');
+  }
   if (state.winner) {
     const team = state.winner.team;
     if (state.series?.champion) return t('tictaccrazy.game.seriesWin', { team });

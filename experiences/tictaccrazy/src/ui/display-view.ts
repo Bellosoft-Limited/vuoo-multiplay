@@ -206,7 +206,13 @@ function headline(state: GamePublicState, t: ExperienceUiContext<GamePublicState
       : t('tictaccrazy.lobby.ready');
   }
   if (state.phase === 'finished') {
-    if (state.draw) return t('tictaccrazy.game.matchDraw');
+    if (state.draw) {
+      return t(
+        state.endedBy === 'repetition'
+          ? 'tictaccrazy.game.repetitionMatchDraw'
+          : 'tictaccrazy.game.matchDraw',
+      );
+    }
     if (state.winner) {
       return t(
         state.endedBy === 'limit' ? 'tictaccrazy.game.limitWin' : 'tictaccrazy.game.matchWin',

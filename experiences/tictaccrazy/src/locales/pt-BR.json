@@ -85,6 +85,8 @@
   "tictaccrazy.game.limitWin": "O time {team} venceu nas marcas!",
   "tictaccrazy.game.draw": "Deu empate!",
   "tictaccrazy.game.matchDraw": "Empate! Esta partida será jogada de novo.",
+  "tictaccrazy.game.repetitionDraw": "Mesma posição três vezes: empate!",
+  "tictaccrazy.game.repetitionMatchDraw": "Mesma posição três vezes: empate! Esta partida será jogada de novo.",
   "tictaccrazy.game.seriesDraw": "A série terminou empatada!",
   "tictaccrazy.lobby.time.label": "Tempo por jogada",
   "tictaccrazy.lobby.time.normal": "Normal",
