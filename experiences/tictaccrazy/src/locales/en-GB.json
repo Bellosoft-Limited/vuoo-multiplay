@@ -85,6 +85,8 @@
   "tictaccrazy.game.limitWin": "Team {team} wins on marks!",
   "tictaccrazy.game.draw": "It is a draw!",
   "tictaccrazy.game.matchDraw": "Draw! This match is played again.",
+  "tictaccrazy.game.repetitionDraw": "Same position three times: it is a draw!",
+  "tictaccrazy.game.repetitionMatchDraw": "Same position three times: draw! This match is played again.",
   "tictaccrazy.game.seriesDraw": "The series ends in a draw!",
   "tictaccrazy.lobby.time.label": "Time per move",
   "tictaccrazy.lobby.time.normal": "Normal",

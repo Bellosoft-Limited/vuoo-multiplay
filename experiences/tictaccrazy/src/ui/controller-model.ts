@@ -76,7 +76,17 @@ export function lineCells({ edge, index }: Selection, size: number): number[] {
 }
 
 /** A sound effect of the game (GDD 5): a mark enters, a line is pushed, a mark falls off, a team wins. */
-export type Effect = 'insert' | 'push' | 'fall' | 'win';
+export type Effect = 'insert' | 'push' | 'fall' | 'win' | 'tick' | 'last' | 'timeUp';
+
+/**
+ * The sound of the countdown for the second now showing: a tick for each of the last `urgentAt` seconds and a higher
+ * one for the very last, and a falling buzz when the time is up; none while more time is left.
+ */
+export function countdownEffect(seconds: number, urgentAt: number): Effect | null {
+  if (seconds <= 0) return 'timeUp';
+  if (seconds > urgentAt) return null;
+  return seconds === 1 ? 'last' : 'tick';
+}
 
 /** The effects of the move just made, in the order they play; none when there is no move. */
 export function effectsFor(

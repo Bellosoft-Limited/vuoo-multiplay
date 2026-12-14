@@ -13,9 +13,10 @@ import {
 } from '../contracts.js';
 import { confirmDialog } from './components/confirm-dialog.js';
 import type { BoardLike } from './screens/match.js';
-import type { Timer } from './components/timer.js';
+import { FAST_URGENT_SECONDS } from '../rules/match.js';
+import { urgentAt, type Timer } from './components/timer.js';
 import { el } from './dom.js';
-import { effectsFor } from './controller-model.js';
+import { countdownEffect, effectsFor } from './controller-model.js';
 import { previewPreference, soundPreference } from './preferences.js';
 import { createSound } from './sound.js';
 import { createReactionBar, createReactionFeed } from './components/reactions.js';
@@ -171,10 +172,22 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   // The last move already drawn: a move slides its line once, not again on every later state or on the first render.
   let drawnMove: string | null | undefined;
 
+  // The player of the turn hears the last seconds of the move; each second is heard once.
+  let tickedSecond: number | null = null;
+
   function paintTimer(): void {
     if (!timer || !anchorState) return;
     const left = (anchorState.turnEndsInMs ?? 0) - (Date.now() - anchorAt);
-    timer.paint(Math.ceil(Math.max(0, left) / 1000));
+    const seconds = Math.ceil(Math.max(0, left) / 1000);
+    timer.paint(seconds);
+    const myIndex = context.getSnapshot().privateState?.index ?? -1;
+    if (!soundOn || anchorState.phase !== 'playing' || anchorState.turn !== myIndex) return;
+    // A later turn starts again from a higher number; a state republished in the same turn must not tick twice.
+    if (tickedSecond !== null && seconds > tickedSecond) tickedSecond = null;
+    if (seconds === tickedSecond) return;
+    tickedSecond = seconds;
+    const effect = countdownEffect(seconds, urgentAt(anchorState.turnSeconds, FAST_URGENT_SECONDS));
+    if (effect) sound.play([effect]);
   }
 
   const onKeyDown = (event: KeyboardEvent) => {

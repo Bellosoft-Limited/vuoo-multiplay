@@ -1385,6 +1385,11 @@ describe('move limit', () => {
     );
     expect(text()).toContain('The series ends in a draw!');
     expect(button('Next match')).toBeUndefined();
+    // A repeated position says why it is a draw.
+    mount(finished({ draw: true, endedBy: 'repetition' }));
+    expect(text()).toContain('Same position three times: it is a draw!');
+    mount(finished({ draw: true, endedBy: 'repetition', mode: 'bestOf3', series: open }));
+    expect(text()).toContain('Same position three times: draw! This match is played again.');
   });
 });
 
@@ -1666,6 +1671,71 @@ describe('sound effects', () => {
     expect(started).toEqual(['sine', 'sine', 'sine', 'sine', 'sine']);
   });
 
+  describe('countdown', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('ticks once for each of the last seconds of the move of the player of the turn', () => {
+      const { context } = harness(player, playing({ turnEndsInMs: 4_000 }), hostPrivate);
+      mountGameController(document.body, context);
+      // 4, 3, 2 and 1 seconds left: a tick each (four notes), then the two falling notes of the time up, once.
+      expect(started).toHaveLength(1);
+      vi.advanceTimersByTime(1_000);
+      expect(started).toHaveLength(2);
+      vi.advanceTimersByTime(3_000);
+      expect(started).toHaveLength(6);
+      vi.advanceTimersByTime(2_000);
+      expect(started).toHaveLength(6);
+    });
+
+    it('stays silent while there is time, for the others, and when muted', () => {
+      const long = harness(player, playing({ turnEndsInMs: 20_000 }), hostPrivate);
+      const stopLong = mountGameController(document.body, long.context);
+      vi.advanceTimersByTime(10_000);
+      expect(started).toEqual([]);
+      stopLong();
+
+      const other = harness(
+        { participantId: 'p-bia', isHost: false },
+        playing({ turnEndsInMs: 3_000 }),
+        { index: 1, side: 'O', host: false, hint: null },
+      );
+      const stopOther = mountGameController(document.body, other.context);
+      vi.advanceTimersByTime(3_000);
+      expect(started).toEqual([]);
+      stopOther();
+
+      localStorage.setItem('tictaccrazy.sound', 'false');
+      const muted = harness(player, playing({ turnEndsInMs: 3_000 }), hostPrivate);
+      mountGameController(document.body, muted.context);
+      vi.advanceTimersByTime(3_000);
+      expect(started).toEqual([]);
+    });
+
+    it('does not tick twice for a second when a state is published again in the same move', () => {
+      const { context, update } = harness(player, playing({ turnEndsInMs: 3_000 }), hostPrivate);
+      mountGameController(document.body, context);
+      expect(started).toHaveLength(1);
+      update({ publicState: playing({ turnEndsInMs: 3_000 }) });
+      expect(started).toHaveLength(1);
+    });
+
+    it('turns on from a higher number again for the next move', () => {
+      const { context, update } = harness(player, playing({ turnEndsInMs: 2_000 }), hostPrivate);
+      mountGameController(document.body, context);
+      vi.advanceTimersByTime(2_000);
+      const before = started.length;
+      update({ publicState: playing({ turnEndsInMs: 20_000 }) });
+      vi.advanceTimersByTime(19_000);
+      update({ publicState: playing({ turnEndsInMs: 2_000 }) });
+      expect(started.length).toBeGreaterThan(before);
+    });
+  });
+
   it('muting stops the sounds and is remembered in this browser', () => {
     const first = harness(player, playing(), hostPrivate);
     const unmount = mountGameController(document.body, first.context);
@@ -1941,10 +2011,10 @@ describe('quick reactions', () => {
       // The reaction that was already in the first state is not shown again.
       expect(feed()).toEqual([]);
       update({ publicState: playing({ reactions: [{ seat: 1, reaction: 'fire', n: 2 }] }) });
-      expect(feed()).toEqual(['Bia 🔥']);
+      expect(feed()).toEqual(['🔥 Bia']);
       // The same reaction in a later state does not repeat.
       update({ publicState: playing({ reactions: [{ seat: 1, reaction: 'fire', n: 2 }] }) });
-      expect(feed()).toEqual(['Bia 🔥']);
+      expect(feed()).toEqual(['🔥 Bia']);
       vi.advanceTimersByTime(3_000);
       expect(feed()).toEqual([]);
     } finally {
@@ -2191,6 +2261,7 @@ describe('arena', () => {
       ],
       arena: {
         queue: [2, 3],
+        wins: [2, 1, 0, 0],
         ranking: [
           { seat: 0, wins: 2 },
           { seat: 1, wins: 1 },
@@ -2252,5 +2323,44 @@ describe('arena', () => {
     const { context } = harness(player, playing(), hostPrivate);
     mountGameController(document.body, context);
     expect(document.querySelector('.vm-arena')).toBeNull();
+  });
+});
+
+describe('match layout', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true, hint: null };
+
+  it('groups the match into head, board and foot, so a wide screen can set the board beside the rest', () => {
+    const { context } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    const wrapper = document.querySelector('.vm-match');
+    expect([...(wrapper?.children ?? [])].map((node) => node.className)).toEqual([
+      'vm-match-head',
+      'vm-match-board',
+      'vm-match-foot',
+    ]);
+    expect(wrapper?.querySelector('.vm-match-head .vm-headline')).not.toBeNull();
+    expect(wrapper?.querySelector('.vm-match-board .vm-board')).not.toBeNull();
+    expect(wrapper?.querySelector('.vm-match-foot [role="switch"]')).not.toBeNull();
+  });
+
+  it('keeps the host controls in the foot with the switches', () => {
+    const { context } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-match-foot .vm-host-controls')).not.toBeNull();
+  });
+});
+
+describe('reaction chips', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true, hint: null };
+
+  it('show a large icon and the name, tinted with the team of who sent it', () => {
+    const { context, update } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    update({ publicState: playing({ reactions: [{ seat: 1, reaction: 'fire', n: 1 }] }) });
+    const chip = document.querySelector('.vm-reaction-chip');
+    expect(chip?.classList.contains('vm-reaction-chip-O')).toBe(true);
+    expect(chip?.querySelector('.vm-reaction-emoji')?.textContent).toBe('🔥');
+    expect(chip?.querySelector('.vm-reaction-name')?.textContent).toBe('Bia');
+    expect(chip?.getAttribute('aria-label')).toBe('Bia: Fire');
   });
 });

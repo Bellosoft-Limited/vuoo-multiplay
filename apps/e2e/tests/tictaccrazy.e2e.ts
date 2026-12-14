@@ -806,12 +806,12 @@ test('quick reactions: a reaction shows on the other screen with the name, then 
 }) => {
   const { ana, bia } = await joinAndPickSides({ page, newContext, t, rt }, 'reaction');
   await ana.getByRole('button', { name: rt('tictaccrazy.reaction.fire') }).click();
-  await expect(bia.locator('.vm-reaction-chip')).toHaveText('Ana 🔥');
+  await expect(bia.locator('.vm-reaction-chip')).toHaveText('🔥 Ana');
   await expect(bia.locator('.vm-reaction-chip')).toBeHidden({ timeout: 6_000 });
 
   // The cooldown is per player: Bia can react right after Ana did.
   await bia.getByRole('button', { name: rt('tictaccrazy.reaction.wow') }).click();
-  await expect(ana.locator('.vm-reaction-chip')).toHaveText('Bia 😮');
+  await expect(ana.locator('.vm-reaction-chip')).toHaveText('😮 Bia');
 });
 
 test('powers: the host picks the game, each team holds a public power and the mover uses it once', async ({
@@ -887,7 +887,7 @@ test('arena: six people, the losing team leaves for the queue and the first two 
   const people: Record<string, Page> = { Ana: ana };
   for (const nickname of ['Bia', 'Caio', 'Duda', 'Eva', 'Fabi']) {
     people[nickname] = await (await newContext()).newPage();
-    await joinAs(people[nickname] as Page, joinUrl, nickname, copy);
+    await joinAs(people[nickname], joinUrl, nickname, copy);
   }
   const screen = (nickname: string) => people[nickname] as Page;
   const team: Record<string, 'X' | 'O'> = { Ana: 'X', Bia: 'X', Caio: 'O', Duda: 'O' };
@@ -1009,7 +1009,7 @@ test('arena on a big screen: the creator watches, phones join by code, the displ
   const people: Record<string, Page> = {};
   for (const nickname of ['Ana', 'Bia', 'Caio', 'Duda', 'Eva', 'Fabi']) {
     people[nickname] = await (await newContext()).newPage();
-    await joinAs(people[nickname] as Page, joinUrl, nickname, copy);
+    await joinAs(people[nickname], joinUrl, nickname, copy);
   }
   const team: Record<string, 'X' | 'O'> = { Ana: 'X', Bia: 'X', Caio: 'O', Duda: 'O' };
   for (const [nickname, side] of Object.entries(team)) {
@@ -1018,8 +1018,8 @@ test('arena on a big screen: the creator watches, phones join by code, the displ
       .nth(side === 'X' ? 0 : 1)
       .click();
   }
-  await expect(screen.locator('.tcd-team-X li')).toHaveText(['Ana', 'Bia']);
-  await expect(screen.locator('.tcd-team-O li')).toHaveText(['Caio', 'Duda']);
+  await expect(screen.locator('.tcd-team-X .tcd-player-name')).toHaveText(['Ana', 'Bia']);
+  await expect(screen.locator('.tcd-team-O .tcd-player-name')).toHaveText(['Caio', 'Duda']);
   await expect(
     screen.getByText(rt('tictaccrazy.arena.queue', { names: 'Eva, Fabi' })),
   ).toBeVisible();

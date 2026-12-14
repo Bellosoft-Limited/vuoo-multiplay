@@ -117,8 +117,8 @@ const declarations = (theme: Theme) =>
 
 /** Light tokens on `.vm-root` and `.vm-dialog-backdrop`, dark ones when the system asks for them. */
 export const PALETTE_CSS = `
-.vm-root, .vm-dialog-backdrop { ${declarations(LIGHT)} color-scheme: light; }
+.vm-root, .vm-dialog-backdrop, .vm-reaction-feed { ${declarations(LIGHT)} color-scheme: light; }
 @media (prefers-color-scheme: dark) {
-  .vm-root, .vm-dialog-backdrop { ${declarations(DARK)} color-scheme: dark; }
+  .vm-root, .vm-dialog-backdrop, .vm-reaction-feed { ${declarations(DARK)} color-scheme: dark; }
 }
 `;
