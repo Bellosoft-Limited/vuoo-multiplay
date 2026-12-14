@@ -12,11 +12,13 @@ import {
   matchDiscardedPayloadSchema,
   matchFinishedPayloadSchema,
   matchStartedPayloadSchema,
-  readySetPayloadSchema,
+  panelPlayPayloadSchema,
   targetScoredPayloadSchema,
   type BandejaConfiguration,
+  type PanelName,
 } from './contracts.js';
 import { validatePanel } from './rules/panel.js';
+import { stageNamesOf } from './rules/panels/index.js';
 import { createBandeja, type BandejaOptions } from './server/bandeja.js';
 
 export * from './contracts.js';
@@ -33,12 +35,23 @@ const configurationSchema = bandejaConfigurationSchema.superRefine((config, ctx)
   }
 });
 
+/**
+ * The list of the Panel host action (GDD §3, "Stages"): the presets by their form labels, then the room's custom
+ * panel by its name, when it has one.
+ */
+function panelOption(configuration: BandejaConfiguration, name: PanelName) {
+  const custom = name === 'custom' ? configuration.panel?.name : undefined;
+  return custom
+    ? { value: name, label: 'bandeja.admin.customPanel', params: { name: custom } }
+    : { value: name, label: `bandeja.config.panelPreset.option.${name}` };
+}
+
 export function defineBandeja(options: BandejaOptions = {}) {
   return defineExperience<BandejaConfiguration>({
     manifest: {
       key: 'vuoo.bandeja',
       name: 'Bandeja Cooperativa',
-      version: '0.4.0',
+      version: '0.5.0',
       sdkVersion: SDK_VERSION,
       locales: ['pt-BR', 'en-GB'],
       catalog: {
@@ -56,8 +69,12 @@ export function defineBandeja(options: BandejaOptions = {}) {
       presentation: { display: 'required', creator: 'display' },
       hostActions: [
         { command: BANDEJA_COMMANDS.matchStart, label: 'bandeja.admin.startMatch' },
-        { command: BANDEJA_COMMANDS.panelPrevious, label: 'bandeja.admin.previousPanel' },
-        { command: BANDEJA_COMMANDS.panelNext, label: 'bandeja.admin.nextPanel' },
+        // The list shows the panel played now, from the public state, until the host picks another.
+        {
+          command: BANDEJA_COMMANDS.panelPlay,
+          label: 'bandeja.admin.playPanel',
+          choice: { label: 'bandeja.admin.choosePanel', current: 'panel' },
+        },
         {
           command: BANDEJA_COMMANDS.matchEnd,
           label: 'bandeja.admin.endMatch',
@@ -75,12 +92,15 @@ export function defineBandeja(options: BandejaOptions = {}) {
     // The Runtime refuses a disallowed role and a payload outside the schema before the game sees it.
     commands: {
       [BANDEJA_COMMANDS.endSet]: { actors: ['participant'], payload: endSetPayloadSchema },
-      [BANDEJA_COMMANDS.readySet]: { actors: ['participant'], payload: readySetPayloadSchema },
       [BANDEJA_COMMANDS.matchStart]: { actors: ['host'], payload: emptyPayloadSchema },
       [BANDEJA_COMMANDS.matchEnd]: { actors: ['host'], payload: emptyPayloadSchema },
-      [BANDEJA_COMMANDS.panelPrevious]: { actors: ['host'], payload: emptyPayloadSchema },
-      [BANDEJA_COMMANDS.panelNext]: { actors: ['host'], payload: emptyPayloadSchema },
+      [BANDEJA_COMMANDS.panelPlay]: { actors: ['host'], payload: panelPlayPayloadSchema },
     },
+    hostActionOptions: (configuration) => ({
+      [BANDEJA_COMMANDS.panelPlay]: stageNamesOf(configuration).map((name) =>
+        panelOption(configuration, name),
+      ),
+    }),
     events: {
       [BANDEJA_EVENTS.matchStarted]: { payload: matchStartedPayloadSchema },
       [BANDEJA_EVENTS.targetScored]: { payload: targetScoredPayloadSchema },

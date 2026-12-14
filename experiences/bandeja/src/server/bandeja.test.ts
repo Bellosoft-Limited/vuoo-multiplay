@@ -145,9 +145,10 @@ describe('Bandeja server: lobby', () => {
       phase: 'lobby',
       matchId: 0,
       seats: {
-        left: { participantId: 'p-ana', nickname: 'Ana', online: true, ready: false },
-        right: { participantId: 'p-bruno', nickname: 'Bruno', online: true, ready: false },
+        left: { participantId: 'p-ana', nickname: 'Ana', online: true },
+        right: { participantId: 'p-bruno', nickname: 'Bruno', online: true },
       },
+      panel: 'custom',
       bar: { left: BAR_MIN, right: BAR_MIN, atLimit: false },
       ball: null,
       targetsTotal: 2,
@@ -158,7 +159,6 @@ describe('Bandeja server: lobby', () => {
       side: 'left',
       phase: 'lobby',
       matchId: 0,
-      ready: false,
     });
     expect(game.lastPrivate(bruno)).toMatchObject({ side: 'right' });
     expect(game.loop.running).toBe(false);
@@ -171,12 +171,8 @@ describe('Bandeja server: lobby', () => {
     expect(game.lastPublic().seats.right?.nickname).toBe('Bruno');
   });
 
-  it('shows Ready, waits for the host with both ready, and starts the countdown and the loop on Start match', async () => {
+  it('waits in the lobby for the host, and starts the countdown and the loop on Start match', async () => {
     const game = await running();
-    await game.send(BANDEJA_COMMANDS.readySet, { ready: true }, game.as(ana));
-    expect(game.lastPublic().seats.left?.ready).toBe(true);
-    expect(game.lastPrivate(ana)?.ready).toBe(true);
-    await game.send(BANDEJA_COMMANDS.readySet, { ready: true }, game.as(bruno));
     expect(game.lastPublic()).toMatchObject({ phase: 'lobby' });
     expect(game.loop.running).toBe(false);
     await game.send(BANDEJA_COMMANDS.matchStart, {});
@@ -202,36 +198,36 @@ describe('Bandeja server: lobby', () => {
     const game = await running();
     await game.send(BANDEJA_COMMANDS.matchStart, {});
     expect(game.lastPublic().phase).toBe('countdown');
-    await expect(
-      game.send(BANDEJA_COMMANDS.readySet, { ready: true }, game.as(ana)),
-    ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+    await expect(game.send(BANDEJA_COMMANDS.matchStart, {})).rejects.toMatchObject({
+      code: 'COMMAND_NOT_ALLOWED',
+    });
   });
 });
 
-describe('Bandeja server: stages', () => {
-  it('moves the room through the presets from the host actions, from the room preset', async () => {
+describe('Bandeja server: panel list', () => {
+  it('plays the panel the host picks, from the room preset, and only between matches', async () => {
     const game = await running({ configuration: { panelPreset: 'stroll', panel: null } });
     expect(game.lastPublic()).toMatchObject({ panel: 'stroll', targetsTotal: 5 });
-    await game.send(BANDEJA_COMMANDS.panelNext, {});
+    await game.send(BANDEJA_COMMANDS.panelPlay, { choice: 'zigzag' });
     expect(game.lastPublic()).toMatchObject({ panel: 'zigzag', targetsTotal: 7 });
-    await game.send(BANDEJA_COMMANDS.panelPrevious, {});
-    await game.send(BANDEJA_COMMANDS.panelPrevious, {});
+    await game.send(BANDEJA_COMMANDS.panelPlay, { choice: 'warmup' });
     expect(game.lastPublic().panel).toBe('warmup');
-    await expect(game.send(BANDEJA_COMMANDS.panelPrevious, {})).rejects.toMatchObject({
-      code: 'COMMAND_NOT_ALLOWED',
-    });
+    await expect(game.send(BANDEJA_COMMANDS.panelPlay, { choice: 'custom' })).rejects.toMatchObject(
+      { code: 'COMMAND_NOT_ALLOWED' },
+    );
     await game.send(BANDEJA_COMMANDS.matchStart, {});
-    await expect(game.send(BANDEJA_COMMANDS.panelNext, {})).rejects.toMatchObject({
+    await expect(game.send(BANDEJA_COMMANDS.panelPlay, { choice: 'maze' })).rejects.toMatchObject({
       code: 'COMMAND_NOT_ALLOWED',
     });
   });
 
-  it('has the custom panel only in a custom room', async () => {
+  it('offers the presets in a custom room too, and goes back to the custom panel', async () => {
     const game = await running();
     expect(game.lastPublic().panel).toBe('custom');
-    await expect(game.send(BANDEJA_COMMANDS.panelNext, {})).rejects.toMatchObject({
-      code: 'COMMAND_NOT_ALLOWED',
-    });
+    await game.send(BANDEJA_COMMANDS.panelPlay, { choice: 'finale' });
+    expect(game.lastPublic().panel).toBe('finale');
+    await game.send(BANDEJA_COMMANDS.panelPlay, { choice: 'custom' });
+    expect(game.lastPublic()).toMatchObject({ panel: 'custom', targetsTotal: 2 });
   });
 });
 
@@ -260,7 +256,7 @@ describe('Bandeja server: a match', () => {
     await game.frames(RESULTS_TICKS);
     expect(game.lastPublic()).toMatchObject({ phase: 'lobby', result: null, ball: null });
     expect(game.loop.running).toBe(false);
-    expect(game.lastPrivate(ana)).toMatchObject({ phase: 'lobby', ready: false });
+    expect(game.lastPrivate(ana)).toMatchObject({ phase: 'lobby' });
   });
 
   it('publishes about 30 states per second while playing, with the bar moving', async () => {

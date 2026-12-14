@@ -17,8 +17,8 @@ import { mountBandejaController } from './controller-view.js';
 
 type Context = ExperienceUiContext<BandejaPublicState, BandejaPrivateState>;
 
-const ANA = { participantId: 'p-ana', nickname: 'Ana', online: true, ready: false };
-const BIA = { participantId: 'p-bia', nickname: 'Bia', online: true, ready: false };
+const ANA = { participantId: 'p-ana', nickname: 'Ana', online: true };
+const BIA = { participantId: 'p-bia', nickname: 'Bia', online: true };
 
 function publicState(overrides: Partial<BandejaPublicState> = {}): BandejaPublicState {
   return {
@@ -45,7 +45,7 @@ function publicState(overrides: Partial<BandejaPublicState> = {}): BandejaPublic
 }
 
 function privateState(overrides: Partial<BandejaPrivateState> = {}): BandejaPrivateState {
-  return { side: 'left', phase: 'lobby', matchId: 0, ready: false, ...overrides };
+  return { side: 'left', phase: 'lobby', matchId: 0, ...overrides };
 }
 
 const PLAYING = {
@@ -178,7 +178,6 @@ describe('bandeja phone screen', () => {
     game.update(privateState(), publicState({ seats: { left: ANA, right: null } }));
     expect(root()?.dataset.screen).toBe('alone');
     expect(message()).toContain('Waiting for your partner');
-    expect(visible(q('bandeja-ready'))).toBe(false);
     expect(visible(q('bandeja-slider'))).toBe(false);
   });
 
@@ -188,44 +187,14 @@ describe('bandeja phone screen', () => {
     expect(message()).toContain('You are hosting');
   });
 
-  it('toggles Ready with one command per tap and shows the partner', async () => {
-    const game = harness(
-      privateState(),
-      publicState({ seats: { left: ANA, right: { ...BIA, ready: true } } }),
-    );
+  it('shows the partner and waits for the host, with no Ready button', () => {
+    const game = harness(privateState(), publicState());
     mountBandejaController(document.body, game.context);
-    const ready = q('bandeja-ready') as HTMLButtonElement;
-    expect(visible(ready)).toBe(true);
-    expect(ready.dataset.ready).toBe('false');
-    expect(ready.getAttribute('aria-pressed')).toBe('false');
-    expect(ready.querySelector('.bdj-label')?.textContent).toBe('Ready!');
-    expect(message()).toContain('Bia is ready');
-
-    ready.click();
-    ready.click();
-    expect(game.sendCommand).toHaveBeenCalledTimes(1);
-    expect(game.sendCommand).toHaveBeenCalledWith(BANDEJA_COMMANDS.readySet, { ready: true });
-    expect(ready.disabled).toBe(true);
-    await vi.runAllTimersAsync();
-    expect(ready.disabled).toBe(false);
-
-    game.update(privateState({ ready: true }), publicState({ seats: { left: ANA, right: BIA } }));
-    // Green with a check; the stylesheet swaps the label for "Not yet" under a mouse or keyboard focus.
-    expect(ready.dataset.ready).toBe('true');
-    expect(ready.getAttribute('aria-pressed')).toBe('true');
-    expect(ready.querySelector('.bdj-check svg')).not.toBeNull();
-    expect(ready.querySelector('.bdj-label')?.textContent).toBe('Ready!');
-    expect(ready.querySelector('.bdj-undo')?.textContent).toBe('Not yet');
-    expect(message()).toContain('Waiting for Bia to press Ready');
-    ready.click();
-    expect(game.sendCommand).toHaveBeenLastCalledWith(BANDEJA_COMMANDS.readySet, { ready: false });
-
-    // Both ready: only the host starts the match.
-    game.update(
-      privateState({ ready: true }),
-      publicState({ seats: { left: { ...ANA, ready: true }, right: { ...BIA, ready: true } } }),
-    );
-    expect(ready.querySelector('.bdj-label')?.textContent).toBe('Waiting for the host');
+    expect(root()?.dataset.screen).toBe('lobby');
+    expect(message()).toContain('Your partner: Bia');
+    expect(message()).toContain('Waiting for the host to start the match');
+    expect(document.querySelector('button')).toBeNull();
+    expect(game.sendCommand).not.toHaveBeenCalled();
 
     game.update(
       privateState(),
@@ -401,10 +370,10 @@ describe('bandeja phone screen', () => {
     );
     const pt = catalogs['pt-BR'];
     expect(root()?.textContent).toContain(pt['bandeja.controller.youAre.left']);
-    expect(q('bandeja-ready')?.querySelector('.bdj-label')?.textContent).toBe(
-      pt['bandeja.controller.ready'],
+    expect(message()).toContain(pt['bandeja.controller.waitingHost']);
+    expect(pt['bandeja.controller.waitingHost']).not.toBe(
+      catalogs['en-GB']['bandeja.controller.waitingHost'],
     );
-    expect(pt['bandeja.controller.ready']).not.toBe(catalogs['en-GB']['bandeja.controller.ready']);
   });
 
   it('vibrates on a scored target and on a lost ball', () => {

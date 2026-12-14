@@ -4,9 +4,9 @@ import { catalogs as bandejaCatalogs } from '@vuoo/bandeja/locales';
 import { openRoomAsAdmin, openSettings, readQrCode, ROOM_LOCALE, test } from './support.js';
 
 // Bandeja Cooperativa end to end (GDD §14): the creator's screen is the big screen, waiting in the game's lobby with
-// the join QR Code; two phones join through it and take the left and the right end; both press Ready and wait for the
-// host; from the room settings (host actions; the settings ask to confirm every one) the host moves the room to the
-// next panel and starts the match; a phone's slider moves its end of the bar on the server; "End match" discards it.
+// the join QR Code; two phones join through it, take the left and the right end and wait for the host; from the room
+// settings (host actions; the settings ask to confirm every one) the host picks a panel in the panel list and starts
+// the match; a phone's slider moves its end of the bar on the server; "End match" discards it.
 
 const BANDEJA = 'vuoo.bandeja';
 /** The game screens speak the room's language. */
@@ -48,7 +48,7 @@ async function slide(phone: Page, slider: Locator, fraction: number) {
   await phone.mouse.up();
 }
 
-test('two phones take the two ends and press Ready, the host moves to the next panel and starts the match, the slider lifts an end, End match', async ({
+test('two phones take the two ends, the host picks a panel and starts the match, the slider lifts an end, End match', async ({
   page,
   newContext,
   t,
@@ -83,15 +83,10 @@ test('two phones take the two ends and press Ready, the host moves to the next p
   await expect(screen.getByTestId('bandeja-seat-left')).toContainText('Ana');
   await expect(screen.getByTestId('bandeja-seat-right')).toContainText('Bia');
 
-  // Both press Ready: Ana's button turns green, and with both ready the phones and the big screen wait for the host.
+  // The pair is formed: the phones and the big screen wait for the host.
   for (const phone of [ana, bia]) {
     await expect(phone.getByTestId('bandeja-controller')).toHaveAttribute('data-screen', 'lobby');
-  }
-  await ana.getByTestId('bandeja-ready').click();
-  await expect(ana.getByTestId('bandeja-ready')).toHaveAttribute('data-ready', 'true');
-  await bia.getByTestId('bandeja-ready').click();
-  for (const phone of [ana, bia]) {
-    await expect(phone.getByTestId('bandeja-ready')).toContainText(
+    await expect(phone.getByTestId('bandeja-message')).toContainText(
       game['bandeja.controller.waitingHost'],
     );
   }
@@ -100,21 +95,30 @@ test('two phones take the two ends and press Ready, the host moves to the next p
   );
   await expect(screen).toHaveAttribute('data-phase', 'lobby');
 
-  // From the room settings (the settings ask to confirm every host action): "Next panel" moves the room to the next
-  // stage, and "Start match" starts the match.
+  // From the room settings (the settings ask to confirm every host action): the panel list plays Climb, and
+  // "Start match" starts the match.
   await openSettings(page, name, t, BANDEJA);
   const settings = page.getByTestId('room-settings');
   const labels = bandejaCatalogs[roomLocale];
-  async function hostAction(label: string, confirm = label) {
+  /** Runs a host action; the settings then report it by its label, or by the option picked for a list. */
+  async function hostAction(label: string, confirm = label, reported = label) {
     await settings.getByRole('button', { name: label, exact: true }).click();
     await page
       .getByRole('dialog')
       .getByRole('button', { name: confirm, exact: true })
       .last()
       .click();
-    await expect(settings.getByRole('status')).toContainText(label);
+    await expect(settings.getByRole('status')).toContainText(reported);
   }
-  await hostAction(labels['bandeja.admin.nextPanel']);
+  const panels = settings.getByRole('combobox', {
+    name: labels['bandeja.admin.choosePanel'],
+    exact: true,
+  });
+  await expect(panels).toHaveValue('zigzag');
+  const climb = labels['bandeja.config.panelPreset.option.climb'];
+  await panels.selectOption({ label: climb });
+  await hostAction(labels['bandeja.admin.playPanel'], labels['bandeja.admin.playPanel'], climb);
+  await expect(panels).toHaveValue('climb');
   await hostAction(labels['bandeja.admin.startMatch']);
   for (const phone of [ana, bia]) {
     await expect(phone.getByTestId('bandeja-slider')).toBeVisible();
@@ -141,11 +145,10 @@ test('two phones take the two ends and press Ready, the host moves to the next p
     })
     .not.toBe('0%');
 
-  // "End match": the match is discarded and the phones are back in the lobby, Ready cleared.
+  // "End match": the match is discarded and the phones are back in the lobby.
   await openSettings(page, name, t, BANDEJA);
   await hostAction(labels['bandeja.admin.endMatch'], labels['bandeja.admin.endConfirm']);
   for (const phone of [ana, bia]) {
     await expect(phone.getByTestId('bandeja-controller')).toHaveAttribute('data-screen', 'lobby');
-    await expect(phone.getByTestId('bandeja-ready')).toHaveAttribute('data-ready', 'false');
   }
 });

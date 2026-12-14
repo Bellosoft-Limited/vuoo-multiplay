@@ -22,7 +22,7 @@ export type PhoneScreen =
   | 'noSeat'
   /** In the lobby, alone. */
   | 'alone'
-  /** In the lobby with a partner: the Ready toggle. */
+  /** In the lobby with a partner, waiting for the host to start the match. */
   | 'lobby'
   | 'countdown'
   | 'playing'
@@ -33,7 +33,6 @@ export type PhoneScreen =
 export interface PartnerView {
   nickname: string;
   online: boolean;
-  ready: boolean;
 }
 
 export interface PhoneView {
@@ -41,7 +40,6 @@ export interface PhoneView {
   readonly phase: MatchPhase | null;
   readonly side: Side | null;
   readonly matchId: number;
-  readonly ready: boolean;
   readonly partner: PartnerView | null;
   /** The slider sends levels: countdown, play and pauses (stored by the server until the bar may move). */
   readonly sliderLive: boolean;
@@ -78,7 +76,7 @@ export function phoneViewOf(snapshot: Snapshot, isHost: boolean): PhoneView {
   const side = state?.side ?? null;
   const partnerSeat = side && shared ? shared.seats[otherSide(side)] : null;
   const partner = partnerSeat
-    ? { nickname: partnerSeat.nickname, online: partnerSeat.online, ready: partnerSeat.ready }
+    ? { nickname: partnerSeat.nickname, online: partnerSeat.online }
     : null;
   const screen: PhoneScreen = state ? screenOf(state, partner) : isHost ? 'host' : 'connecting';
   const ticksLeft =
@@ -89,7 +87,6 @@ export function phoneViewOf(snapshot: Snapshot, isHost: boolean): PhoneView {
     phase: state?.phase ?? shared?.phase ?? null,
     side,
     matchId: state?.matchId ?? shared?.matchId ?? 0,
-    ready: state?.ready ?? false,
     partner,
     sliderLive: screen === 'countdown' || screen === 'playing' || screen === 'paused',
     endLevel: side && shared ? levelForHeight(shared.bar[side]) : null,

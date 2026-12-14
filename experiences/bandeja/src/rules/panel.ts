@@ -12,6 +12,8 @@ export type BarrierTuple = readonly [x: number, bottom: number, top: number];
 export type MoverTuple = readonly [y: number, left: number, right: number];
 
 export interface PanelSpec {
+  /** A custom panel's name, shown in the room's panel list and on the big screen; presets have none. */
+  name?: string | undefined;
   holeRadius: number;
   holes: readonly HoleTuple[];
   /** Indices into `holes`, in the order they light up. */

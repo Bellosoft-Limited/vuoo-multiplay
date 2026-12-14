@@ -2,8 +2,8 @@
 // the pair's score, the stage, the clock and the speed), a column per side (icon, nickname, status and a gauge with that end's
 // height), the join QR Code (large in the lobby, small during a match), the room leaderboard, and overlays on the
 // panel (countdowns, "Lower the bar", the wait for a partner, the result). It draws only what the server published,
-// interpolated ~45 ms in the past, and decides nothing. The panel is the one the state names (the host moves the
-// room through its stages), resolved from the configuration with the same `rules/` code as the server. Every text goes through `t()` and is set with `textContent`.
+// interpolated ~45 ms in the past, and decides nothing. The panel is the one the state names (the host picks it
+// between matches), resolved from the configuration with the same `rules/` code as the server. Every text goes through `t()` and is set with `textContent`.
 // It is also the only screen with sound: the events of a point and of a lost ball play an effect on the panel and a
 // sound, a completed panel a fanfare, the countdowns beep and a music loop follows the phase, with a button to turn
 // the sound on (browsers wait for a click) and off.
@@ -28,9 +28,9 @@ import {
 import { SIDES } from '../rules/match.js';
 import { BAR_MAX, BAR_MIN, moverAt, type Point } from '../rules/physics.js';
 import { createCanvas2dRenderer } from './canvas2d-renderer.js';
-import { configurationOf, panelOf } from './configuration.js';
-import { playedPanelNamed } from '../rules/panels/index.js';
-import type { PanelSpec } from '../rules/panel.js';
+import { configurationOf } from './configuration.js';
+import { panelNamed as roomPanel, resolvePanelSpec } from '../rules/panels/index.js';
+import { playedPanel, type PanelSpec } from '../rules/panel.js';
 import { createDisplayModel, isPublicState, RENDER_DELAY_MS } from './display-model.js';
 import { el, formatClock, type Translate } from './dom.js';
 import { createClockIcon, createSoundIcon } from './icons.js';
@@ -92,7 +92,6 @@ const CSS = `
 .bdj-seat[data-state='empty'] .bdj-seat-name { font-size: 2.8vh; color: #c9d2e3; white-space: normal; }
 .bdj-seat-status { justify-self: start; padding: 0.5vh 1.4vh; border-radius: 1.4vh; font-size: 1.9vh;
   line-height: 1.3; background: #26314d; }
-.bdj-seat-status[data-status='ready'] { background: #1f9d55; }
 .bdj-seat-status[data-status='offline'] { background: #5b6472; }
 .bdj-board-wrap { position: relative; min-height: 0; display: flex; align-items: center; justify-content: center;
   padding: 0 8vh; }
@@ -192,8 +191,9 @@ export function mountBandejaDisplay(
   const clock = (ms: number) => formatClock(t, context.locale, ms);
   const number = (value: number) => formatNumber(context.locale, value);
   const configuration = configurationOf(context.configuration);
-  /** A preset room moves through stages; a custom room has its own panel only. */
-  const staged = configuration.panelPreset !== 'custom';
+  /** The custom panel's name, for the stage pill; presets have their own labels. */
+  const customName = configuration.panel?.name;
+  const { obstacles, openSides } = configuration;
   /** The panels as played, by name, each with its holes numbered from 1 in the panel's order. */
   const panels = new Map<PanelName, { panel: PanelSpec; holeNumbers: string[] }>();
   const panelNamed = (name: PanelName) => {
@@ -201,9 +201,9 @@ export function mountBandejaDisplay(
     if (!found) {
       let panel: PanelSpec;
       try {
-        panel = playedPanelNamed(configuration, name);
+        panel = playedPanel(roomPanel(configuration, name), obstacles);
       } catch {
-        panel = panelOf(configuration);
+        panel = playedPanel(resolvePanelSpec(configuration), obstacles);
       }
       found = { panel, holeNumbers: panel.holes.map((_, index) => number(index + 1)) };
       panels.set(name, found);
@@ -265,7 +265,6 @@ export function mountBandejaDisplay(
   soundButton.dataset.testid = 'bandeja-sound';
   const stagePill = el(doc, 'span', 'bdj-speed bdj-pill');
   stagePill.dataset.testid = 'bandeja-stage';
-  stagePill.hidden = !staged;
   timeBox.append(stagePill, speed, clockText);
   top.append(pair, scoreBox, timeBox);
 
@@ -332,7 +331,7 @@ export function mountBandejaDisplay(
   const leadersHead = el(doc, 'tr');
   leadersHead.append(
     el(doc, 'th', 'bdj-num', t('bandeja.display.colRank')),
-    ...(staged ? [el(doc, 'th', 'bdj-num', t('bandeja.display.colStage'))] : []),
+    el(doc, 'th', 'bdj-num', t('bandeja.display.colStage')),
     el(doc, 'th', '', t('bandeja.display.colPair')),
     el(doc, 'th', 'bdj-num', t('bandeja.display.colPoints')),
     el(doc, 'th', 'bdj-num', t('bandeja.display.colTime')),
@@ -438,33 +437,20 @@ export function mountBandejaDisplay(
   function renderSeat(state: BandejaPublicState, side: Side): void {
     const view = seats[side];
     const seat = state.seats[side];
-    const inLobby = state.phase === 'lobby';
-    const status = !seat
-      ? 'empty'
-      : !seat.online
-        ? 'offline'
-        : inLobby
-          ? seat.ready
-            ? 'ready'
-            : 'notReady'
-          : 'playing';
+    const status = !seat ? 'empty' : !seat.online ? 'offline' : 'seated';
     const key = `${status}:${seat?.nickname ?? ''}`;
     if (key === view.shown) return;
     view.shown = key;
     view.card.dataset.state = status === 'empty' || status === 'offline' ? status : 'seated';
     view.name.textContent = seat ? seat.nickname : t(`bandeja.display.seatFree.${side}`);
     view.status.dataset.status = status;
-    view.status.hidden = status === 'playing';
+    view.status.hidden = status === 'seated';
     view.status.textContent =
       status === 'empty'
         ? t('bandeja.display.seatJoin')
         : status === 'offline'
           ? t('bandeja.display.seatOffline')
-          : status === 'ready'
-            ? t('bandeja.display.seatReady')
-            : status === 'notReady'
-              ? t('bandeja.display.seatNotReady')
-              : '';
+          : '';
   }
 
   function renderLeaderboard(
@@ -479,7 +465,7 @@ export function mountBandejaDisplay(
         row.dataset.current = String(entry.matchId === current);
         row.append(
           el(doc, 'td', 'bdj-num', number(index + 1)),
-          ...(staged ? [el(doc, 'td', 'bdj-num', number(stageOf(entry.panel)))] : []),
+          el(doc, 'td', 'bdj-num', entry.panel === 'custom' ? '–' : number(stageOf(entry.panel))),
           el(doc, 'td', 'bdj-name', pairName(entry.left, entry.right, entry.pair)),
           el(
             doc,
@@ -542,13 +528,16 @@ export function mountBandejaDisplay(
     if (latest && state.score > latest.score && state.matchId === latest.matchId) bump(score);
     latest = state;
     if (state.panel !== shownName) {
-      // The host moved the room to another stage: its panel, without the effects of the last one.
+      // The host picked another panel: its panel, without the effects of the last one.
       shownName = state.panel;
       shown = panelNamed(state.panel);
       effects = [];
     }
     stagePill.textContent = t('bandeja.display.stage', {
-      panel: t(`bandeja.config.panelPreset.option.${state.panel}`),
+      panel:
+        state.panel === 'custom' && customName
+          ? customName
+          : t(`bandeja.config.panelPreset.option.${state.panel}`),
     });
     if (state.ball) lastBall = state.ball;
     model.push(state, performance.now());
@@ -618,11 +607,7 @@ export function mountBandejaDisplay(
 
     lobbyHint.hidden = !inLobby;
     lobbyHint.textContent = t(
-      !left || !right
-        ? 'bandeja.display.lobbyJoin'
-        : left.ready && right.ready
-          ? 'bandeja.display.lobbyHost'
-          : 'bandeja.display.lobbyReady',
+      !left || !right ? 'bandeja.display.lobbyJoin' : 'bandeja.display.lobbyHost',
     );
 
     result.hidden = phase !== 'results' || state.result === null;
@@ -683,7 +668,7 @@ export function mountBandejaDisplay(
     renderer.draw(
       buildScene({
         panel: shown.panel,
-        openSides: configuration.openSides,
+        openSides,
         speed: configuration.speed,
         phase: state.phase,
         bar,

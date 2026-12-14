@@ -36,10 +36,22 @@ export const PANEL_PRESETS_AND_CUSTOM = [...PANEL_PRESET_NAMES, 'custom'] as con
 /** A panel a room can play: a preset, or the room's custom panel. */
 export type PanelName = (typeof PANEL_PRESETS_AND_CUSTOM)[number];
 
-/** The stage of a panel (GDD §3, "Stages"): a preset's number, 1 to 6; the custom panel is stage 1 of its own. */
+/**
+ * The stage of a panel (GDD §3, "Stages"): a preset's number, 1 to 6; the custom panel has no number and ranks with
+ * stage 1.
+ */
 export function stageOf(name: PanelName): number {
   return name === 'custom' ? 1 : PANEL_PRESET_NAMES.indexOf(name) + 1;
 }
+
+/** Length of a custom panel's name: the room's host action list and the big screen show it. */
+export const PANEL_NAME_LENGTH = { min: 1, max: 40 } as const;
+
+export const panelNameSchema = z
+  .string()
+  .trim()
+  .min(PANEL_NAME_LENGTH.min)
+  .max(PANEL_NAME_LENGTH.max);
 
 /** Name of the panel editor of the room-creation form (`x-vuoo-editor`). */
 export const PANEL_EDITOR = 'panel';
@@ -48,11 +60,12 @@ const panelX = z.int().min(0).max(PANEL_SPACE.width);
 const panelY = z.int().min(0).max(PANEL_SPACE.height);
 
 /**
- * A custom panel (GDD §6): hole centres in the panel space, one radius, the targets in the order they light, and the
- * obstacles, which a match uses only with `obstacles` on: bombs (`[x, y]`), barriers (`[x, bottom y, top y]`) and
- * moving holes (`[y, left x, right x]`).
+ * A custom panel (GDD §6): an optional name, hole centres in the panel space, one radius, the targets in the order
+ * they light, and the obstacles, which a match uses only with obstacles on: bombs (`[x, y]`), barriers
+ * (`[x, bottom y, top y]`) and moving holes (`[y, left x, right x]`).
  */
 export const panelSpecSchema = z.strictObject({
+  name: panelNameSchema.optional(),
   holeRadius: z.int(),
   holes: z
     .array(z.tuple([panelX, panelY]))
@@ -127,16 +140,12 @@ export type BandejaConfiguration = z.infer<typeof bandejaConfigurationSchema>;
 export const BANDEJA_COMMANDS = {
   /** The height the phone asks for its end of the bar. */
   endSet: 'bandeja.end.set',
-  /** The phone's Ready toggle, in the lobby. */
-  readySet: 'bandeja.ready.set',
-  /** Host action: start a match from the lobby without waiting for Ready. */
+  /** Host action: start a match from the lobby. */
   matchStart: 'bandeja.match.start',
   /** Host action: end the match in progress, without results. */
   matchEnd: 'bandeja.match.end',
-  /** Host action: play the previous stage (panel) of the room. */
-  panelPrevious: 'bandeja.panel.previous',
-  /** Host action: play the next stage (panel) of the room. */
-  panelNext: 'bandeja.panel.next',
+  /** Host action with a list: play one of the room's panels (stages). */
+  panelPlay: 'bandeja.panel.play',
 } as const;
 
 /** Event types; each key matches the `kind` of the rule event it publishes (`rules/match.ts`). */
@@ -150,8 +159,12 @@ export const BANDEJA_EVENTS = {
 
 const MAX_SEQ = 2_147_483_647;
 
-/** Payload of commands that carry no data. Host actions always have an empty payload (ADR-0008). */
+/** Payload of commands that carry no data: host actions without a list (ADR-0008). */
 export const emptyPayloadSchema = z.strictObject({});
+
+/** Payload of the host action with a list (ADR-0020): the panel picked. */
+export const panelPlayPayloadSchema = z.strictObject({ choice: z.enum(PANEL_PRESETS_AND_CUSTOM) });
+export type PanelPlayPayload = z.infer<typeof panelPlayPayloadSchema>;
 
 export const endSetPayloadSchema = z.strictObject({
   level: z.int().min(0).max(LEVEL_MAX),
@@ -159,9 +172,6 @@ export const endSetPayloadSchema = z.strictObject({
   seq: z.int().min(0).max(MAX_SEQ),
 });
 export type EndSetPayload = z.infer<typeof endSetPayloadSchema>;
-
-export const readySetPayloadSchema = z.strictObject({ ready: z.boolean() });
-export type ReadySetPayload = z.infer<typeof readySetPayloadSchema>;
 
 const matchId = z.int().min(1);
 const ms = z.int().min(0);
@@ -225,7 +235,6 @@ export interface SeatWire {
   participantId: string;
   nickname: string;
   online: boolean;
-  ready: boolean;
 }
 
 export interface BallWire {
@@ -266,7 +275,7 @@ export interface BandejaPublicState {
   phaseEndTick: number | null;
   /** Clock left in the match. */
   remainingMs: number;
-  /** The panel played now: the host moves it through the room's stages. */
+  /** The panel played now: the host picks it among the room's stages (the list of the Panel host action). */
   panel: PanelName;
   seats: Record<Side, SeatWire | null>;
   /** Heights of the two ends, and whether they are at the tilt limit. */
@@ -300,5 +309,4 @@ export interface BandejaPrivateState {
   side: Side | null;
   phase: MatchPhase;
   matchId: number;
-  ready: boolean;
 }

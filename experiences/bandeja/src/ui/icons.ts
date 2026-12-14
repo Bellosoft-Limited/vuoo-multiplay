@@ -26,15 +26,6 @@ const STROKE = {
   'stroke-linejoin': 'round',
 };
 
-/** A check mark in the text colour. */
-export function createCheckIcon(doc: Document): SVGSVGElement {
-  return drawIcon(
-    doc,
-    [['path', { d: 'M5 12.5 L10 17.5 L19 7', 'stroke-width': '3', ...STROKE }]],
-    24,
-  );
-}
-
 /** A clock face in the text colour; its minute hand (`.bdj-clock-hand`) can be animated with CSS. */
 export function createClockIcon(doc: Document): SVGSVGElement {
   const svg = drawIcon(
