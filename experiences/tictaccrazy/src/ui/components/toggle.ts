@@ -1,6 +1,7 @@
 // An on/off switch with a label (`role="switch"`), for per-player choices. It owns its state: the caller gets
 // `onChange` and can read `checked` back.
 import { el } from '../dom.js';
+import { icon, type IconName } from './icons.js';
 
 export const TOGGLE_CSS = `
 .vm-toggle { display: inline-flex; align-items: center; gap: .75rem; padding: .25rem .5rem; border: 0;
@@ -18,11 +19,19 @@ export const TOGGLE_CSS = `
 .vm-toggle:active .vm-toggle-thumb { transform: scale(.9); }
 .vm-toggle[aria-checked='true']:active .vm-toggle-thumb { transform: translateX(1rem) scale(.9); }
 .vm-toggle:focus-visible { outline: 3px solid var(--vm-highlight); outline-offset: 2px; border-radius: .5rem; }
+.vm-toggle-chip { gap: .5rem; padding: .5rem .875rem; border-radius: .875rem; background: var(--vm-raised);
+  color: var(--vm-text); font-weight: 700; box-shadow: inset 0 0 0 2px var(--vm-border); }
+.vm-toggle-chip[aria-checked='true'] { color: var(--vm-success); box-shadow: inset 0 0 0 2px var(--vm-success); }
+.vm-toggle-chip[aria-checked='false'] { color: var(--vm-text-muted); }
 @media (prefers-reduced-motion: reduce) { .vm-toggle-track, .vm-toggle-thumb { transition: none; } }
 `;
 
 export interface ToggleOptions {
   label: string;
+  /** A drawing before the label; the toggle then reads as a compact chip. */
+  icon?: IconName;
+  /** A short text drawn beside the icon by CSS; the full label stays in the DOM for screen readers. */
+  short?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
 }
@@ -33,13 +42,18 @@ export interface Toggle {
 }
 
 export function createToggle(doc: Document, options: ToggleOptions): Toggle {
-  const node = el(doc, 'button', 'vm-toggle');
+  const node = el(doc, 'button', `vm-toggle${options.icon ? ' vm-toggle-chip' : ''}`);
   node.type = 'button';
   node.setAttribute('role', 'switch');
   let checked = options.checked;
   const track = el(doc, 'span', 'vm-toggle-track');
   track.append(el(doc, 'span', 'vm-toggle-thumb'));
-  node.append(track, el(doc, 'span', '', options.label));
+  if (options.icon) {
+    node.append(icon(doc, options.icon));
+    node.title = options.label;
+    if (options.short) node.dataset.short = options.short;
+  } else node.append(track);
+  node.append(el(doc, 'span', '', options.label));
   const paint = () => {
     node.setAttribute('aria-checked', String(checked));
   };
