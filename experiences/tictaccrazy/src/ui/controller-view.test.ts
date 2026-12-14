@@ -162,7 +162,7 @@ describe('lobby', () => {
     update({ publicState: lobby({ startRefusal: 'UNBALANCED_SIDES' }) });
     expect(document.body.textContent).toContain('Both sides need the same number of players.');
     update({ publicState: lobby({ startRefusal: null }) });
-    expect(document.body.textContent).toContain('Ready. The host can start.');
+    expect(document.body.textContent).toContain('All set!');
   });
 });
 
@@ -1155,9 +1155,9 @@ describe('lobby layout', () => {
     const { context } = harness(player, lobby(), hostPrivate);
     mountGameController(document.body, context);
     expect(panel('Teams')?.querySelectorAll('.vm-side')).toHaveLength(2);
-    expect(panel('Settings')?.textContent).toContain('Game type');
-    expect(panel('Settings')?.textContent).toContain('Board size');
-    expect(panel('Settings')?.querySelector('.vm-side')).toBeNull();
+    expect(panel('Match settings')?.textContent).toContain('Game type');
+    expect(panel('Match settings')?.textContent).toContain('Board size');
+    expect(panel('Match settings')?.querySelector('.vm-side')).toBeNull();
   });
 
   it('explains the picked option of each setting and follows the pick', () => {
@@ -1191,7 +1191,7 @@ describe('lobby layout', () => {
   it('gives the host a filled start button and tells the others to wait for the host', () => {
     const host = harness(player, lobby({ startRefusal: null }), hostPrivate);
     mountGameController(document.body, host.context);
-    expect(button('Start match')?.classList.contains('vm-btn-primary')).toBe(true);
+    expect(button('Start match')?.classList.contains('vm-btn-go')).toBe(true);
     expect(document.body.textContent).not.toContain('Waiting for the host to start');
 
     document.body.replaceChildren();
@@ -1400,7 +1400,7 @@ describe('fast turns', () => {
   const text = () => document.body.textContent;
   const timerNode = () => document.querySelector('[role="timer"]');
 
-  it('lets the game host pick fast turns, then 3, 5 or 8 seconds', () => {
+  it('lets the game host pick normal or fast turns, then 3, 5 or 8 seconds', () => {
     const { context, sendCommand, update } = harness(player, lobby(), hostPrivate);
     mountGameController(document.body, context);
     expect(button('Normal')?.getAttribute('aria-pressed')).toBe('true');
@@ -1421,8 +1421,8 @@ describe('fast turns', () => {
   it('shows the pick to the others without controls', () => {
     const { context } = harness(guest, lobby({ turnSeconds: 5 }), guestPrivate);
     mountGameController(document.body, context);
-    expect(text()).toContain('Fast, 5 s');
-    expect(button('Fast')).toBeUndefined();
+    expect(text()).toContain('5 s per move');
+    expect(button('8 s')).toBeUndefined();
     expect(button('3 s')).toBeUndefined();
   });
 
@@ -1981,16 +1981,17 @@ describe('quick reactions', () => {
   const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true, hint: null };
   const feed = () => [...document.querySelectorAll('.vm-reaction-chip')].map((n) => n.textContent);
 
-  it('offers the six reactions to a player and sends the one tapped, in the lobby and in a match', () => {
-    for (const state of [lobby(), playing()]) {
-      document.body.replaceChildren();
-      const { context, sendCommand } = harness(player, state, hostPrivate);
-      mountGameController(document.body, context);
-      const buttons = document.querySelectorAll<HTMLButtonElement>('[data-reaction]');
-      expect(buttons).toHaveLength(6);
-      document.querySelector<HTMLButtonElement>('[data-reaction="fire"]')?.click();
-      expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.reaction.send', { reaction: 'fire' });
-    }
+  it('offers the six reactions to a player in a match and sends the one tapped, but not in the lobby', () => {
+    const lobbyScreen = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, lobbyScreen.context);
+    expect(document.querySelector('[data-reaction]')).toBeNull();
+
+    document.body.replaceChildren();
+    const { context, sendCommand } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.querySelectorAll<HTMLButtonElement>('[data-reaction]')).toHaveLength(6);
+    document.querySelector<HTMLButtonElement>('[data-reaction="fire"]')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.reaction.send', { reaction: 'fire' });
   });
 
   it('shows no reaction bar to the screen of someone without a seat', () => {
@@ -2329,13 +2330,15 @@ describe('arena', () => {
 describe('match layout', () => {
   const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true, hint: null };
 
-  it('groups the match into head, board and foot, so a wide screen can set the board beside the rest', () => {
+  it('groups the match into head, a panel per team, board and foot, so a wide screen can set the board between the panels', () => {
     const { context } = harness(player, playing(), hostPrivate);
     mountGameController(document.body, context);
     const wrapper = document.querySelector('.vm-match');
-    expect([...(wrapper?.children ?? [])].map((node) => node.className)).toEqual([
+    expect([...(wrapper?.children ?? [])].map((node) => node.className.split(' ')[0])).toEqual([
       'vm-match-head',
+      'vm-match-team',
       'vm-match-board',
+      'vm-match-team',
       'vm-match-foot',
     ]);
     expect(wrapper?.querySelector('.vm-match-head .vm-headline')).not.toBeNull();

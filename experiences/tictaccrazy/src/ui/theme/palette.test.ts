@@ -34,6 +34,10 @@ const TEXT_PAIRS: [string, string][] = [
   ['danger', 'dangerSoft'],
   ['text', 'highlightSoft'],
   ['text', 'winSoft'],
+  ['onSuccess', 'success'],
+  ['onGold', 'gold'],
+  ['onBanner', 'bannerX'],
+  ['onBanner', 'bannerO'],
 ];
 const UI_PAIRS: [string, string][] = [
   ['borderStrong', 'bg'],

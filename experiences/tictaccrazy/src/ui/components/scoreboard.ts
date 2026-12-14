@@ -4,7 +4,7 @@ import { el } from '../dom.js';
 import type { Translate } from '../types.js';
 
 export const SCOREBOARD_CSS = `
-.vm-score { display: flex; align-items: center; gap: .75rem; margin: 0; padding: .25rem 1.25rem;
+.vm-score { display: flex; flex: none; align-items: center; gap: .75rem; white-space: nowrap; margin: 0; padding: .25rem 1.25rem;
   border-radius: 999px; background: var(--vm-raised); box-shadow: 0 0 0 2px var(--vm-border);
   font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .vm-score-X { color: var(--vm-x); }

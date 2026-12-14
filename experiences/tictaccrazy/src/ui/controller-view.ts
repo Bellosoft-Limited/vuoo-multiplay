@@ -156,6 +156,9 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     },
   };
 
+  // One reaction bar for the whole life of the screen, so its cooldown ring survives the redraw of each new state.
+  const reactionBar = createReactionBar(doc, { t, onSend: actions.sendReaction });
+
   // The preview is a choice of this player only: kept in this browser, never sent to the server.
   const previewSetting = previewPreference(doc);
   let previewOn = previewSetting.get();
@@ -263,9 +266,14 @@ export function mountGameController(element: HTMLElement, context: Context): () 
       nodes.push(el(doc, 'p', 'vm-muted', t('tictaccrazy.game.hostOnly')));
     }
     reactionFeed.update(state, t);
-    if (state && isPlayer) nodes.push(createReactionBar(doc, { t, onSend: actions.sendReaction }));
+    // Reactions belong to the match: the lobby has no use for them yet.
+    const showBar = state !== null && isPlayer && state.phase !== 'lobby';
+    if (showBar) nodes.push(reactionBar);
     const mine = snapshot.privateState?.side ?? null;
-    root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}`;
+    const myIndex = snapshot.privateState?.index ?? -1;
+    // My turn paints a phone screen in my team's colour (see `MATCH_CSS`).
+    const myTurn = state?.phase === 'playing' && myIndex >= 0 && state.turn === myIndex;
+    root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}${myTurn ? ' vm-turn-me' : ''}${showBar ? ' vm-has-bar' : ''}`;
     root.replaceChildren(...nodes);
   };
   const unsubscribe = context.subscribe(render);
