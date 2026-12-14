@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TICKS_PER_SECOND } from '../contracts.js';
 import {
-  changeStage,
+  choosePanel,
   closedHoles,
   connectParticipant,
   currentStage,
@@ -15,16 +15,22 @@ import {
   RESULTS_TICKS,
   RESUME_TICKS,
   setLevel,
-  setReady,
   startMatch,
   stepMatch,
   ticksToMs,
   type Match,
   type MatchEvent,
   type MatchSettings,
+  type MatchStage,
 } from './match.js';
-import type { PanelSpec } from './panel.js';
-import { BAR_MIN, levelForHeight, SPAWN_DELAY_TICKS } from './physics.js';
+import { playedPanel, type PanelSpec } from './panel.js';
+import {
+  BAR_MIN,
+  heightForLevel,
+  INPUT_TICKS,
+  levelForHeight,
+  SPAWN_DELAY_TICKS,
+} from './physics.js';
 
 /**
  * Two targets straight above the centre, where every ball appears: lifting the bar level carries the ball into
@@ -50,14 +56,27 @@ const trapAbove: PanelSpec = {
   targets: [1],
 };
 
-/** Match settings with one stage, `panel`; tests of the stages pass their own `stages`. */
+/** One target far off to the side: the ball stays where it appears while the bar goes up level. */
+const clearAbove: PanelSpec = { holeRadius: 30, holes: [[100, 1100]], targets: [0] };
+
+/** A stage as `stagesOf` builds it: the panel with and without its obstacles. */
+const stage = (name: MatchStage['name'], panel: PanelSpec): MatchStage => ({
+  name,
+  panel,
+  plain: playedPanel(panel, false),
+});
+
+/**
+ * Match settings with one stage, `panel`, its obstacles on; tests of the stages pass their own `stages`.
+ */
 type TestSettings = Partial<MatchSettings> & { panel?: PanelSpec };
 
 const settings = ({ panel = stacked, ...overrides }: TestSettings = {}): MatchSettings => ({
-  stages: [{ name: 'custom', panel }],
+  stages: [stage('custom', panel)],
   start: 0,
   durationSec: 90,
   speed: 1,
+  obstacles: true,
   openSides: false,
   ...overrides,
 });
@@ -135,37 +154,7 @@ describe('seats', () => {
 });
 
 describe('starting a match', () => {
-  it('waits for the host when both players are ready, and clears Ready when the match starts', () => {
-    const match = seated();
-    expect(setReady(match, 'ana', true)).toEqual([]);
-    expect(setReady(match, 'bruno', true)).toEqual([]);
-    expect(match.phase).toBe('lobby');
-    expect(startMatch(match)).toEqual([
-      { kind: 'matchStarted', matchId: 1, left: 'ana', right: 'bruno' },
-    ]);
-    expect(match.phase).toBe('countdown');
-    expect(match.seats.left?.ready).toBe(false);
-    expect(match.seats.right?.ready).toBe(false);
-  });
-
-  it('lets a player take Ready back in the lobby', () => {
-    const match = seated();
-    setReady(match, 'ana', true);
-    setReady(match, 'ana', false);
-    expect(match.seats.left?.ready).toBe(false);
-  });
-
-  it('keeps Ready through a drop, and a player back does not start the match', () => {
-    const match = seated();
-    setReady(match, 'ana', true);
-    setReady(match, 'bruno', true);
-    disconnectParticipant(match, 'ana');
-    expect(match.seats.left?.ready).toBe(true);
-    expect(connectParticipant(match, ana)).toEqual([]);
-    expect(match.phase).toBe('lobby');
-  });
-
-  it('starts from the host action without Ready, only with both players seated and connected', () => {
+  it('starts from the host action, only with both players seated and connected', () => {
     const alone = createMatch(settings());
     connectParticipant(alone, ana);
     expect(startMatch(alone)).toEqual({ refused: 'both players must be seated and connected' });
@@ -173,15 +162,18 @@ describe('starting a match', () => {
     disconnectParticipant(offline, 'bruno');
     expect(isRefusal(startMatch(offline))).toBe(true);
     const match = seated();
-    expect(startMatch(match)).toMatchObject([{ kind: 'matchStarted', matchId: 1 }]);
+    expect(startMatch(match)).toEqual([
+      { kind: 'matchStarted', matchId: 1, left: 'ana', right: 'bruno' },
+    ]);
+    expect(match.phase).toBe('countdown');
     expect(isRefusal(startMatch(match))).toBe(true);
   });
 
-  it('refuses Ready outside the lobby or without a seat', () => {
+  it('does not start when a player comes back in the lobby', () => {
     const match = seated();
-    expect(setReady(match, 'caio', true)).toEqual({ refused: 'no seat' });
-    startMatch(match);
-    expect(setReady(match, 'ana', true)).toEqual({ refused: 'not in the lobby' });
+    disconnectParticipant(match, 'ana');
+    expect(connectParticipant(match, ana)).toEqual([]);
+    expect(match.phase).toBe('lobby');
   });
 });
 
@@ -206,6 +198,7 @@ describe('countdown and go', () => {
     lift(match, 700);
     endMatch(match);
     startMatch(match);
+    expect(match.seats.left).toMatchObject({ level: 0, catchUp: 0 });
     run(match, COUNTDOWN_TICKS + 10);
     expect(match.bar).toEqual({ left: BAR_MIN, right: BAR_MIN });
   });
@@ -420,7 +413,7 @@ describe('pauses', () => {
   it('freezes the clock and the bar while a player is offline and resumes after a countdown', () => {
     const match = playing();
     lift(match, 1000);
-    run(match, 10);
+    run(match, 3);
     const bar = { ...match.bar };
     const elapsed = match.elapsedTicks;
     expect(disconnectParticipant(match, 'bruno')).toEqual([]);
@@ -501,38 +494,34 @@ describe('stages', () => {
   /** One target above the centre: lifting the bar completes it. */
   const single: PanelSpec = { holeRadius: 30, holes: [[500, 400]], targets: [0] };
   const three = (): TestSettings => ({
-    stages: [
-      { name: 'warmup', panel: single },
-      { name: 'stroll', panel: stacked },
-      { name: 'zigzag', panel: trapAbove },
-    ],
+    stages: [stage('warmup', single), stage('stroll', stacked), stage('custom', trapAbove)],
     start: 1,
   });
 
-  it('starts on the room panel and moves through the stages from the lobby, never past the ends', () => {
+  it('starts on the room panel and plays any panel of the room the host picks in the lobby', () => {
     const match = seated(three());
     expect(currentStage(match).name).toBe('stroll');
-    expect(changeStage(match, 1)).toEqual([]);
-    expect(currentStage(match).name).toBe('zigzag');
-    expect(changeStage(match, 1)).toEqual({ refused: 'no next panel' });
-    changeStage(match, -1);
-    changeStage(match, -1);
+    expect(choosePanel(match, 'custom')).toEqual([]);
+    expect(currentStage(match).name).toBe('custom');
+    expect(choosePanel(match, 'warmup')).toEqual([]);
     expect(currentStage(match).name).toBe('warmup');
-    expect(changeStage(match, -1)).toEqual({ refused: 'no previous panel' });
+    expect(choosePanel(match, 'warmup')).toEqual([]);
+    expect(choosePanel(match, 'finale')).toEqual({ refused: 'the room has no such panel' });
+    expect(currentStage(match).name).toBe('warmup');
   });
 
   it('is refused during a match', () => {
     const match = playing(three());
-    expect(changeStage(match, 1)).toEqual({ refused: 'a match is in progress' });
+    expect(choosePanel(match, 'warmup')).toEqual({ refused: 'a match is in progress' });
     expect(currentStage(match).name).toBe('stroll');
   });
 
-  it('closes the results into the lobby of the next panel, and records the stage of each match', () => {
+  it('closes the results into the lobby of the panel picked, and records the panel of each match', () => {
     const match = playing({ ...three(), start: 0 });
     lift(match, 1000);
     runUntil(match, 'matchFinished');
     expect(match.phase).toBe('results');
-    expect(changeStage(match, 1)).toEqual([]);
+    expect(choosePanel(match, 'stroll')).toEqual([]);
     expect(match.phase).toBe('lobby');
     expect(match.result).toBeNull();
     expect(currentStage(match).name).toBe('stroll');
@@ -543,9 +532,9 @@ describe('stages', () => {
 
   it('goes back to the room panel when a player of the pair leaves, so the next pair starts there', () => {
     const match = seated(three());
-    changeStage(match, 1);
+    choosePanel(match, 'custom');
     removeParticipant(match, 'caio');
-    expect(currentStage(match).name).toBe('zigzag');
+    expect(currentStage(match).name).toBe('custom');
     removeParticipant(match, 'bruno');
     expect(currentStage(match).name).toBe('stroll');
   });
@@ -562,6 +551,33 @@ describe('setLevel', () => {
     expect(match.seats.left?.level).toBe(500);
     expect(setLevel(match, 'ana', 2000, 6)).toBeNull();
     expect(match.seats.left?.level).toBe(1000);
+  });
+
+  it('brings the end to a new level by the time the next one is due, moving every step', () => {
+    const match = playing({ panel: clearAbove });
+    lift(match, 500);
+    const heights: number[] = [];
+    for (let i = 0; i < INPUT_TICKS; i += 1) {
+      run(match, 1);
+      heights.push(match.bar.left);
+    }
+    expect(heights.at(-1)).toBeCloseTo(heightForLevel(500));
+    const moves = heights.map((height, i) => height - (heights[i - 1] ?? BAR_MIN));
+    for (const move of moves)
+      expect(move).toBeCloseTo((heightForLevel(500) - BAR_MIN) / INPUT_TICKS);
+  });
+
+  it('spreads a level that arrives mid-way from where the end is then', () => {
+    const match = playing({ panel: clearAbove });
+    lift(match, 500);
+    run(match, 3);
+    const from = match.bar.left;
+    lift(match, 1000);
+    expect(match.seats.left?.catchUp).toBeCloseTo((heightForLevel(1000) - from) / INPUT_TICKS);
+    run(match, INPUT_TICKS - 1);
+    expect(match.bar.left).toBeLessThan(heightForLevel(1000));
+    run(match, 1);
+    expect(match.bar.left).toBeCloseTo(heightForLevel(1000));
   });
 
   it('counts again from a reconnected phone', () => {

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { PANEL_PRESET_NAMES, type PanelPresetName } from '../../contracts.js';
 import { hasObstacles, validatePanel, withoutObstacles } from '../panel.js';
 
-import { PANEL_PRESETS, resolvePanelSpec } from './index.js';
+import { PANEL_PRESETS, resolvePanelSpec, stagesOf } from './index.js';
 import { panelFromRows } from './rows.js';
 
 describe('panel presets', () => {
@@ -82,5 +82,23 @@ describe('resolvePanelSpec', () => {
     const panel = { holeRadius: 30, holes: [[500, 600] as const], targets: [0] };
     expect(resolvePanelSpec({ panelPreset: 'custom', panel })).toBe(panel);
     expect(() => resolvePanelSpec({ panelPreset: 'custom' })).toThrow();
+  });
+});
+
+describe('stagesOf', () => {
+  it('gives the six presets and starts on the room preset', () => {
+    const { stages, start } = stagesOf({ panelPreset: 'climb' });
+    expect(stages.map((stage) => stage.name)).toEqual([...PANEL_PRESET_NAMES]);
+    expect(start).toBe(3);
+    expect(stages[4]?.panel).toBe(PANEL_PRESETS.maze);
+    expect(stages[4]?.plain).toEqual(withoutObstacles(PANEL_PRESETS.maze));
+  });
+
+  it('adds the custom panel last, and starts on it, in a custom room', () => {
+    const panel = { name: 'Mine', holeRadius: 30, holes: [[500, 600] as const], targets: [0] };
+    const { stages, start } = stagesOf({ panelPreset: 'custom', panel });
+    expect(stages.map((stage) => stage.name)).toEqual([...PANEL_PRESET_NAMES, 'custom']);
+    expect(start).toBe(PANEL_PRESET_NAMES.length);
+    expect(stages.at(-1)?.panel).toBe(panel);
   });
 });

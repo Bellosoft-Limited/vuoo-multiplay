@@ -1,7 +1,7 @@
 // Turns slider moves into `bandeja.end.set` commands without flooding the server (GDD §4): a level
 // is sent only when it differs from the last one delivered, at least MIN_GAP_MS apart (latest value wins, at most
-// 10 per second: the platform limit, which the burst allowance covers for Ready), with an increasing `seq`, and the latest level is retried after
-// a failed send. Pure: the clock and timers are injected.
+// 10 per second: the platform limit per participant), with an increasing `seq`, and the latest level is retried
+// after a failed send. Pure: the clock and timers are injected.
 import { BANDEJA_COMMANDS, LEVEL_MAX, type EndSetPayload } from '../contracts.js';
 
 export const MIN_GAP_MS = 100;

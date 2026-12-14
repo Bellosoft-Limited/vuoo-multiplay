@@ -47,7 +47,6 @@ export function publicStateOf(match: Match): BandejaPublicState {
           participantId: current.participantId,
           nickname: current.nickname,
           online: current.online,
-          ready: current.ready,
         }
       : null;
   };
@@ -95,12 +94,10 @@ export function publicStateOf(match: Match): BandejaPublicState {
 
 /** The private state of one phone: enough to resume after a reload. */
 export function privateStateOf(match: Match, participantId: string): BandejaPrivateState {
-  const side = sideOf(match, participantId);
   return {
-    side,
+    side: sideOf(match, participantId),
     phase: match.phase,
     matchId: match.matchId,
-    ready: side ? (match.seats[side]?.ready ?? false) : false,
   };
 }
 

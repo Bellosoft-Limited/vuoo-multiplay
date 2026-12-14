@@ -4,7 +4,7 @@
 // `panel` field: `validatePanel` lists what is still wrong, and the server validates the configuration again.
 import { z } from 'zod';
 
-import { PANEL_SPACE, panelSpecSchema } from '../contracts.js';
+import { PANEL_SPACE, panelNameSchema, panelSpecSchema } from '../contracts.js';
 import {
   PANEL_LIMITS,
   type BarrierTuple,
@@ -21,6 +21,8 @@ export type EditorTool = (typeof EDITOR_TOOLS)[number];
 
 /** The panel being drawn: plain arrays, so every edit returns a new one. */
 export interface EditorPanel {
+  /** The name typed for it, as typed: it names the room's panel and the panel saved in the browser. */
+  name: string;
   holeRadius: number;
   holes: HoleTuple[];
   targets: number[];
@@ -54,13 +56,14 @@ const GRAB = 18;
 /** How close to an end of a barrier or of a track grabs that end. */
 const END_GRAB = 22;
 
-export function emptyPanel(holeRadius = DEFAULT_RADIUS): EditorPanel {
-  return { holeRadius, holes: [], targets: [], bombs: [], barriers: [], movers: [] };
+export function emptyPanel(holeRadius = DEFAULT_RADIUS, name = ''): EditorPanel {
+  return { name, holeRadius, holes: [], targets: [], bombs: [], barriers: [], movers: [] };
 }
 
 /** A copy of `panel` to edit (a preset, or the field's value). */
 export function editorPanelOf(panel: PanelSpec): EditorPanel {
   return {
+    name: panel.name ?? '',
     holeRadius: panel.holeRadius,
     holes: [...panel.holes],
     targets: [...panel.targets],
@@ -71,14 +74,14 @@ export function editorPanelOf(panel: PanelSpec): EditorPanel {
 }
 
 /** A drawing in progress: a panel that may still lack holes and targets. */
-const draftSchema = panelSpecSchema.extend({
+export const panelDraftSchema = panelSpecSchema.extend({
   holes: panelSpecSchema.shape.holes.unwrap().array().max(PANEL_LIMITS.maxHoles),
   targets: z.array(z.int().min(0)).max(PANEL_LIMITS.maxTargets),
 });
 
 /** The field's value as a panel to edit; anything that is not a panel, or a drawing of one, starts an empty one. */
 export function parsePanelValue(value: unknown): EditorPanel {
-  const parsed = draftSchema.safeParse(value);
+  const parsed = panelDraftSchema.safeParse(value);
   return parsed.success ? editorPanelOf(parsed.data) : emptyPanel();
 }
 
@@ -89,13 +92,22 @@ export function isEmpty(panel: EditorPanel): boolean {
   );
 }
 
+/** A name as the panel keeps it: trimmed; `null` when it is empty or too long. */
+export function panelName(name: string): string | null {
+  const parsed = panelNameSchema.safeParse(name);
+  return parsed.success ? parsed.data : null;
+}
+
 /**
- * The field's value: `null` (no custom panel) when nothing is drawn; obstacle lists only when they have something. A
- * drawing without holes is kept too, so nothing drawn is lost; the editor and the server say it needs a target.
+ * The field's value: `null` (no custom panel) when nothing is drawn; the name only when it is a valid one; obstacle
+ * lists only when they have something. A drawing without holes is kept too, so nothing drawn is lost; the editor and
+ * the server say it needs a target.
  */
 export function toPanelValue(panel: EditorPanel): PanelSpec | null {
   if (isEmpty(panel)) return null;
+  const name = panelName(panel.name);
   const value: PanelSpec = {
+    ...(name === null ? {} : { name }),
     holeRadius: panel.holeRadius,
     holes: panel.holes,
     targets: panel.targets,
@@ -346,6 +358,25 @@ export function toggleTarget(panel: EditorPanel, hole: number): EditorPanel {
 }
 
 /** The same panel with another hole radius (bombs and moving holes share it). */
+/** The same drawing under another name. */
+export function withName(panel: EditorPanel, name: string): EditorPanel {
+  return { ...panel, name };
+}
+
+/** Whether two drawings have the same pieces and hole size, whatever their names. */
+export function sameDrawing(a: EditorPanel, b: EditorPanel): boolean {
+  const drawing = (panel: EditorPanel) =>
+    JSON.stringify([
+      panel.holeRadius,
+      panel.holes,
+      panel.targets,
+      panel.bombs,
+      panel.barriers,
+      panel.movers,
+    ]);
+  return drawing(a) === drawing(b);
+}
+
 export function withRadius(panel: EditorPanel, holeRadius: number): EditorPanel {
   return {
     ...panel,

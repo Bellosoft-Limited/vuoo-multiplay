@@ -1,14 +1,13 @@
 // Bandeja phone (GDD §4, §7): portrait, the background in the player's side colour, one large vertical slider for the
 // player's end of the bar. The thumb is the height the player asks for and stays where it is released; a marker shows
-// where the end really is (it chases the thumb at the bar's speed and stops at the tilt limit). The phone sends only
-// that level and the Ready toggle, and shows what the server published; it decides nothing. Every text goes through
+// where the end really is (it follows the thumb and stops at the tilt limit). The phone sends only that level and
+// shows what the server published; it decides nothing; the host starts the matches. Every text goes through
 // `t()` and is set with `textContent`. Pointer handling follows Super Autorama: pointer capture, released on
 // pointerup, pointercancel and lostpointercapture.
 import type { ExperienceUiContext } from '@vuoo/experience-sdk/client';
 import { formatNumber } from '@vuoo/i18n';
 
 import {
-  BANDEJA_COMMANDS,
   BANDEJA_EVENTS,
   LEVEL_MAX,
   type BandejaPrivateState,
@@ -16,7 +15,7 @@ import {
 } from '../contracts.js';
 import { phoneViewOf, type PhoneView } from './controller-model.js';
 import { el, formatClock, type Translate } from './dom.js';
-import { createCheckIcon, createClockIcon } from './icons.js';
+import { createClockIcon } from './icons.js';
 import { createInputSender, initialSeq } from './input-sender.js';
 import { createSideIcon, SIDE_COLORS } from './sides.js';
 
@@ -45,26 +44,6 @@ const CSS = `
 .bdj-message p { margin: 0; font-size: clamp(15px, 2.8dvh, 20px); opacity: 0.9; }
 .bdj-message .bdj-big { font-size: clamp(40px, 9dvh, 72px); font-weight: 900; opacity: 1;
   font-variant-numeric: tabular-nums; }
-.bdj-ready { display: inline-flex; align-items: center; justify-content: center; gap: 10px; margin-top: 8px;
-  min-width: 60%; padding: 18px 24px; border: 0; border-radius: 24px; font: inherit;
-  font-size: clamp(20px, 4dvh, 28px); font-weight: 900; background: #fff; color: #14161a;
-  box-shadow: 0 8px 0 rgba(0,0,0,0.3); touch-action: manipulation; cursor: pointer;
-  transition: background-color 0.15s, color 0.15s; }
-.bdj-ready:active { transform: translateY(8px); box-shadow: none; }
-.bdj-ready:disabled { opacity: 0.6; }
-.bdj-ready svg { width: 1.1em; height: 1.1em; flex: 0 0 auto; }
-.bdj-ready .bdj-check, .bdj-ready .bdj-undo { display: none; }
-.bdj-ready[data-ready='true'] { background: #1f9d55; color: #fff; box-shadow: 0 8px 0 #146c3a; }
-.bdj-ready[data-ready='true'] .bdj-check { display: inline-flex; }
-@media (hover: hover) {
-  .bdj-ready[data-ready='true']:hover { background: #5b6472; box-shadow: 0 8px 0 #3b414b; }
-  .bdj-ready[data-ready='true']:hover .bdj-check, .bdj-ready[data-ready='true']:hover .bdj-label { display: none; }
-  .bdj-ready[data-ready='true']:hover .bdj-undo { display: inline; }
-}
-.bdj-ready[data-ready='true']:focus-visible { background: #5b6472; box-shadow: 0 8px 0 #3b414b; }
-.bdj-ready[data-ready='true']:focus-visible .bdj-check,
-.bdj-ready[data-ready='true']:focus-visible .bdj-label { display: none; }
-.bdj-ready[data-ready='true']:focus-visible .bdj-undo { display: inline; }
 .bdj-banner { position: absolute; top: 8px; left: 0; right: 0; z-index: 2; margin: 0 auto; width: fit-content;
   max-width: 100%; box-sizing: border-box; padding: 8px 16px; border-radius: 14px; background: #fff;
   color: #b42318; text-align: center; font-size: clamp(18px, 3.4dvh, 24px); font-weight: 900;
@@ -242,16 +221,7 @@ export function mountBandejaController(element: HTMLElement, context: Context): 
   const title = el(doc, 'h1');
   const big = el(doc, 'p', 'bdj-big');
   const body = el(doc, 'p');
-  // Ready is a toggle: green with a check once pressed; under a mouse or keyboard focus it offers to undo it.
-  const ready = el(doc, 'button', 'bdj-ready');
-  ready.type = 'button';
-  ready.dataset.testid = 'bandeja-ready';
-  const readyCheck = el(doc, 'span', 'bdj-check');
-  readyCheck.append(createCheckIcon(doc));
-  const readyLabel = el(doc, 'span', 'bdj-label', t('bandeja.controller.ready'));
-  const readyUndo = el(doc, 'span', 'bdj-undo', t('bandeja.controller.unready'));
-  ready.append(readyCheck, readyLabel, readyUndo);
-  message.append(title, big, body, ready);
+  message.append(title, big, body);
 
   const banner = el(doc, 'div', 'bdj-banner');
   banner.setAttribute('role', 'status');
@@ -287,22 +257,6 @@ export function mountBandejaController(element: HTMLElement, context: Context): 
   root.append(header, stage, overlay);
   element.append(style, root);
 
-  /** A Ready toggle is on its way: one tap, one command. */
-  let toggling = false;
-  ready.addEventListener('click', () => {
-    if (toggling) return;
-    const wanted = !phoneViewOf(context.getSnapshot(), context.viewer.isHost).ready;
-    toggling = true;
-    ready.disabled = true;
-    void context
-      .sendCommand(BANDEJA_COMMANDS.readySet, { ready: wanted })
-      .catch(() => undefined)
-      .finally(() => {
-        toggling = false;
-        render();
-      });
-  });
-
   const vibrate = (pattern: number[]) => {
     const nav = doc.defaultView?.navigator;
     if (nav && 'vibrate' in nav) nav.vibrate(pattern);
@@ -319,7 +273,6 @@ export function mountBandejaController(element: HTMLElement, context: Context): 
     title.textContent = '';
     big.textContent = '';
     body.textContent = '';
-    ready.hidden = true;
     switch (view.screen) {
       case 'connecting':
         title.textContent = t('bandeja.controller.connecting');
@@ -336,28 +289,13 @@ export function mountBandejaController(element: HTMLElement, context: Context): 
         body.textContent = t('bandeja.controller.aloneBody');
         break;
       case 'lobby': {
+        // The pair is formed: only the host starts the match (GDD §3).
         const partner = view.partner;
-        title.textContent = t(
-          view.ready ? 'bandeja.controller.youAreReady' : 'bandeja.controller.pressReady',
-        );
+        title.textContent = t('bandeja.controller.partner', { nickname: partner?.nickname ?? '' });
         body.textContent = t(
-          !partner?.online
-            ? 'bandeja.controller.partnerOffline'
-            : partner.ready
-              ? 'bandeja.controller.partnerReady'
-              : 'bandeja.controller.partnerNotReady',
+          partner?.online ? 'bandeja.controller.waitingHost' : 'bandeja.controller.partnerOffline',
           { nickname: partner?.nickname ?? '' },
         );
-        ready.hidden = false;
-        ready.disabled = toggling;
-        // Both set: only the host starts the match (GDD §3).
-        readyLabel.textContent = t(
-          view.ready && partner?.ready === true
-            ? 'bandeja.controller.waitingHost'
-            : 'bandeja.controller.ready',
-        );
-        ready.dataset.ready = String(view.ready);
-        ready.setAttribute('aria-pressed', String(view.ready));
         break;
       }
       case 'results': {

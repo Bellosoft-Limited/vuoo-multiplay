@@ -1,6 +1,7 @@
 import {
   CONFIG_EDITOR_META_KEY,
   describeExperienceConfig,
+  roomHostActions,
   validateExperienceConfig,
 } from '@vuoo/experience-sdk';
 import {
@@ -87,11 +88,9 @@ const options: ConformanceOptions = {
   ],
   validCommands: [
     { type: 'bandeja.end.set', actor: 'participant', payload: { level: 1000, seq: 1 } },
-    { type: 'bandeja.ready.set', actor: 'participant', payload: { ready: true } },
     { type: 'bandeja.match.start', actor: 'host', payload: {} },
     { type: 'bandeja.match.end', actor: 'host', payload: {} },
-    { type: 'bandeja.panel.previous', actor: 'host', payload: {} },
-    { type: 'bandeja.panel.next', actor: 'host', payload: {} },
+    { type: 'bandeja.panel.play', actor: 'host', payload: { choice: 'maze' } },
   ],
   invalidCommands: [
     { type: 'bandeja.end.set', actor: 'participant', payload: {} },
@@ -106,12 +105,11 @@ const options: ConformanceOptions = {
       payload: { level: 500, seq: 2, height: 600 },
     },
     { type: 'bandeja.end.set', actor: 'participant', payload: { level: 500, seq: 3, score: 8 } },
-    { type: 'bandeja.ready.set', actor: 'participant', payload: { ready: 'yes' } },
-    { type: 'bandeja.ready.set', actor: 'participant', payload: {} },
     { type: 'bandeja.match.start', actor: 'host', payload: { durationSec: 30 } },
     { type: 'bandeja.match.end', actor: 'host', payload: null },
-    // The host moves one stage at a time: never to a panel it names.
-    { type: 'bandeja.panel.next', actor: 'host', payload: { panel: 'finale' } },
+    // The list sends one of its panels, never a panel drawn elsewhere.
+    { type: 'bandeja.panel.play', actor: 'host', payload: { choice: 'classic' } },
+    { type: 'bandeja.panel.play', actor: 'host', payload: { choice: 'maze', panel: {} } },
   ],
 };
 
@@ -157,5 +155,47 @@ describe('Bandeja Cooperativa configuration', () => {
     expect(properties.panel?.[CONFIG_EDITOR_META_KEY]).toBe('panel');
     expect(missingConfigEditors(bandejaExperience, editorsModule)).toEqual([]);
     expect(editorsModule.catalogs).toBe(catalogs);
+  });
+});
+
+describe('Bandeja Cooperativa host actions', () => {
+  const actionsOf = (configuration: unknown) =>
+    Object.fromEntries(
+      roomHostActions(bandejaExperience, configuration).map((action) => [
+        action.command,
+        action.options?.map((option) => [option.value, option.label, option.params?.name]),
+      ]),
+    );
+
+  it('offers the six presets to a preset room', () => {
+    const actions = actionsOf({ panelPreset: 'climb' });
+    expect(Object.keys(actions)).toEqual([
+      'bandeja.match.start',
+      'bandeja.panel.play',
+      'bandeja.match.end',
+    ]);
+    expect(actions['bandeja.panel.play']).toEqual(
+      ['warmup', 'stroll', 'zigzag', 'climb', 'maze', 'finale'].map((name) => [
+        name,
+        `bandeja.config.panelPreset.option.${name}`,
+        undefined,
+      ]),
+    );
+  });
+
+  it('adds the custom panel of a custom room, by its name when it has one', () => {
+    const named = actionsOf({ panelPreset: 'custom', panel: { ...panel, name: 'Rocket' } });
+    expect(named['bandeja.panel.play']?.at(-1)).toEqual([
+      'custom',
+      'bandeja.admin.customPanel',
+      'Rocket',
+    ]);
+    const unnamed = actionsOf({ panelPreset: 'custom', panel });
+    expect(unnamed['bandeja.panel.play']?.at(-1)).toEqual([
+      'custom',
+      'bandeja.config.panelPreset.option.custom',
+      undefined,
+    ]);
+    expect(unnamed['bandeja.panel.play']).toHaveLength(7);
   });
 });

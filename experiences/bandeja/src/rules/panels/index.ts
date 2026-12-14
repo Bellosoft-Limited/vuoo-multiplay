@@ -23,41 +23,45 @@ export const PANEL_PRESETS: Readonly<Record<PanelPresetName, PanelSpec>> = {
 export interface PanelChoice {
   panelPreset: PanelName;
   panel?: PanelSpec | null | undefined;
-  obstacles: boolean;
 }
 
 /** The panel a configuration starts on: the preset, or the custom `panel` when `panelPreset` is `custom`. */
-export function resolvePanelSpec(configuration: Omit<PanelChoice, 'obstacles'>): PanelSpec {
+export function resolvePanelSpec(configuration: PanelChoice): PanelSpec {
   return panelNamed(configuration, configuration.panelPreset);
 }
 
-/** The panel called `name` in a room, before obstacles: a preset, or the room's custom panel. */
-function panelNamed(configuration: Omit<PanelChoice, 'obstacles'>, name: PanelName): PanelSpec {
+/** The panel called `name` in a room, with all its obstacles: a preset, or the room's custom panel. */
+export function panelNamed(configuration: PanelChoice, name: PanelName): PanelSpec {
   if (name !== 'custom') return PANEL_PRESETS[name];
   if (!configuration.panel) throw new Error('custom panel without holes');
   return configuration.panel;
 }
 
-/** The panel called `name` as a room plays it: obstacles only when the room turns them on. */
-export function playedPanelNamed(configuration: PanelChoice, name: PanelName): PanelSpec {
-  return playedPanel(panelNamed(configuration, name), configuration.obstacles);
+/**
+ * The panels a room can play, in the order of its panel list (GDD §3, "Stages"): the six presets, then the room's
+ * custom panel when it has one.
+ */
+export function stageNamesOf(configuration: PanelChoice): PanelName[] {
+  const custom =
+    configuration.panelPreset === 'custom' && configuration.panel ? ['custom' as const] : [];
+  return [...PANEL_PRESET_NAMES, ...custom];
 }
 
-/** One stage: the panel's name and the panel as played. */
+/** One stage: the panel's name, the panel with its obstacles and the panel without them. */
 export interface Stage {
   name: PanelName;
   panel: PanelSpec;
+  plain: PanelSpec;
 }
 
-/**
- * The stages of a room (GDD §3, "Stages"): the six presets in order, starting at the room's preset; a custom room has
- * its own panel only.
- */
+/** The stages of a room, and the one it starts on: its own panel (GDD §3, "Stages"). */
 export function stagesOf(configuration: PanelChoice): { stages: Stage[]; start: number } {
-  const names: readonly PanelName[] =
-    configuration.panelPreset === 'custom' ? ['custom'] : PANEL_PRESET_NAMES;
+  const names = stageNamesOf(configuration);
   return {
-    stages: names.map((name) => ({ name, panel: playedPanelNamed(configuration, name) })),
+    stages: names.map((name) => {
+      const panel = panelNamed(configuration, name);
+      return { name, panel, plain: playedPanel(panel, false) };
+    }),
     start: Math.max(0, names.indexOf(configuration.panelPreset)),
   };
 }

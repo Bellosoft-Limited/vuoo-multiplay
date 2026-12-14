@@ -1,4 +1,4 @@
-// The match state machine (GDD §2, §3, §5, §8): seats and sides, ready, the stage (panel) the host picks, lobby →
+// The match state machine (GDD §2, §3, §5, §8): seats and sides, the stage (panel) the host picks, lobby →
 // countdown → playing ⇄ paused → results → lobby, scoring, lost balls, the end rules and the room leaderboard. Pure: time is the integer step counter
 // `tick` (60 per second), advanced only by `stepMatch`; the server adapter owns the clock, publishing and errors.
 import {
@@ -18,6 +18,7 @@ import {
 import type { PanelSpec } from './panel.js';
 import {
   bottomBar,
+  catchUpStep,
   heightForLevel,
   isBarDown,
   spawnBall,
@@ -38,20 +39,22 @@ export const RESULTS_TICKS = 10 * TICKS_PER_SECOND;
 export type { MatchPhase, Side };
 export const SIDES: readonly Side[] = ['left', 'right'];
 
-/** One stage of the room: a panel, without obstacles unless the room turns them on (`playedPanel`). */
+/** One stage of the room: a panel with its obstacles (`panel`) and without them (`plain`). */
 export interface MatchStage {
   name: PanelName;
   panel: PanelSpec;
+  plain: PanelSpec;
 }
 
 /** The part of the room configuration the match needs. */
 export interface MatchSettings {
-  /** The stages the host moves through, in order (`stagesOf`); at least one. */
+  /** The stages the host picks from, in the order of the panel list (`stagesOf`); at least one. */
   stages: readonly MatchStage[];
   /** Index in `stages` of the room's own panel: where the room, and every new pair, starts. */
   start: number;
   durationSec: number;
   speed: number;
+  obstacles: boolean;
   openSides: boolean;
 }
 
@@ -60,11 +63,12 @@ export interface Seat {
   /** Kept up to date on every connection. */
   nickname: string;
   online: boolean;
-  ready: boolean;
   /** Last level the phone asked for, 0..`LEVEL_MAX`. */
   level: number;
   /** Highest level `seq` accepted from this phone; reset when it reconnects (a reloaded phone counts again). */
   seq: number;
+  /** Distance per step that brings this end to `level` by the time the next level is due (`catchUpStep`). */
+  catchUp: number;
 }
 
 export interface MatchResult {
@@ -191,9 +195,10 @@ export function currentStage(match: Match): MatchStage {
   return stage;
 }
 
-/** The panel played now. */
+/** The panel played now: with its obstacles only when the room turns them on. */
 export function currentPanel(match: Match): PanelSpec {
-  return currentStage(match).panel;
+  const stage = currentStage(match);
+  return match.settings.obstacles ? stage.panel : stage.plain;
 }
 
 export function durationTicks(match: Match): number {
@@ -232,10 +237,6 @@ function toLobby(match: Match): void {
   match.lostCause = null;
   match.lostHole = null;
   match.result = null;
-  for (const side of SIDES) {
-    const seat = match.seats[side];
-    if (seat) seat.ready = false;
-  }
 }
 
 function beginCountdown(match: Match): MatchEvent[] {
@@ -258,8 +259,8 @@ function beginCountdown(match: Match): MatchEvent[] {
   match.result = null;
   // Every pair starts from the same position: ends locked at the bottom, levels from zero (GDD §3).
   for (const seat of [seats.left, seats.right]) {
-    seat.ready = false;
     seat.level = 0;
+    seat.catchUp = 0;
   }
   return [
     {
@@ -303,15 +304,15 @@ export function connectParticipant(
     participantId: participant.participantId,
     nickname: participant.nickname,
     online: true,
-    ready: false,
     level: 0,
     seq: -1,
+    catchUp: 0,
   };
   return [];
 }
 
 /**
- * A participant's connection dropped; they keep the seat and their Ready (the private state survives a reconnection).
+ * A participant's connection dropped; they keep the seat (the private state survives a reconnection).
  * A countdown is cancelled; play pauses until both are back (GDD §3).
  */
 export function disconnectParticipant(match: Match, participantId: string): MatchEvent[] {
@@ -346,21 +347,7 @@ export function removeParticipant(match: Match, participantId: string): MatchEve
   return inProgress(match) ? discard(match, 'left') : [];
 }
 
-/** Ready toggle of a phone, in the lobby: it tells the host the player is set; only the host starts a match. */
-export function setReady(
-  match: Match,
-  participantId: string,
-  ready: boolean,
-): MatchEvent[] | MatchRefusal {
-  const side = sideOf(match, participantId);
-  const seat = side ? match.seats[side] : null;
-  if (!seat) return { refused: 'no seat' };
-  if (match.phase !== 'lobby') return { refused: 'not in the lobby' };
-  seat.ready = ready;
-  return [];
-}
-
-/** Host action Start match: from the lobby, with both players seated and connected (Ready is not required). */
+/** Host action Start match: from the lobby, with both players seated and connected. */
 export function startMatch(match: Match): MatchEvent[] | MatchRefusal {
   if (match.phase !== 'lobby') return { refused: 'not in the lobby' };
   if (!pairPresent(match)) return { refused: 'both players must be seated and connected' };
@@ -374,18 +361,23 @@ export function endMatch(match: Match): MatchEvent[] | MatchRefusal {
 }
 
 /**
- * Host actions Previous panel and Next panel (GDD §3, "Stages"): in the lobby or over the results, which they close.
- * Refused during a match and past the first or the last stage.
+ * Changes the panel of the next match, between matches only: in the lobby, or over the results, which it closes
+ * into the lobby. Refused during a match (GDD §3).
  */
-export function changeStage(match: Match, step: -1 | 1): MatchEvent[] | MatchRefusal {
+function betweenMatches(match: Match, change: () => void): MatchEvent[] | MatchRefusal {
   if (inProgress(match)) return { refused: 'a match is in progress' };
-  const stage = match.stage + step;
-  if (stage < 0 || stage >= match.settings.stages.length) {
-    return { refused: step < 0 ? 'no previous panel' : 'no next panel' };
-  }
-  match.stage = stage;
+  change();
   if (match.phase === 'results') toLobby(match);
   return [];
+}
+
+/** Host action Panel (GDD §3, "Stages"): play one of the room's panels; refused for a panel the room does not have. */
+export function choosePanel(match: Match, name: PanelName): MatchEvent[] | MatchRefusal {
+  const stage = match.settings.stages.findIndex((candidate) => candidate.name === name);
+  if (stage < 0) return { refused: 'the room has no such panel' };
+  return betweenMatches(match, () => {
+    match.stage = stage;
+  });
 }
 
 /**
@@ -400,11 +392,12 @@ export function setLevel(
 ): MatchRefusal | null {
   const side = sideOf(match, participantId);
   const seat = side ? match.seats[side] : null;
-  if (!seat) return { refused: 'no seat' };
+  if (!side || !seat) return { refused: 'no seat' };
   if (!inProgress(match)) return { refused: 'no match in progress' };
   if (seq <= seat.seq) return null;
   seat.seq = seq;
   seat.level = Math.min(LEVEL_MAX, Math.max(0, level));
+  seat.catchUp = catchUpStep(match.bar[side], heightForLevel(seat.level));
   return null;
 }
 
@@ -485,7 +478,11 @@ function stepPlaying(match: Match): MatchEvent[] {
     left: heightForLevel(match.seats.left?.level ?? 0),
     right: heightForLevel(match.seats.right?.level ?? 0),
   };
-  const next = stepBar(before, target, speed);
+  const catchUp = {
+    left: match.seats.left?.catchUp ?? 0,
+    right: match.seats.right?.catchUp ?? 0,
+  };
+  const next = stepBar(before, target, speed, catchUp);
   match.bar = { left: next.left, right: next.right };
   match.atLimit = next.atLimit;
 

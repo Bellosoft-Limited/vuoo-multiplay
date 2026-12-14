@@ -8,7 +8,9 @@ import {
   BAR_SPEED,
   BARRIER_HALF,
   ballCentre,
+  catchUpStep,
   heightForLevel,
+  INPUT_TICKS,
   isBarDown,
   levelForHeight,
   MAX_TILT,
@@ -91,6 +93,33 @@ describe('stepBar', () => {
     expect(next.left).toBeCloseTo(300 - STEP + (2 * STEP - 10) / 2);
     expect(next.right - next.left).toBeCloseTo(MAX_TILT);
     expect(300 - next.left).toBeCloseTo(next.right - right);
+  });
+
+  it('spreads a far target over the steps until the next level, moving every step', () => {
+    const catchUp = { left: catchUpStep(100, 550), right: 0 };
+    expect(catchUp.left).toBe(450 / INPUT_TICKS);
+    let bar: Bar = flat(100);
+    for (let i = 1; i < INPUT_TICKS; i += 1) {
+      bar = stepBar(bar, { left: 550, right: 100 }, 1, catchUp);
+      expect(bar.left).toBeCloseTo(100 + i * catchUp.left);
+      expect(bar.right).toBe(100);
+    }
+    expect(stepBar(bar, { left: 550, right: 100 }, 1, catchUp).left).toBe(550);
+  });
+
+  it('keeps the bar speed as the floor under a small catch-up step, going down as well', () => {
+    expect(catchUpStep(700, 100)).toBe(600 / INPUT_TICKS);
+    expect(
+      stepBar(flat(500), { left: 400, right: 500 }, 1, { left: 1, right: 0 }).left,
+    ).toBeCloseTo(500 - STEP);
+  });
+
+  it('applies the tilt limit to a catch-up step', () => {
+    const atLimit = { left: 60, right: 60 + MAX_TILT };
+    expect(stepBar(atLimit, { left: 60, right: BAR_MAX }, 1, { left: 0, right: 500 })).toEqual({
+      ...atLimit,
+      atLimit: true,
+    });
   });
 
   it('applies the limit the same way with the left end higher', () => {

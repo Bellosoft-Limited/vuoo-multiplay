@@ -23,8 +23,8 @@ import { COLORS, type Scene, type Shape } from './scene.js';
 import type { Cue, MusicMode, SoundBoard, SoundStatus } from './sound-board.js';
 
 const JOIN: ExperienceUiJoin = { url: 'https://play.example/?code=ABC234', publicCode: 'ABC234' };
-const ANA = { participantId: 'p-ana', nickname: 'Ana', online: true, ready: true };
-const BIA = { participantId: 'p-bia', nickname: 'Bia', online: true, ready: false };
+const ANA = { participantId: 'p-ana', nickname: 'Ana', online: true };
+const BIA = { participantId: 'p-bia', nickname: 'Bia', online: true };
 
 function entry(overrides: Partial<LeaderboardEntryWire> = {}): LeaderboardEntryWire {
   return {
@@ -71,7 +71,7 @@ const PLAYING = publicState({
   matchId: 2,
   tick: 900,
   remainingMs: 61_000,
-  seats: { left: { ...ANA, ready: false }, right: BIA },
+  seats: { left: ANA, right: BIA },
   bar: { left: (BAR_MIN + BAR_MAX) / 2, right: BAR_MIN + 100, atLimit: false },
   ball: { x: 500, y: 400, graceEndTick: null },
   target: 2,
@@ -211,12 +211,11 @@ describe('bandeja big screen', () => {
     expect(() => vi.advanceTimersByTime(100)).not.toThrow();
   });
 
-  it('lobby: the seats with their status, the large QR Code, the hint and the empty leaderboard', () => {
+  it('lobby: the seats, the large QR Code, the hint and the empty leaderboard', () => {
     mount(document.body, harness(publicState()).context);
     expect(text('bandeja-pair')).toBe('Ana & Bia');
-    expect(text('bandeja-seat-left')).toContain('Ana');
-    expect(text('bandeja-seat-left')).toContain('Ready');
-    expect(text('bandeja-seat-right')).toContain('Not ready yet');
+    expect(text('bandeja-seat-left')).toBe('Ana');
+    expect(text('bandeja-seat-right')).toBe('Bia');
     const join = q('bandeja-join');
     expect(visible(join)).toBe(true);
     expect(join?.querySelector('svg')).not.toBeNull();
@@ -224,7 +223,7 @@ describe('bandeja big screen', () => {
     expect(join?.querySelector('.bdj-url')?.textContent).toBe(JOIN.url);
     expect(q('bandeja-join-mini')?.querySelector('.bdj-url')?.textContent).toBe(JOIN.url);
     expect(visible(q('bandeja-join-mini'))).toBe(false);
-    expect(text('bandeja-lobby-hint')).toBe('Press Ready on both phones');
+    expect(text('bandeja-lobby-hint')).toBe('Pair ready! Waiting for the host to start the match');
     expect(text('bandeja-stage')).toBe('Stage 3 · Zigzag');
     expect(visible(q('bandeja-leaderboard'))).toBe(true);
     expect(text('bandeja-leaderboard')).toContain('No matches yet');
@@ -239,13 +238,7 @@ describe('bandeja big screen', () => {
     expect(text('bandeja-lobby-hint')).toBe('Two players: scan the QR Code with your phones');
   });
 
-  it('lobby with both ready: waits for the host', () => {
-    const seats = { left: ANA, right: { ...BIA, ready: true } };
-    mount(document.body, harness(publicState({ seats })).context);
-    expect(text('bandeja-lobby-hint')).toBe('Ready! Waiting for the host to start the match');
-  });
-
-  it('draws the stage the host picks, with its name; a custom room has no stages', () => {
+  it('draws the stage the host picks, with its name, and the custom panel by its name', () => {
     const view = fakeRenderer();
     const game = harness(publicState());
     mountBandejaDisplay(document.body, game.context, () => view.renderer);
@@ -261,13 +254,13 @@ describe('bandeja big screen', () => {
     document.body.replaceChildren();
     const custom = {
       panelPreset: 'custom',
-      panel: { holeRadius: 30, holes: [[500, 600]], targets: [0] },
+      panel: { name: 'Rocket', holeRadius: 30, holes: [[500, 600]], targets: [0] },
     };
     mount(
       document.body,
       harness(publicState({ panel: 'custom' }), { configuration: custom }).context,
     );
-    expect(visible(q('bandeja-stage'))).toBe(false);
+    expect(text('bandeja-stage')).toBe('Stage Rocket');
   });
 
   it('countdown, then "Go!" in the first second of play', () => {

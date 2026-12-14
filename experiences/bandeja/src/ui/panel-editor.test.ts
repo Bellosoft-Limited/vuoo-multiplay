@@ -99,7 +99,26 @@ const fills = (scene: Scene | undefined, color: string) =>
 
 afterEach(() => {
   document.body.replaceChildren();
+  window.localStorage.clear();
 });
+
+function key(target: HTMLElement, name: string, options: KeyboardEventInit = {}) {
+  target.dispatchEvent(
+    new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...options }),
+  );
+}
+
+function type(input: HTMLInputElement, text: string) {
+  input.value = text;
+  input.dispatchEvent(new Event('input'));
+}
+
+function pick(select: HTMLSelectElement, value: string) {
+  select.value = value;
+  select.dispatchEvent(new Event('change'));
+}
+
+const holesOf = (value: unknown) => (value as { holes?: unknown } | null)?.holes;
 
 describe('bandeja panel editor', () => {
   it('is the editor the configuration schema names', () => {
@@ -307,5 +326,148 @@ describe('bandeja panel editor', () => {
       (shape) => shape.kind === 'circle' && shape.stroke?.color === COLORS.lit,
     );
     expect(rings).toHaveLength(1);
+  });
+
+  it('undoes and redoes each change with the buttons, a drag and a slide of the hole size as one', () => {
+    const game = harness();
+    const { board } = mount(game);
+    const undo = q('bandeja-editor-undo') as HTMLButtonElement;
+    const redo = q('bandeja-editor-redo') as HTMLButtonElement;
+    expect(undo.disabled).toBe(true);
+    expect(redo.disabled).toBe(true);
+    click(board, 500, 400);
+    click(board, 300, 700);
+    pointer(board, 'pointerdown', 500, 400);
+    pointer(board, 'pointermove', 500, 450);
+    pointer(board, 'pointermove', 500, 500);
+    pointer(board, 'pointerup', 500, 500);
+    const radius = q('bandeja-editor-radius') as HTMLInputElement;
+    for (const size of ['34', '38', '40']) {
+      radius.value = size;
+      radius.dispatchEvent(new Event('input'));
+    }
+    radius.dispatchEvent(new Event('change'));
+    expect(game.changes.at(-1)).toMatchObject({ holeRadius: 40 });
+
+    undo.click();
+    expect(game.changes.at(-1)).toMatchObject({
+      holeRadius: 32,
+      holes: [
+        [500, 500],
+        [300, 700],
+      ],
+    });
+    undo.click();
+    expect(holesOf(game.changes.at(-1))).toEqual([
+      [500, 400],
+      [300, 700],
+    ]);
+    undo.click();
+    undo.click();
+    expect(game.changes.at(-1)).toBeNull();
+    expect(undo.disabled).toBe(true);
+    redo.click();
+    expect(holesOf(game.changes.at(-1))).toEqual([[500, 400]]);
+    // A new change forgets what Redo could bring back.
+    click(board, 800, 900);
+    expect(redo.disabled).toBe(true);
+  });
+
+  it('undoes with Ctrl+Z and redoes with Ctrl+Y or Ctrl+Shift+Z, but not while typing a name', () => {
+    const game = harness();
+    const { board } = mount(game);
+    click(board, 500, 400);
+    click(board, 300, 700);
+    key(board, 'z', { ctrlKey: true });
+    expect(holesOf(game.changes.at(-1))).toEqual([[500, 400]]);
+    key(board, 'y', { ctrlKey: true });
+    expect(holesOf(game.changes.at(-1))).toHaveLength(2);
+    key(board, 'z', { metaKey: true });
+    key(board, 'Z', { ctrlKey: true, shiftKey: true });
+    expect(holesOf(game.changes.at(-1))).toHaveLength(2);
+    const count = game.changes.length;
+    key(q('bandeja-editor-name') as HTMLElement, 'z', { ctrlKey: true });
+    key(board, 'z');
+    expect(game.changes).toHaveLength(count);
+    expect(q('bandeja-editor-undo')?.getAttribute('aria-keyshortcuts')).toContain('Control+Z');
+  });
+
+  it('names the panel in the field, without making the name an Undo step', () => {
+    const game = harness();
+    const { board } = mount(game);
+    click(board, 500, 400);
+    type(q('bandeja-editor-name') as HTMLInputElement, '  Rocket ');
+    expect(game.changes.at(-1)).toMatchObject({ name: 'Rocket', holes: [[500, 400]] });
+    click(board, 300, 700);
+    q('bandeja-editor-undo')?.click();
+    expect(game.changes.at(-1)).toEqual({
+      name: 'Rocket',
+      holeRadius: 32,
+      holes: [[500, 400]],
+      targets: [0],
+    });
+  });
+
+  it('saves the drawing by name, lists it in Start from, and brings it back with its name', () => {
+    const game = harness();
+    const { board } = mount(game);
+    const save = q('bandeja-editor-save-button') as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    click(board, 500, 400);
+    const name = q('bandeja-editor-name') as HTMLInputElement;
+    save.click();
+    expect(q('bandeja-editor-save-message')?.textContent).toBe(
+      'Give the panel a name of 1 to 40 characters.',
+    );
+    type(name, 'Rocket');
+    save.click();
+    expect(q('bandeja-editor-save-message')?.textContent).toBe('Saved “Rocket” in this browser.');
+    const start = q('bandeja-editor-start') as HTMLSelectElement;
+    expect([...start.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
+      'Ready-made panels',
+      'Saved panels',
+    ]);
+
+    q('bandeja-editor-clear')?.click();
+    type(name, '');
+    pick(start, 'saved:Rocket');
+    expect(name.value).toBe('Rocket');
+    expect(game.changes.at(-1)).toEqual({
+      name: 'Rocket',
+      holeRadius: 32,
+      holes: [[500, 400]],
+      targets: [0],
+    });
+  });
+
+  it('asks before replacing a saved panel, and deletes one', () => {
+    const game = harness();
+    const { board } = mount(game);
+    click(board, 500, 400);
+    type(q('bandeja-editor-name') as HTMLInputElement, 'Rocket');
+    q('bandeja-editor-save-button')?.click();
+    click(board, 300, 700);
+    q('bandeja-editor-save-button')?.click();
+    expect(q('bandeja-editor-save-message')?.textContent).toBe(
+      'A panel called “Rocket” is already saved. Replace it?',
+    );
+    expect(visible(q('bandeja-editor-replace'))).toBe(true);
+    q('bandeja-editor-replace')?.click();
+    const stored = JSON.parse(window.localStorage.getItem('bandeja.savedPanels') ?? '[]') as {
+      holes: unknown[];
+    }[];
+    expect(stored[0]?.holes).toHaveLength(2);
+    q('bandeja-editor-delete-saved')?.click();
+    expect(q('bandeja-editor-save-message')?.textContent).toBe('Deleted “Rocket”.');
+    expect(window.localStorage.getItem('bandeja.savedPanels')).toBe('[]');
+    expect((q('bandeja-editor-delete-saved') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('starts from a preset keeping the name typed', () => {
+    const game = harness();
+    mount(game);
+    type(q('bandeja-editor-name') as HTMLInputElement, 'Mine');
+    pick(q('bandeja-editor-start') as HTMLSelectElement, 'warmup');
+    expect(game.changes.at(-1)).toEqual({ name: 'Mine', ...PANEL_PRESETS.warmup });
   });
 });

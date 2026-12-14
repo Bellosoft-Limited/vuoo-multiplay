@@ -15,10 +15,10 @@ import {
   type BandejaConfiguration,
   type EndSetPayload,
   type MatchPhase,
-  type ReadySetPayload,
+  type PanelPlayPayload,
 } from '../contracts.js';
 import {
-  changeStage,
+  choosePanel,
   connectParticipant,
   createMatch,
   disconnectParticipant,
@@ -26,7 +26,6 @@ import {
   isRefusal,
   removeParticipant,
   setLevel,
-  setReady,
   SIDES,
   startMatch,
   stepMatch,
@@ -241,6 +240,7 @@ export function createBandeja(options: BandejaOptions = {}): Experience<BandejaC
         ...stagesOf(configuration),
         durationSec: configuration.durationSec,
         speed: configuration.speed,
+        obstacles: configuration.obstacles,
         openSides: configuration.openSides,
       });
       for (const participant of received.participants) connectParticipant(match, participant);
@@ -259,22 +259,12 @@ export function createBandeja(options: BandejaOptions = {}): Experience<BandejaC
       switch (command.type) {
         case BANDEJA_COMMANDS.endSet:
           return level(participantOf(command), command.payload as EndSetPayload);
-        case BANDEJA_COMMANDS.readySet:
-          return apply(
-            setReady(
-              currentMatch(),
-              participantOf(command),
-              (command.payload as ReadySetPayload).ready,
-            ),
-          );
         case BANDEJA_COMMANDS.matchStart:
           return apply(startMatch(currentMatch()));
         case BANDEJA_COMMANDS.matchEnd:
           return apply(endMatch(currentMatch()));
-        case BANDEJA_COMMANDS.panelPrevious:
-          return apply(changeStage(currentMatch(), -1));
-        case BANDEJA_COMMANDS.panelNext:
-          return apply(changeStage(currentMatch(), 1));
+        case BANDEJA_COMMANDS.panelPlay:
+          return apply(choosePanel(currentMatch(), (command.payload as PanelPlayPayload).choice));
         default:
           throw new ExperienceError('INVALID_COMMAND', `unknown command ${command.type}`);
       }
