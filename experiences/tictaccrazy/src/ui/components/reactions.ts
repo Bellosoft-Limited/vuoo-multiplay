@@ -37,7 +37,7 @@ export const REACTIONS_CSS = `
 .vm-reaction-bar .vm-btn.vm-cooling::before { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 3px;
   background: conic-gradient(var(--vm-highlight) var(--vm-cool, 100%), transparent 0);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: vm-cool 2s linear forwards; }
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: vm-cool var(--vm-cool-ms, 2s) linear var(--vm-cool-delay, 0s) forwards; }
 @property --vm-cool { syntax: '<percentage>'; inherits: false; initial-value: 100%; }
 @keyframes vm-cool { from { --vm-cool: 100%; } to { --vm-cool: 0%; } }
 @keyframes vm-nudge { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
@@ -73,16 +73,40 @@ export const REACTIONS_CSS = `
 }
 `;
 
+export interface ReactionBar {
+  node: HTMLElement;
+  /** Puts the cooldown ring back where it should be: call it after the bar was moved in the page, which restarts CSS animations. */
+  refresh(): void;
+  dispose(): void;
+}
+
 /** The buttons that send a reaction; the label of each one is its meaning, for screen readers. */
 export function createReactionBar(
   doc: Document,
   options: { t: Translate; onSend: (reaction: Reaction) => void },
-): HTMLElement {
+): ReactionBar {
   const bar = el(doc, 'div', 'vm-reaction-bar');
   bar.setAttribute('role', 'group');
   bar.setAttribute('aria-label', options.t('tictaccrazy.reaction.label'));
   /** The server lets one reaction through every `REACTION_COOLDOWN_MS` per player: the bar mirrors it. */
   let coolingUntil = 0;
+  let cooling: HTMLElement | null = null;
+  let coolTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopCooling = () => {
+    cooling?.classList.remove('vm-cooling');
+    cooling = null;
+  };
+  // The ring starts `elapsed` into its animation, so moving the bar in the page (which restarts it) cannot refill it.
+  const paintRing = () => {
+    const left = coolingUntil - Date.now();
+    if (!cooling || left <= 0) {
+      stopCooling();
+      return;
+    }
+    cooling.style.setProperty('--vm-cool-ms', `${REACTION_COOLDOWN_MS}ms`);
+    cooling.style.setProperty('--vm-cool-delay', `${left - REACTION_COOLDOWN_MS}ms`);
+    cooling.classList.add('vm-cooling');
+  };
   bar.append(
     ...REACTIONS.map((reaction) => {
       const node = button(doc, {
@@ -99,10 +123,11 @@ export function createReactionBar(
           }
           coolingUntil = now + REACTION_COOLDOWN_MS;
           options.onSend(reaction);
-          node.classList.add('vm-cooling');
-          setTimeout(() => {
-            node.classList.remove('vm-cooling');
-          }, REACTION_COOLDOWN_MS);
+          stopCooling();
+          cooling = node;
+          paintRing();
+          clearTimeout(coolTimer);
+          coolTimer = setTimeout(stopCooling, REACTION_COOLDOWN_MS);
         },
       });
       const meaning = options.t(`tictaccrazy.reaction.${reaction}`);
@@ -112,7 +137,13 @@ export function createReactionBar(
       return node;
     }),
   );
-  return bar;
+  return {
+    node: bar,
+    refresh: paintRing,
+    dispose() {
+      clearTimeout(coolTimer);
+    },
+  };
 }
 
 export interface ReactionFeed {

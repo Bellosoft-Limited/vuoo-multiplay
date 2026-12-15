@@ -23,6 +23,17 @@ export interface PowerPick {
 
 export type Translate = ExperienceUiContext['t'];
 
+/** The lobby settings a quick mode changes: only what differs from the room now. */
+export interface PresetChanges {
+  game?: GameKind;
+  mode?: SeriesMode;
+  size?: BoardSize;
+  /** `null` for normal turns. */
+  seconds?: number | null;
+  /** `null` for no limit. */
+  limit?: number | null;
+}
+
 /** What a screen can ask for. The view maps each one to a command (or to a confirmation first). */
 export interface Actions {
   chooseSide: (side: Team) => void;
@@ -49,6 +60,8 @@ export interface Actions {
   chooseTurnTime: (seconds: number | null) => void;
   /** `null` for no limit. */
   chooseMoveLimit: (limit: number | null) => void;
+  /** Sends the settings of a quick mode one after another, so the server sees them in this order. */
+  applyPreset: (changes: PresetChanges) => void;
   nextMatch: () => void;
   /** Asks the host to confirm, then restarts or goes back to the lobby. */
   confirmHostAction: (action: 'restart' | 'backToLobby') => void;

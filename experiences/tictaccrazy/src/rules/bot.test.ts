@@ -180,7 +180,7 @@ describe('bot levels', () => {
 
   it('hard makes a fork: a move that leaves two winning cells the other team cannot both block', () => {
     // O holds 0 and 5. Cell 2 threatens 1 and 8; cell 8 threatens 2 and 4. Both are forks; others are not.
-    const match = ghostTurn(rows('O . .', 'X . O', '. X .'), { X: [3, 7], O: [0, 5] });
+    const match = ghostTurn(rows('O . .', 'X . O', 'X . .'), { X: [3, 6], O: [0, 5] });
     for (let draw = 0; draw < 10; draw += 1) {
       const move = chooseBotMove(match, 'bot', () => draw / 10, 'hard');
       expect(move.kind).toBe('place');

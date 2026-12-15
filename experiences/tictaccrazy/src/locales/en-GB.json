@@ -1,6 +1,6 @@
 {
   "tictaccrazy.catalog.title": "Tic-Tac-Crazy",
-  "tictaccrazy.catalog.description": "Push your mark in from the edge and slide the whole line. Four in a row wins.",
+  "tictaccrazy.catalog.description": "Push your mark in from the edge and slide the whole line. Complete the line of the board (3, 4 or 5) to win.",
   "tictaccrazy.host.start": "Start",
   "tictaccrazy.host.backToLobby": "Back to the lobby",
   "tictaccrazy.host.backToLobbyConfirmTitle": "Go back to the lobby?",
@@ -133,7 +133,7 @@
   "tictaccrazy.lobby.game.push": "Push-Push",
   "tictaccrazy.lobby.game.ghost": "Ghost",
   "tictaccrazy.lobby.game.push.description": "Each mark enters from an edge and pushes the line along; the mark that falls off the other side leaves the game.",
-  "tictaccrazy.lobby.game.ghost.description": "Place marks in empty cells. Each team keeps only as many marks as the line it needs: placing one more makes its oldest mark vanish.",
+  "tictaccrazy.lobby.game.ghost.description": "Place marks in empty cells. Each team keeps one more mark than the line it needs: placing another makes its oldest mark vanish.",
   "tictaccrazy.lobby.game.powers": "Powers",
   "tictaccrazy.lobby.game.powers.description": "Push-Push where each team gets a different power, drawn at the start: remove a rival mark, swap two marks or push twice. Use it once, instead of a move.",
   "tictaccrazy.game.keeps": "Each team keeps {count} marks; the oldest vanishes.",

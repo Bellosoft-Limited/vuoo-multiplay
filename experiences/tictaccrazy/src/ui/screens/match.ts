@@ -169,6 +169,8 @@ export interface MatchOptions {
   preview: { enabled: boolean; onChange: (enabled: boolean) => void };
   /** The player's own sound preference, and what to do when they change it. */
   sound: { enabled: boolean; onChange: (enabled: boolean) => void };
+  /** The host menu is redrawn with every state: whether it is open is kept by the caller. */
+  hostMenu: { open: boolean; onToggle: (open: boolean) => void };
   /** The move the player or their partner pointed at for this turn. */
   hint: Hint | null;
   /** Powers game: the power this player is aiming, with the targets picked; `null` when not aiming. */
@@ -544,6 +546,22 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
       endControls = controls;
     } else {
       const menu = el(doc, 'details', 'vm-host-menu');
+      menu.open = options.hostMenu.open;
+      const setOpen = (open: boolean) => {
+        menu.open = open;
+        options.hostMenu.onToggle(open);
+      };
+      // The browser reports a change a moment later; a menu redrawn in between is gone and must not speak for the new one.
+      menu.addEventListener('toggle', () => {
+        if (menu.isConnected) options.hostMenu.onToggle(menu.open);
+      });
+      menu.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') setOpen(false);
+      });
+      // Choosing an item closes the menu; the confirmation takes over.
+      controls.addEventListener('click', (event) => {
+        if (event.target instanceof Element && event.target.closest('button')) setOpen(false);
+      });
       const summary = el(doc, 'summary');
       summary.append(icon(doc, 'menu'), t('tictaccrazy.host.menu'));
       menu.append(summary, controls);

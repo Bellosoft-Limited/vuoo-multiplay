@@ -135,6 +135,23 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     chooseSize: (size) => {
       void context.sendCommand(GAME_COMMANDS.setSize, { size });
     },
+    applyPreset: (changes) => {
+      // One after another and not at once: the mode and the limit depend on the game the room has by then.
+      const steps: [string, object][] = [];
+      if (changes.game !== undefined) steps.push([GAME_COMMANDS.setGame, { game: changes.game }]);
+      if (changes.mode !== undefined) steps.push([GAME_COMMANDS.setMode, { mode: changes.mode }]);
+      if (changes.size !== undefined) steps.push([GAME_COMMANDS.setSize, { size: changes.size }]);
+      if (changes.seconds !== undefined)
+        steps.push([GAME_COMMANDS.setTurnTime, { seconds: changes.seconds }]);
+      if (changes.limit !== undefined)
+        steps.push([GAME_COMMANDS.setMoveLimit, { limit: changes.limit }]);
+      void (async () => {
+        for (const [command, payload] of steps) {
+          const result = await context.sendCommand(command, payload);
+          if (!result.ok) return;
+        }
+      })();
+    },
     nextMatch: () => {
       void context.sendCommand(GAME_COMMANDS.nextMatch, {});
     },
@@ -193,10 +210,25 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     if (effect) sound.play([effect]);
   }
 
+  // The host menu stays open across redraws; a press outside it closes it.
+  let hostMenuOpen = false;
+  const onPointerDown = (event: Event) => {
+    if (!hostMenuOpen) return;
+    if (event.target instanceof Element && event.target.closest('.vm-host-menu')) return;
+    root.querySelector('.vm-host-menu')?.removeAttribute('open');
+    hostMenuOpen = false;
+  };
+  doc.addEventListener('pointerdown', onPointerDown);
+
   const onKeyDown = (event: KeyboardEvent) => {
-    // Space or Enter on a focused switch flips the switch: it must not also push a mark.
-    if (event.target instanceof HTMLElement && event.target.getAttribute('role') === 'switch')
-      return;
+    // Space or Enter on a focused control (a switch, the host menu, a reaction, a button) activates that control: it
+    // must not also push a mark. Only the board itself takes the keys.
+    if (event.target instanceof HTMLElement) {
+      const control = event.target.closest(
+        'button, summary, a, input, select, textarea, [role="switch"]',
+      );
+      if (control && !board?.node.contains(control)) return;
+    }
     board?.handleKey(event);
   };
   doc.defaultView?.addEventListener('keydown', onKeyDown);
@@ -237,6 +269,12 @@ export function mountGameController(element: HTMLElement, context: Context): () 
           isHost,
           animate,
           hint: snapshot.privateState?.hint ?? null,
+          hostMenu: {
+            open: hostMenuOpen,
+            onToggle: (open) => {
+              hostMenuOpen = open;
+            },
+          },
           powerPick,
           selection: previousSelection,
           preview: {
@@ -268,13 +306,15 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     reactionFeed.update(state, t);
     // Reactions belong to the match: the lobby has no use for them yet.
     const showBar = state !== null && isPlayer && state.phase !== 'lobby';
-    if (showBar) nodes.push(reactionBar);
+    if (showBar) nodes.push(reactionBar.node);
     const mine = snapshot.privateState?.side ?? null;
     const myIndex = snapshot.privateState?.index ?? -1;
     // My turn paints a phone screen in my team's colour (see `MATCH_CSS`).
     const myTurn = state?.phase === 'playing' && myIndex >= 0 && state.turn === myIndex;
-    root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}${myTurn ? ' vm-turn-me' : ''}${showBar ? ' vm-has-bar' : ''}`;
+    root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}${myTurn ? ' vm-turn-me' : ''}`;
     root.replaceChildren(...nodes);
+    // Moving the bar restarted its cooldown ring: put it back where it was.
+    if (showBar) reactionBar.refresh();
   };
   const unsubscribe = context.subscribe(render);
   render();
@@ -284,8 +324,10 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     unmounted.abort();
     clearInterval(tick);
     doc.defaultView?.removeEventListener('keydown', onKeyDown);
+    doc.removeEventListener('pointerdown', onPointerDown);
     unsubscribe();
     reactionFeed.dispose();
+    reactionBar.dispose();
     style.remove();
     root.remove();
   };

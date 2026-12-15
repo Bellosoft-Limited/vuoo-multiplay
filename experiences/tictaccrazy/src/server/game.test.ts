@@ -1399,25 +1399,28 @@ describe('ghost game', () => {
 
   it('shows which mark vanishes once the team of the turn holds all its marks, and makes it vanish', async () => {
     const room = await ghostRoom();
+    // 3 x 3 keeps four marks: X on 0, 2, 7 and 5, O on 4, 6, 3 and 8, with no line for anyone.
     for (const [id, cell] of [
       [ANA.participantId, 0],
       [BIA.participantId, 4],
       [ANA.participantId, 2],
       [BIA.participantId, 6],
       [ANA.participantId, 7],
+      [BIA.participantId, 3],
+      [ANA.participantId, 5],
     ] as const) {
       expect(room.pub().vanishing).toBeNull();
       await room.game.handleCommand(place(id, cell));
     }
-    // Bia has 2 marks: nothing vanishes for her yet.
+    // Bia has 3 marks: nothing vanishes for her yet.
     expect(room.pub().vanishing).toBeNull();
-    await room.game.handleCommand(place(BIA.participantId, 3));
-    // Ana holds 0, 2 and 7: her next mark makes 0 vanish.
+    await room.game.handleCommand(place(BIA.participantId, 8));
+    // Ana holds 0, 2, 7 and 5: her next mark makes 0 vanish.
     expect(room.pub()).toMatchObject({ turn: 0, vanishing: 0 });
-    await room.game.handleCommand(place(ANA.participantId, 8));
+    await room.game.handleCommand(place(ANA.participantId, 1));
     expect(room.pub().board[0]).toBeNull();
-    expect(room.pub().board[8]).toBe('X');
-    expect(room.pub().lastMove).toMatchObject({ landedAt: 8, vanished: 0 });
+    expect(room.pub().board[1]).toBe('X');
+    expect(room.pub().lastMove).toMatchObject({ landedAt: 1, vanished: 0 });
     expect(room.pub().vanishing).toBe(4);
   });
 
