@@ -37,7 +37,7 @@ Pillars:
 | Package / folder      | `@vuoo/superautorama` / `experiences/superautorama`                                  |
 | Presentation          | `{ display: 'required', creator: 'display' }`                                        |
 | Capabilities          | `multiplayer`, `controller` (no `pause`)                                             |
-| Catalog               | `players: { min: 1, max: 5 }`, `visibility: 'listed'`, `locales: ['pt-BR', 'en-GB']` |
+| Catalog               | `players: { min: 5, max: 5 }`, `visibility: 'listed'`, `locales: ['pt-BR', 'en-GB']` |
 | Host actions          | Start race; Abort race and End cup (§14), each with confirmation                     |
 | Phone shows the track | No (`SHARED_ON_PHONE = false`)                                                       |
 
@@ -305,8 +305,9 @@ selected row's track is previewed below with the same drawing board as the track
 editable for a drawn track, whose row then also has a name field (1–40 characters, shown on the big screen). A saved
 track chosen in a row is copied into the round with its name, and from then on it is that round's own drawing. The
 editor checks every drawn round with `validateTrack` for the form's `lanes` and lists the issues by round. The value
-is `{ "rounds": [{ "preset": "rectangle" }, { "name": "…", "points": [[x, y], …] }, …] }`; the editor fills it whatever
-Track says, and notes that it is used only while Track is Cup.
+is `{ "rounds": [{ "preset": "rectangle" }, { "name": "…", "points": [[x, y], …] }, …] }`. While Track is not Cup the
+editor shows only a line saying to choose Cup in Track; rounds left in the field then show instead the notice that
+they are used only with Cup, with a Clear rounds button.
 
 ## 7. Screens
 
@@ -324,11 +325,14 @@ Track says, and notes that it is used only while Track is Cup.
 - Elimination (§15): the phase card says so in the lobby and counts the cars left during the race ("Lap 2/4 · 3 cars
   left"); a car out is faded on the track and marked in the tower, and a banner names it for 2.5 s; the results give
   the lap each car went out on in place of its race time.
-- Power-ups (§13): bananas lie on their lane; a shielded car has a ring around it; a boosted car has a glow and a
-  trail, and no warning tell.
+- Power-ups (§13): bananas lie across their lane, a thick curved yellow fruit about the size of a car, with a brown
+  stem, a dark nub, shading along its inner curve and a highlight on its back; a shielded car has a ring around it; a boosted
+  car has a glow and a trail, and no warning tell.
 - Lobby: the join QR Code large (from `context.join` with `createJoinQr`), the lanes with their players, and the
   best-lap leaderboard. During a race the QR Code is small in a corner, stacked above "Scan to race" and the room
   code in a narrow card.
+- The lobby cards sit in two columns on the left: the lanes and the waiting list, then the cup standings and the best
+  laps, so a full cup lobby fits the screen.
 - Cup (§14): the phase card names the round and its track ("Round 2 of 4 · Rectangle"); the lobby adds the cup standings;
   the results add the points each car scored; the podium shows the final standings with the points of every round.
   The canvas draws the track of the current round.
@@ -419,6 +423,9 @@ every one exists in both locales.
 track is never silently ignored. Each drawn round of a cup passes `validateTrack` like `track`, refused with the path
 of its points (`cup.rounds.<i>.points`). The fields name the game's editors with
 `.meta({ [CONFIG_EDITOR_META_KEY]: 'track' })` and `'cup'`.
+
+The game is for 5 players, one per lane (`catalog.players: { min: 5, max: 5 }`): the room creation form asks for no
+participant limit and every room seats 5. `min` is information only: a race starts with one player.
 
 ## 10. Commands, events and state
 

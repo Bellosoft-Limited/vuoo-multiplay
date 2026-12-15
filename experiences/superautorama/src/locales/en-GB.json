@@ -305,6 +305,7 @@
   "superautorama.cupEditor.limits": "A cup has {min} to {max} rounds.",
   "superautorama.cupEditor.preview": "Round {number}: {track}",
   "superautorama.cupEditor.notCup": "These rounds are used only when Track is “Cup”. Choose “Cup” in Track, or clear the rounds to race on the track chosen there.",
+  "superautorama.cupEditor.chooseCup": "Choose “Cup” in Track to set the rounds of a cup.",
   "superautorama.cupEditor.clear": "Clear rounds",
   "superautorama.cupEditor.valid": {
     "one": "The cup is ready: {count} round.",

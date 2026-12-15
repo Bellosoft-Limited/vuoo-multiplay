@@ -69,6 +69,9 @@ export function mountCupEditor(
   clearButton.type = 'button';
   clearButton.dataset.testid = 'superautorama-cup-clear';
   notice.append(noticeText, clearButton);
+  // While Track is not Cup the rounds do not apply: only a line on how to get them.
+  const idle = el(doc, 'p', 'sa-ed-caption', t('superautorama.cupEditor.chooseCup'));
+  idle.dataset.testid = 'superautorama-cup-idle';
 
   const list = el(doc, 'ol', 'sa-cup-rounds');
   list.setAttribute('aria-label', t('superautorama.cupEditor.rounds'));
@@ -112,7 +115,10 @@ export function mountCupEditor(
     },
   });
 
-  root.append(notice, list, actions, summary, caption, board.root);
+  const body = el(doc, 'div');
+  body.dataset.testid = 'superautorama-cup-body';
+  body.append(list, actions, summary, caption, board.root);
+  root.append(notice, idle, body);
   element.append(style, root);
 
   // ---------------------------------------------------------------------------------------------------------
@@ -311,7 +317,10 @@ export function mountCupEditor(
   }
 
   function render(focus?: { index: number; control: string }): void {
-    notice.hidden = rounds.length === 0 || trackChoiceOf(context.getValues()) === 'cup';
+    const isCup = trackChoiceOf(context.getValues()) === 'cup';
+    notice.hidden = rounds.length === 0 || isCup;
+    idle.hidden = rounds.length > 0 || isCup;
+    body.hidden = !isCup;
     addButton.disabled = rounds.length >= CUP_ROUNDS.max;
     renderRows(focus);
     renderSummary();

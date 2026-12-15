@@ -131,11 +131,16 @@ test('a cup built in the creation form races its rounds: the big screen and the 
   const form = superautoramaCatalogs[roomLocale];
   const room = superautoramaCatalogs[ROOM_LOCALE];
   await openRoomAsAdmin(page, name, t, SUPERAUTORAMA, async (creation) => {
+    // A game for exactly five players (one per lane): the form asks for no participant limit.
+    await expect(creation.getByLabel(t('admin.createRoom.maxParticipants.label'))).toHaveCount(0);
+    // The cup rounds only apply to a cup: until Track is Cup the editor shows a hint, not "Add round".
+    const editor = creation.getByTestId('superautorama-cup-editor');
+    await expect(editor.getByTestId('superautorama-cup-idle')).toBeVisible();
+    await expect(editor.getByTestId('superautorama-cup-add')).toBeHidden();
     // An option list with a default is not marked optional: it always holds a track.
     await creation
       .getByRole('combobox', { name: form['superautorama.config.trackPreset.title'], exact: true })
       .selectOption({ label: form['superautorama.config.trackPreset.option.cup'] });
-    const editor = creation.getByTestId('superautorama-cup-editor');
     await editor.getByTestId('superautorama-cup-add').click();
     await editor.getByTestId('superautorama-cup-track-0').selectOption({
       label: form['superautorama.track.rectangle'],

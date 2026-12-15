@@ -63,7 +63,9 @@ export function defineSuperautorama(options: SuperautoramaOptions = {}) {
         title: 'superautorama.catalog.title',
         description: 'superautorama.catalog.description',
         icon: 'assets/icon.svg',
-        players: { min: 1, max: 5 },
+        // One seat per lane. `min` equal to `max` makes the room creation form ask for no participant limit:
+        // every room takes 5 (min is information only; a race starts with one player).
+        players: { min: 5, max: 5 },
         order: 30,
         visibility: 'listed',
       },

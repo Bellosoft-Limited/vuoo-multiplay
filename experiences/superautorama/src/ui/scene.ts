@@ -151,8 +151,11 @@ export const COLORS = {
   lightOff: 'rgb(70,24,24)',
   lightRed: 'rgb(235,40,40)',
   lightGreen: 'rgb(60,220,90)',
-  banana: 'rgb(245,210,60)',
-  bananaEdge: 'rgb(122,90,16)',
+  banana: 'rgb(255,214,48)',
+  bananaShade: 'rgb(226,164,24)',
+  bananaLight: 'rgb(255,243,170)',
+  bananaEdge: 'rgb(96,62,14)',
+  bananaStem: 'rgb(124,104,40)',
   shieldRing: 'rgb(95,211,255)',
   shieldFill: 'rgba(95,211,255,0.18)',
   boostGlow: 'rgba(255,200,60,0.35)',
@@ -855,25 +858,60 @@ function underBridge(track: TrackGeometry, s: number): boolean {
   );
 }
 
-/** A banana: a yellow crescent across its lane, with dark tips. */
+/**
+ * Banana size: its middle line follows an arc of `radius` over `span` radians, it is `thickness` wide at its widest,
+ * and its stem goes on `stem` past the end.
+ */
+const BANANA = { radius: 20, span: 1.9, thickness: 10, stem: 6 } as const;
+
+const smoothstep = (from: number, to: number, x: number) => {
+  const t = Math.min(Math.max((x - from) / (to - from), 0), 1);
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * A banana (GDD §13), seen from above: a thick curved fruit lying across its lane, blunt at the stem end and narrowing
+ * to a dark nub at the other, shaded along its inner curve and lit along its back.
+ */
 function bananaShape(track: TrackGeometry, banana: SceneBanana): Shape {
   const pose = poseAt(track, banana.s, banana.lane);
-  const outer: number[] = [];
-  const inner: number[] = [];
-  for (let i = 0; i <= 8; i += 1) {
-    const angle = -1.1 + (2.2 * i) / 8;
-    outer.push(Math.cos(angle) * 11 - 6, Math.sin(angle) * 11);
-    inner.push(Math.cos(angle) * 6 - 3, Math.sin(angle) * 8);
-  }
-  const points = [...outer];
-  for (let i = inner.length - 2; i >= 0; i -= 2) points.push(inner[i] ?? 0, inner[i + 1] ?? 0);
-  const tip = (index: number) => ({
-    kind: 'circle' as const,
-    x: outer[index] ?? 0,
-    y: outer[index + 1] ?? 0,
-    r: 1.8,
-    fill: COLORS.bananaEdge,
-  });
+  const { radius, span, thickness, stem } = BANANA;
+  // The arc's centre sits behind the fruit, so the banana bows towards the direction of travel, centred on the pose.
+  const centre = (-radius * (1 + Math.cos(span / 2))) / 2;
+  const steps = 16;
+  /** Along the fruit, `t` from 0 (stem) to 1 (nub): the point at `side` (-1 inner edge … 1 back) of its width. */
+  const at = (t: number, side: number) => {
+    const angle = -span / 2 + span * t;
+    const half =
+      (thickness / 2) * (0.55 + 0.45 * smoothstep(0, 0.3, t)) * (1 - 0.8 * smoothstep(0.62, 1, t));
+    const r = radius + side * half;
+    return { x: centre + Math.cos(angle) * r, y: Math.sin(angle) * r };
+  };
+  /** A band of the fruit between two sides, as a closed outline. */
+  const band = (from: number, to: number, start = 0, finish = 1): number[] => {
+    const points: number[] = [];
+    for (let i = 0; i <= steps; i += 1) {
+      const p = at(start + ((finish - start) * i) / steps, to);
+      points.push(p.x, p.y);
+    }
+    for (let i = steps; i >= 0; i -= 1) {
+      const p = at(start + ((finish - start) * i) / steps, from);
+      points.push(p.x, p.y);
+    }
+    return points;
+  };
+  const line = (side: number, start: number, finish: number): number[] => {
+    const points: number[] = [];
+    for (let i = 0; i <= steps; i += 1) {
+      const p = at(start + ((finish - start) * i) / steps, side);
+      points.push(p.x, p.y);
+    }
+    return points;
+  };
+  // The stem goes on from the stem end along the curve.
+  const base = at(0, 0);
+  const tangent = { x: Math.sin(-span / 2), y: -Math.cos(-span / 2) };
+  const nub = at(1, 0);
   return {
     kind: 'group',
     x: pose.x,
@@ -882,14 +920,37 @@ function bananaShape(track: TrackGeometry, banana: SceneBanana): Shape {
     children: [
       {
         kind: 'polyline',
-        points,
+        points: [base.x, base.y, base.x + tangent.x * stem, base.y + tangent.y * stem],
+        closed: false,
+        stroke: { color: COLORS.bananaEdge, width: 5, cap: 'round' },
+      },
+      {
+        kind: 'polyline',
+        points: [base.x, base.y, base.x + tangent.x * stem, base.y + tangent.y * stem],
+        closed: false,
+        stroke: { color: COLORS.bananaStem, width: 2.6, cap: 'round' },
+      },
+      {
+        kind: 'polyline',
+        points: band(-1, 1),
         closed: true,
         fill: COLORS.banana,
-        stroke: { color: COLORS.bananaEdge, width: 1.5 },
+        stroke: { color: COLORS.bananaEdge, width: 1.4 },
         shadow: SHADOWS.car,
       },
-      tip(0),
-      tip(outer.length - 2),
+      {
+        kind: 'polyline',
+        points: band(-1, -0.25, 0.04, 0.96),
+        closed: true,
+        fill: COLORS.bananaShade,
+      },
+      {
+        kind: 'polyline',
+        points: line(0.45, 0.15, 0.7),
+        closed: false,
+        stroke: { color: COLORS.bananaLight, width: 1.8, cap: 'round' },
+      },
+      { kind: 'circle', x: nub.x, y: nub.y, r: 1.7, fill: COLORS.bananaEdge },
     ],
   };
 }

@@ -20,6 +20,7 @@ import {
   SHADOWS,
   buildScene,
   buildStaticScene,
+  CAR_LENGTH,
   countdownLights,
   deslotRuns,
   FLY_OFF_MS,
@@ -407,13 +408,12 @@ describe('scene', () => {
   });
 
   describe('power-ups', () => {
-    /** The groups of a layer whose first child is a filled polyline in banana yellow. */
+    /** The groups of a layer with a filled polyline in banana yellow. */
     const bananas = (shapes: readonly Shape[]) =>
       shapes.filter(
         (shape): shape is GroupShape =>
           shape.kind === 'group' &&
-          shape.children[0]?.kind === 'polyline' &&
-          shape.children[0].fill === COLORS.banana,
+          shape.children.some((child) => child.kind === 'polyline' && child.fill === COLORS.banana),
       );
     const circles = (shapes: readonly Shape[], fill: string) =>
       shapes.filter((shape) => shape.kind === 'circle' && shape.fill === fill);
@@ -430,6 +430,15 @@ describe('scene', () => {
       expect(banana?.x).toBeCloseTo(pose.x);
       expect(banana?.y).toBeCloseTo(pose.y);
       expect(banana?.angle).toBeCloseTo(pose.heading);
+      // Big enough to read on the big screen: about a car length across the lane, and a real thickness.
+      const body = banana?.children.find(
+        (child) => child.kind === 'polyline' && child.fill === COLORS.banana,
+      );
+      const points = body?.kind === 'polyline' ? body.points : [];
+      const xs = points.filter((_, index) => index % 2 === 0);
+      const ys = points.filter((_, index) => index % 2 === 1);
+      expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(CAR_LENGTH * 0.75);
+      expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(6);
     });
 
     it('puts a banana on the under pass below the bridge', () => {

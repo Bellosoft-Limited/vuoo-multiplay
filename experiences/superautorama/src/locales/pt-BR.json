@@ -305,6 +305,7 @@
   "superautorama.cupEditor.limits": "Uma copa tem de {min} a {max} etapas.",
   "superautorama.cupEditor.preview": "Etapa {number}: {track}",
   "superautorama.cupEditor.notCup": "Estas etapas só valem quando Pista é “Copa”. Escolha “Copa” em Pista, ou limpe as etapas para correr na pista escolhida lá.",
+  "superautorama.cupEditor.chooseCup": "Escolha “Copa” em Pista para definir as etapas de uma copa.",
   "superautorama.cupEditor.clear": "Limpar etapas",
   "superautorama.cupEditor.valid": {
     "one": "A copa está pronta: {count} etapa.",

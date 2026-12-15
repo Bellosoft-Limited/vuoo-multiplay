@@ -214,6 +214,17 @@ describe('cup editor', () => {
     expect(rows().map((row) => row.dataset.valid)).toEqual(['true', 'false', 'false']);
   });
 
+  it('shows only a hint while Track is not Cup, and the rounds once it is', () => {
+    const h = harness({ values: { trackPreset: 'classic', lanes: 5 } });
+    mount(h);
+    expect(q('superautorama-cup-idle')?.hidden).toBe(false);
+    expect(q('superautorama-cup-body')?.hidden).toBe(true);
+    expect(q('superautorama-cup-notice')?.hidden).toBe(true);
+    h.setValues({ trackPreset: 'cup', lanes: 5 });
+    expect(q('superautorama-cup-idle')?.hidden).toBe(true);
+    expect(q('superautorama-cup-body')?.hidden).toBe(false);
+  });
+
   it('says when the rounds are not used and clears them', () => {
     const h = harness({
       value: { rounds: [{ preset: 'rectangle' }, { preset: 'classic' }] },
@@ -221,6 +232,8 @@ describe('cup editor', () => {
     });
     mount(h);
     expect(q('superautorama-cup-notice')?.hidden).toBe(false);
+    // Rounds left in the field: the notice with Clear stands in for the hint.
+    expect(q('superautorama-cup-idle')?.hidden).toBe(true);
     h.setValues({ trackPreset: 'cup', lanes: 5 });
     expect(q('superautorama-cup-notice')?.hidden).toBe(true);
     h.setValues({ trackPreset: 'rectangle', lanes: 5 });
