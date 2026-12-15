@@ -22,7 +22,9 @@ import {
   type RaceEvent,
   type RaceSettings,
 } from './race.js';
+import { crashCrossing } from './crossing.js';
 import { buildTrack, type TrackGeometry } from './track.js';
+import { TRACK_PRESETS } from './tracks/index.js';
 
 /** A circle of control points: curvature about 1 / radius everywhere, so the curve limit is the same all round. */
 function circle(radius: number): TrackGeometry {
@@ -439,6 +441,101 @@ describe('deslot', () => {
       return car?.status === 'off';
     });
     expect(warned).toBe(true);
+  });
+});
+
+describe('flat crossings (GDD §6)', () => {
+  /**
+   * A race on `spec` with Ana and Bia flat out (600 px/s, 10 px a step) towards its crossing, one on each pass, timed
+   * to meet there when the crossing is flat.
+   */
+  function meeting(spec: (typeof TRACK_PRESETS)['figure8']) {
+    const track = buildTrack(spec, 5);
+    const flatTrack = buildTrack({ ...spec, flat: [0] }, 5);
+    const [crossing] = flatTrack.crossings;
+    if (!crossing) throw new Error('no crossing');
+    const r = createRace(
+      {
+        lanes: 5,
+        laps: 3,
+        difficulty: 1,
+        deslotPenaltyMs: 1000,
+        finish: 'first',
+        graceMs: 2000,
+        throttleMode: 'analog',
+        powerUps: false,
+        mode: 'laps',
+      },
+      track,
+    );
+    connectParticipant(r, ana);
+    connectParticipant(r, bia);
+    toGo(r);
+    const [a, b] = r.cars;
+    if (!a || !b) throw new Error('no cars');
+    // The lag between the two cars that makes them meet, found on the flat version of the track.
+    const start = { a: crossing.sUnder - 150, b: crossing.sOver - 150 };
+    const lag = Array.from({ length: 101 }, (_, i) => (i - 50) * 2).find((candidate) =>
+      Array.from({ length: 30 }, (_, step) => step).some((step) =>
+        crashCrossing(
+          flatTrack,
+          { lane: a.lane, from: start.a + step * 10, to: start.a + (step + 1) * 10 },
+          {
+            lane: b.lane,
+            from: start.b + candidate + step * 10,
+            to: start.b + candidate + (step + 1) * 10,
+          },
+        ),
+      ),
+    );
+    if (lag === undefined) throw new Error('the lanes never meet');
+    a.physics.s = start.a;
+    b.physics.s = start.b + lag;
+    for (const car of [a, b]) car.physics.v = 600;
+    throttle(r, ana, THROTTLE_MAX);
+    throttle(r, bia, THROTTLE_MAX);
+    return { r, a, b };
+  }
+
+  it('crashes both cars that meet at a flat crossing', () => {
+    const { r, a, b } = meeting(TRACK_PRESETS.figure8Flat);
+    const crashes = ofType(steps(r, 40), SUPERAUTORAMA_EVENTS.carDeslotted);
+    expect(crashes.map((event) => [event.payload.participantId, event.payload.cause])).toEqual([
+      ['p-ana', 'crash'],
+      ['p-bia', 'crash'],
+    ]);
+    expect(privateStateOf(r, 'p-ana')).toMatchObject({ status: 'off', offCause: 'crash' });
+    expect([a.physics.off, b.physics.off]).toEqual([true, true]);
+  });
+
+  it('lets the same cars through on the bridge', () => {
+    const { r } = meeting(TRACK_PRESETS.figure8);
+    expect(ofType(steps(r, 40), SUPERAUTORAMA_EVENTS.carDeslotted)).toEqual([]);
+  });
+
+  it('spares a shielded car, whose shield ends; the other still crashes', () => {
+    const { r, a, b } = meeting(TRACK_PRESETS.figure8Flat);
+    a.powerUps.shieldTicks = 300;
+    const crashes = ofType(steps(r, 40), SUPERAUTORAMA_EVENTS.carDeslotted);
+    expect(crashes.map((event) => event.payload.participantId)).toEqual(['p-bia']);
+    expect(a.physics.off).toBe(false);
+    expect(a.powerUps.shieldTicks).toBe(0);
+    expect(b.physics.off).toBe(true);
+  });
+
+  it('lets a car through whose phone dropped: it is not on the track for the others', () => {
+    const { r } = meeting(TRACK_PRESETS.figure8Flat);
+    disconnectParticipant(r, 'p-bia');
+    expect(ofType(steps(r, 40), SUPERAUTORAMA_EVENTS.carDeslotted)).toEqual([]);
+  });
+
+  it('puts both back on the track after the penalty without crashing them again', () => {
+    const { r } = meeting(TRACK_PRESETS.figure8Flat);
+    steps(r, 40);
+    throttle(r, ana, THROTTLE_MAX);
+    throttle(r, bia, THROTTLE_MAX);
+    const after = ofType(steps(r, 60 + 120), SUPERAUTORAMA_EVENTS.carDeslotted);
+    expect(after.filter((event) => event.payload.cause === 'crash')).toEqual([]);
   });
 });
 

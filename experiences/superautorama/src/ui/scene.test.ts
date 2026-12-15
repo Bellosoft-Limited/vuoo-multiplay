@@ -407,6 +407,29 @@ describe('scene', () => {
     );
   });
 
+  it('draws a flat crossing as a level junction: no bridge, and both cars on top', () => {
+    const flat = buildTrack({ ...FIGURE_EIGHT, flat: [0] }, 5);
+    const crossing = flat.crossings[0];
+    if (!crossing) throw new Error('no crossing');
+    expect(crossing.flat).toBe(true);
+    const statics = buildStaticScene(flat);
+    expect(statics.bridges.shapes).toHaveLength(0);
+    // Painted as a yellow box on the road, which a crossing with a bridge does not have.
+    const painted = (shapes: readonly Shape[]) =>
+      shapes.filter(
+        (shape) => shape.kind === 'polyline' && shape.stroke?.color === COLORS.junction,
+      );
+    expect(painted(statics.road.shapes).length).toBeGreaterThan(0);
+    expect(painted(buildStaticScene(buildTrack(FIGURE_EIGHT, 5)).road.shapes)).toHaveLength(0);
+    const scene = buildScene(statics, {
+      cars: [car(0, crossing.sUnder), car(1, crossing.sOver)],
+      timeMs: 0,
+      lights: null,
+    });
+    expect(carBodies(layer(scene.layers, 'carsUnder').shapes)).toHaveLength(0);
+    expect(carBodies(layer(scene.layers, 'cars').shapes)).toHaveLength(2);
+  });
+
   describe('power-ups', () => {
     /** The groups of a layer with a filled polyline in banana yellow. */
     const bananas = (shapes: readonly Shape[]) =>

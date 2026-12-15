@@ -56,7 +56,7 @@ export function defineSuperautorama(options: SuperautoramaOptions = {}) {
     manifest: {
       key: 'vuoo.superautorama',
       name: 'Super Autorama',
-      version: '0.4.0',
+      version: '0.5.0',
       sdkVersion: SDK_VERSION,
       locales: ['pt-BR', 'en-GB'],
       catalog: {

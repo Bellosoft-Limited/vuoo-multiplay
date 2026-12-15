@@ -180,7 +180,9 @@ Lane `i` is offset from the centre line by `(i − (lanes − 1) / 2) × LANE_SP
 - 4–64 points; the whole track, with its width, inside the 1600 × 900 space with a margin;
 - the radius of curvature never below half the track width plus a margin (lanes must not fold);
 - parts of the track that are not a crossover never closer than the track width;
-- crossovers at an angle of at least 30°, on a part with low curvature, away from the start/finish line;
+- crossovers at an angle of at least 30°, on a part with low curvature, away from the start/finish line; at most
+  `MAX_CROSSINGS` (2) of them;
+- every crossing that `flat` names exists on the track (`FLAT_MISSING`);
 - a minimum lap length, so a track cannot be trivially short, and a maximum one (checked on the control points
   before anything is built), so a crafted track cannot make validation expensive.
 
@@ -190,9 +192,19 @@ without saying which rule failed. The track editor says why while the track is d
 editor phrases it in the creator's language and marks those places on the preview. The English `message` of an
 issue is a diagnostic for developers.
 
-**Crossovers.** A track may cross itself (a bridge). Crossings are detected from the geometry; the segment that
-comes later in point order goes over. The bridge is drawn on top with a shadow. There is no collision and no flat
-crossing.
+**Crossovers.** A track may cross itself. Crossings are detected from the geometry and numbered from 0, in the order
+the race first reaches them. Each one is a bridge unless the track's `flat` list names it:
+
+- **Bridge.** The pass that comes later in point order goes over. The deck is drawn on top with a shadow, and cars on
+  the two passes never touch.
+- **Flat crossing.** Both passes meet on the ground. It is drawn as a yellow criss-cross box with the slots of both
+  passes running through it. Two cars on different passes that come within `CONTACT_DISTANCE` (22 px) of each other
+  inside the crossing both deslot (§5) with `cause: 'crash'`. Each flies off and serves the penalty, as after a
+  curve. Only cars racing on the track (`run`) and connected can crash. Contact is measured on the two cars' moves
+  during the step (`rules/crossing.ts`), so two fast cars cannot jump through each other. Two cars that are already
+  touching when a step starts, such as two cars back on the track after a crash, do not crash again. A running
+  shield (§13) takes the crash for its car and ends; the other car still deslots. Cars on the same pass run side by
+  side in their lanes and never crash.
 
 **Lanes.** Each lane shows its slot down the centre: a steel braid with a dark groove. Dashed white dividers run
 between the lanes.
@@ -205,15 +217,18 @@ has none, and a player sees where to lift and where to go flat out again. A kerb
 by `ui/scene.ts` from the geometry with a seed derived from the track, so every screen draws the same scenery. None
 of it is configured.
 
-**Presets.** Five built-in tracks in `rules/tracks/`, each validated by tests:
+**Presets.** Seven built-in tracks in `rules/tracks/`, each validated by tests. Every preset with a bridge has a
+`…Flat` version with the same points and a flat crossing instead:
 
-| Preset              | Character                                                  | Bridge |
-| ------------------- | ---------------------------------------------------------- | ------ |
-| `classic` (default) | The sketch's circuit: medium, a mix of bends and an S      | No     |
-| `rectangle` (named Rectangle) | For beginners: a rounded rectangle; a short lift before each of its four corners | No     |
-| `figure8`           | A figure eight crossing itself once                        | 1      |
-| `hairpins`          | Technical: tight hairpins and short straights; the hardest | No     |
-| `grandprix`         | Long and varied: fast sweepers, a chicane, one crossover   | 1      |
+| Preset              | Character                                                  | Crossing |
+| ------------------- | ---------------------------------------------------------- | -------- |
+| `classic` (default) | The sketch's circuit: medium, a mix of bends and an S      | None     |
+| `rectangle` (named Rectangle) | For beginners: a rounded rectangle; a short lift before each of its four corners | None     |
+| `figure8`           | A figure eight crossing itself once                        | 1 bridge |
+| `figure8Flat`       | `figure8` with a flat crossing                             | 1 flat   |
+| `hairpins`          | Technical: tight hairpins and short straights; the hardest | None     |
+| `grandprix`         | Long and varied: fast sweepers, a chicane, one crossover   | 1 bridge |
+| `grandprixFlat`     | `grandprix` with a flat crossing                           | 1 flat   |
 
 **Custom tracks.** With `trackPreset: 'custom'`, the `track` field is required. Researchers draw it in the track
 editor of the room-creation form; its value, which the form also shows as JSON, is:
@@ -247,7 +262,8 @@ editor of the room-creation form; its value, which the form also shows as JSON, 
 ```
 
 These are the `classic` preset's points (`src/rules/tracks/classic.ts`): the sketch's circuit scaled into
-1600 × 900, with the tight bends widened for five lanes; lap length about 3,600 px.
+1600 × 900, with the tight bends widened for five lanes; lap length about 3,600 px. A track with flat crossings
+also lists them by number, for example `"flat": [0]`. Without `flat`, every crossing is a bridge.
 
 **Track editor** (`ui/track-editor.ts`, the `track` editor of the `editors` entrypoint; SDK configuration field
 editors, ADR-0017). The form mounts it in place of the JSON input of `track`; a toggle of the form still shows the raw
@@ -271,7 +287,15 @@ JSON, to paste a value. It only helps to fill the field: the server validates th
   Reverse direction (same start point, opposite way). Choosing an entry of Start from draws it at once. Undo and Redo
   step through the last 100 changes of the drawing shown (a drag is one change); Ctrl+Z (Cmd+Z) and Ctrl+Y or
   Ctrl+Shift+Z do the same while the board has focus. Showing another track starts a new history.
-- **Saved tracks** (`ui/saved-tracks.ts`). Below the toolbar, a name and **Save track** keep the drawing in the
+- **Crossings.** On a drawn track, each crossing has a button on the grass beside it, labelled Bridge or Flat
+  (yellow when flat). Clicking it switches the crossing between the two. A line below the preview says what a flat
+  crossing does. Flat crossings follow their crossing through edits: after a change, each one moves to
+  the crossing nearest where it was, within 120 px (`CARRY_DISTANCE`), and is dropped when there is none. While the
+  drawing is too tight or tangled to find its crossings, the list stays as it is and the checks judge it. Switching
+  any crossing also drops a flat crossing the track no longer has. Start from copies a preset's or saved track's flat
+  crossings, and Undo and Redo include them.
+- **Saved tracks** (`ui/saved-tracks.ts`). Below the toolbar, a name and **Save track** keep the drawing (its points
+  and flat crossings) in the
   browser's local storage under that name (saving an existing name replaces it, after a confirmation in the editor);
   **Delete saved track** removes the saved track of that name. Saved tracks appear in Start from and in the cup
   editor's track lists, by name, sorted. They are the creator's own, in that browser only: the server never sees
@@ -295,17 +319,19 @@ JSON, to paste a value. It only helps to fill the field: the server validates th
   goes (with a dashed line from where it was, or from its neighbours when it is new) and a green cross on each
   point to remove. The status describes the suggestion in whole sentences, and **Apply suggestion** applies all of
   it. When nothing helps, the editor says so.
-- **Value.** Every edit sets the field to `{ "points": [[x, y], …] }` (a drag sets it when it ends); with no points
-  the field is empty.
+- **Value.** Every edit sets the field to `{ "points": [[x, y], …] }`, plus `"flat": [index, …]` when a crossing is
+  flat. A drag sets it when it ends. With no points the field is empty.
 
 **Cup editor** (`ui/cup-editor.ts`, the `cup` editor of the `editors` entrypoint). The rounds of a cup (§14) in race
-order, one row each: its number, a track list (the five presets, the saved tracks and **Draw a new track**), and
+order, one row each: its number, a track list (the seven presets, the saved tracks and **Draw a new track**), and
 buttons to move it up or down and remove it; **Add round** adds a copy of the last round. A cup has 2–8 rounds. The
 selected row's track is previewed below with the same drawing board as the track editor: read-only for a preset,
 editable for a drawn track, whose row then also has a name field (1–40 characters, shown on the big screen). A saved
-track chosen in a row is copied into the round with its name, and from then on it is that round's own drawing. The
+track chosen in a row is copied into the round with its name and flat crossings, and from then on it is that round's
+own drawing. The
 editor checks every drawn round with `validateTrack` for the form's `lanes` and lists the issues by round. The value
-is `{ "rounds": [{ "preset": "rectangle" }, { "name": "…", "points": [[x, y], …] }, …] }`. While Track is not Cup the
+is `{ "rounds": [{ "preset": "rectangle" }, { "name": "…", "points": [[x, y], …] }, …] }`, and a drawn round with a
+flat crossing adds `"flat": [index, …]`. While Track is not Cup the
 editor shows only a line saying to choose Cup in Track; rounds left in the field then show instead the notice that
 they are used only with Cup, with a Clear rounds button.
 
@@ -377,7 +403,7 @@ The background is the player's car colour. It shows:
 | Lobby, track full  | Waiting for a free lane                           |
 | Countdown          | The lights, mirrored; the trigger is already live |
 | Racing             | The trigger (or slider), lap x/N, position, and the power-up button (§13) |
-| Deslotted          | The penalty counting down; vibration on entry; "Banana!" when one did it  |
+| Deslotted          | The penalty counting down; vibration on entry; "Banana!" or "Crash!" (a flat crossing, §6) when one did it |
 | Finished / DNF     | Position and race time, until the lobby returns; in a cup, the points scored |
 | Out (§15)          | "Eliminated", the position and the lap it went out on, until the lobby returns |
 | Podium (cup)       | The player's cup position and points               |
@@ -406,9 +432,9 @@ every one exists in both locales.
 
 | Field             | Form input | Default    | Range / values                                                                   |
 | ----------------- | ---------- | ---------- | -------------------------------------------------------------------------------- |
-| `trackPreset`     | enum       | `classic`  | `classic`, `rectangle`, `figure8`, `hairpins`, `grandprix`, `custom`, `cup`           |
-| `track`           | track editor (§6), JSON as fallback | — | `{ "points": [[x, y], …] }`; required if, and only if, `trackPreset` is `custom` |
-| `cup`             | cup editor (§6), JSON as fallback | — | `{ "rounds": [round, …] }`, 2–8 rounds, each `{ "preset": <preset> }` or `{ "name": 1–40 characters, "points": [[x, y], …] }`; required if, and only if, `trackPreset` is `cup` |
+| `trackPreset`     | enum       | `classic`  | `classic`, `rectangle`, `figure8`, `figure8Flat`, `hairpins`, `grandprix`, `grandprixFlat`, `custom`, `cup` |
+| `track`           | track editor (§6), JSON as fallback | — | `{ "points": [[x, y], …], "flat"?: [index, …] }` (`flat`: distinct crossing numbers 0–1); required if, and only if, `trackPreset` is `custom` |
+| `cup`             | cup editor (§6), JSON as fallback | — | `{ "rounds": [round, …] }`, 2–8 rounds, each `{ "preset": <preset> }` or `{ "name": 1–40 characters, "points": [[x, y], …], "flat"?: [index, …] }`; required if, and only if, `trackPreset` is `cup` |
 | `lanes`           | integer    | 5          | 1–5                                                                              |
 | `mode`            | enum       | `laps`     | `laps`, `elimination` (§15; ignores `laps`, `finish` and `graceMs`)              |
 | `laps`            | integer    | 7 (see O1) | 1–20                                                                             |
@@ -437,7 +463,7 @@ participant limit and every room seats 5. `min` is information only: a race star
 | `superautorama.race.abort`    | command (host action) | host        | `{}`                                                                                          |
 | `superautorama.cup.end`       | command (host action) | host        | `{}`                                                                                          |
 | `superautorama.race.started`  | event                 | —           | `{ raceId, round \| null, lanes: [{ participantId, lane }] }`                                 |
-| `superautorama.car.deslotted` | event                 | —           | `{ raceId, participantId, lane, lap, s, cause: 'curve' \| 'banana' }`                         |
+| `superautorama.car.deslotted` | event                 | —           | `{ raceId, participantId, lane, lap, s, cause: 'curve' \| 'banana' \| 'crash' }`              |
 | `superautorama.car.eliminated` | event                | —           | `{ raceId, participantId, lane, lap, position }` (§15)                                        |
 | `superautorama.powerup.awarded` | event               | —           | `{ raceId, participantId, lane, powerUp }`                                                    |
 | `superautorama.powerup.used`  | event                 | —           | `{ raceId, participantId, lane, powerUp, targetLane \| null }`                                |
@@ -483,7 +509,8 @@ experiences/superautorama/src/
 ├── assets/icon.svg
 ├── rules/                   # pure: no timers, DOM or I/O
 │   ├── track.ts             # spline, arc-length table, curvature, crossings, validation
-│   ├── tracks/              # the five presets
+│   ├── tracks/              # the seven presets
+│   ├── crossing.ts          # crashes at flat crossings (§6)
 │   ├── physics.ts           # one 60 Hz step: speed, limit, deslot, laps
 │   ├── powerups.ts          # power-up draw, effects and bananas (§13)
 │   ├── cup.ts               # cup points, standings and their order (§14)
@@ -553,7 +580,8 @@ race and seeded by the server when the room opens, so the rules stay determinist
 **Using.** The player taps the power-up button on the phone (§4) while racing and on the track (`run`). The
 power-up is spent and its effect starts at once:
 
-- **Shield** (6 s): the next banana the car reaches is removed without effect, and the shield ends.
+- **Shield** (6 s): the next banana the car reaches is removed without effect, or the next crash at a flat crossing
+  (§6) leaves the car on the track; either way the shield ends.
 - **Banana**: thrown at the nearest car strictly ahead that is still racing (`run` or `off`); among cars level
   there, the race's generator picks one, so no lane is the usual target. It lands on
   that car's lane, 600 px ahead of it (one second at `vMax`), and stays there until that car reaches it. Lanes hold
@@ -661,7 +689,8 @@ A race mode for "last one standing": the room turns it on with `mode: 'eliminati
 - [ ] `finish` `first`, `grace` and `all` end the race as specified; disconnected cars do not block `all`.
 - [ ] Abort race returns to the lobby from countdown and racing.
 - [ ] Results and the room leaderboard show colour, nickname and times.
-- [ ] All five presets render, including bridges on `figure8` and `grandprix`; an invalid `custom` track is refused
+- [ ] All seven presets render, including bridges on `figure8` and `grandprix` and the flat crossing of their
+      `…Flat` versions; an invalid `custom` track is refused
       at room creation.
 - [ ] The track editor draws a custom track in the room-creation form (add, drag, delete, start from a preset,
       reverse, undo and redo) with points in the order they were added, shows why a track is invalid in both locales, suggests a
@@ -715,3 +744,13 @@ A race mode for "last one standing": the room turns it on with `mode: 'eliminati
 - [ ] A player who leaves, or whose phone loses its connection, never stalls the race.
 - [ ] In a cup, every round is an elimination race scored by that ranking.
 - [ ] A `laps` room races exactly as before.
+
+### Flat crossings
+
+- [ ] `figure8Flat` and `grandprixFlat` race on the same tracks as `figure8` and `grandprix`, with a yellow box
+      instead of the bridge.
+- [ ] Two cars that meet at a flat crossing both fly off and serve the penalty; their phones say "Crash!". A running
+      shield keeps its car on the track and ends.
+- [ ] Cars that pass the crossing apart, or on a bridge, never crash.
+- [ ] The track editor switches each crossing of a drawn track between a bridge and a flat crossing with its button,
+      keeps the choice through edits, saved tracks and cup rounds, and the room races on it.

@@ -5,6 +5,7 @@ import type { Locale } from '@vuoo/i18n';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { catalogs } from '../catalogs.js';
+import { TRACK_PRESETS } from '../rules/tracks/index.js';
 import { mountCupEditor } from './cup-editor.js';
 import { editors } from './editors.js';
 import type { Renderer } from './renderer.js';
@@ -159,6 +160,36 @@ describe('cup editor', () => {
       ],
     });
     expect(q('superautorama-cup-caption')?.textContent).toBe('Round 1: Track 1');
+  });
+
+  it('keeps the flat crossings of a drawn round: from the field, a saved track and the crossing button', async () => {
+    const eight = TRACK_PRESETS.figure8.points.map(([x, y]): [number, number] => [x, y]);
+    createSavedTrackStore(window, 'en-GB').save('Crash eight', eight, [0]);
+    const h = harness({
+      value: { rounds: [{ preset: 'rectangle' }, { name: 'Eight', points: eight, flat: [0] }] },
+    });
+    mount(h);
+    choose(0, 'saved:Crash eight');
+    expect(h.changes.at(-1)).toEqual({
+      rounds: [
+        { name: 'Crash eight', points: eight, flat: [0] },
+        { name: 'Eight', points: eight, flat: [0] },
+      ],
+    });
+    // Round 2 is shown with its crossing flat; its button sets it back to a bridge.
+    rows()[1]
+      ?.querySelector('.sa-cup-number')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const mark = q('superautorama-editor-crossing');
+    expect(mark?.getAttribute('aria-pressed')).toBe('true');
+    mark?.click();
+    expect(h.changes.at(-1)).toEqual({
+      rounds: [
+        { name: 'Crash eight', points: eight, flat: [0] },
+        { name: 'Eight', points: eight },
+      ],
+    });
   });
 
   it('moves and removes rounds', () => {

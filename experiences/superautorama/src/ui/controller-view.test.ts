@@ -365,6 +365,15 @@ describe('phone screen', () => {
       expect(text()).toContain('Tip: lift when a banana is on your lane');
     });
 
+    it('says so when the car crashed into another at a flat crossing', () => {
+      const game = harness(RACING.priv, RACING.pub);
+      mountSuperautoramaController(document.body, game.context);
+      game.update({ ...RACING.priv, status: 'off', penaltyTicks: 120, offCause: 'crash' });
+      expect(text()).toContain('Crash!');
+      expect(text()).toContain('Tip: at a flat crossing, two cars that meet both fly off');
+      expect(text()).not.toContain('Banana!');
+    });
+
     it('speaks pt-BR', () => {
       mountSuperautoramaController(
         document.body,

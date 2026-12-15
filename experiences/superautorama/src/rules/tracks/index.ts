@@ -1,5 +1,6 @@
 // Built-in tracks (GDD §6, "Presets"). Each preset is a control-point list in the 1600 × 900 space and must pass
-// `validateTrack` at 5 lanes (checked by `tracks.test.ts`).
+// `validateTrack` at 5 lanes (checked by `tracks.test.ts`). A preset with bridges also comes with every crossing
+// flat (`…Flat`): the same layout, where cars that meet at a crossing crash.
 import type { CupRound, TrackChoice, TrackPresetName } from '../../contracts.js';
 import type { TrackSpec } from '../track.js';
 
@@ -13,8 +14,10 @@ export const TRACK_PRESETS: Readonly<Record<TrackPresetName, TrackSpec>> = {
   classic,
   rectangle: rectangle,
   figure8,
+  figure8Flat: { ...figure8, flat: [0] },
   hairpins,
   grandprix,
+  grandprixFlat: { ...grandprix, flat: [0] },
 };
 
 /** A track a room races on: its points and what names it on the screens (a preset, or a drawn track's name). */
@@ -45,7 +48,13 @@ export function resolveRoomTracks(configuration: {
     return configuration.cup.rounds.map((round) =>
       'preset' in round
         ? { spec: TRACK_PRESETS[round.preset], preset: round.preset, name: null }
-        : { spec: { points: round.points }, preset: null, name: round.name },
+        : {
+            spec: round.flat
+              ? { points: round.points, flat: round.flat }
+              : { points: round.points },
+            preset: null,
+            name: round.name,
+          },
     );
   }
   return [{ spec: TRACK_PRESETS[choice], preset: choice, name: null }];

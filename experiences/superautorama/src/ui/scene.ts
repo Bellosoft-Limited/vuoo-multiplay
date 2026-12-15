@@ -13,6 +13,7 @@ import {
   poseAt,
   sampleAt,
   wrapS,
+  type TrackCrossing,
   type TrackGeometry,
   type TrackSpec,
 } from '../rules/track.js';
@@ -137,6 +138,8 @@ export const COLORS = {
   braid: 'rgb(150,154,160)',
   slot: 'rgb(16,16,18)',
   rail: 'rgb(132,137,146)',
+  /** The box painted on a flat crossing, where cars from both passes can crash. */
+  junction: 'rgb(250,200,20)',
   checkerDark: 'rgb(20,20,20)',
   checkerLight: 'rgb(250,250,250)',
   tyre: 'rgb(214,40,40)',
@@ -503,8 +506,86 @@ function roadLayer(track: TrackGeometry, kerbs: readonly CurveRun[]): Layer {
   ];
   for (const run of kerbs) shapes.push(...kerbStripes(track, run.from, run.to));
   shapes.push(...surfaceShapes(track.lanes, width, loop, true, 'round'));
+  for (const crossing of track.crossings)
+    if (crossing.flat) shapes.push(...junctionShapes(track, crossing));
   shapes.push(checkeredLine(track));
   return { name: 'track', shapes, static: true };
+}
+
+/** Gap between the lines of the box on a flat crossing. */
+const JUNCTION_HATCH = 34;
+
+/**
+ * A flat crossing: the square where both passes overlap is cleared of lane dividers and painted as a yellow
+ * criss-cross box, the road marking for "do not stop here", with the slots of both passes running through it. In
+ * the crossing's own coordinates (`u` along the under pass, `v` along the over pass) the overlap is the square
+ * |u|, |v| ≤ halfWidth / sin(angle).
+ */
+function junctionShapes(track: TrackGeometry, crossing: TrackCrossing): Shape[] {
+  const sin = Math.max(Math.sin(crossing.angle), 0.2);
+  const k = track.halfWidth / sin;
+  const tangent = (s: number) => {
+    const sample = sampleAt(track, s);
+    return { x: sample.ny, y: -sample.nx };
+  };
+  const a = tangent(crossing.sUnder);
+  const b = tangent(crossing.sOver);
+  const at = (u: number, v: number) => [
+    crossing.x + a.x * u + b.x * v,
+    crossing.y + a.y * u + b.y * v,
+  ];
+  const line = (points: number[], width: number): Shape => ({
+    kind: 'polyline',
+    points,
+    closed: false,
+    stroke: { color: COLORS.junction, width, cap: 'butt' },
+  });
+  const shapes: Shape[] = [
+    {
+      kind: 'polyline',
+      points: [...at(-k, -k), ...at(k, -k), ...at(k, k), ...at(-k, k)],
+      closed: true,
+      fill: COLORS.asphalt,
+    },
+  ];
+  // Diagonals u ± v = c, each cut to the square.
+  const count = Math.max(1, Math.round((2 * k) / JUNCTION_HATCH));
+  for (let i = -count; i <= count; i++) {
+    const c = (i * 2 * k) / (2 * count);
+    const lo = Math.max(-k, c - k);
+    const hi = Math.min(k, c + k);
+    if (hi - lo < 1) continue;
+    shapes.push(line([...at(lo, c - lo), ...at(hi, c - hi)], 2));
+    shapes.push(line([...at(lo, lo - c), ...at(hi, hi - c)], 2));
+  }
+  shapes.push({
+    kind: 'polyline',
+    points: [...at(-k, -k), ...at(k, -k), ...at(k, k), ...at(-k, k)],
+    closed: true,
+    stroke: { color: COLORS.junction, width: 4, cap: 'butt' },
+  });
+  // The slots run on through the box: span enough of each pass to cross the whole square.
+  const reach = k * (1 + Math.abs(Math.cos(crossing.angle))) + 4;
+  for (const s of [crossing.sUnder, crossing.sOver]) {
+    for (let lane = 0; lane < track.lanes; lane++) {
+      const points = offsetSpan(track, s - reach, s + reach, laneOffset(track.lanes, lane));
+      shapes.push(
+        {
+          kind: 'polyline',
+          points,
+          closed: false,
+          stroke: { color: COLORS.braid, width: BRAID_WIDTH, cap: 'butt' },
+        },
+        {
+          kind: 'polyline',
+          points,
+          closed: false,
+          stroke: { color: COLORS.slot, width: SLOT_WIDTH, cap: 'butt' },
+        },
+      );
+    }
+  }
+  return shapes;
 }
 
 /**
@@ -569,6 +650,8 @@ function bridgesLayer(track: TrackGeometry, kerbs: readonly CurveRun[]): Layer {
   const width = track.halfWidth * 2;
   const shapes: Shape[] = [];
   for (const crossing of track.crossings) {
+    // A flat crossing is a level junction: the road layer already draws both passes on the ground.
+    if (crossing.flat) continue;
     const half = bridgeHalfSpan(track, crossing.angle);
     const from = crossing.sOver - half;
     const to = crossing.sOver + half;
@@ -849,12 +932,13 @@ export function resolveCar(track: TrackGeometry, car: SceneCar, timeMs: number):
   };
 }
 
-/** Whether something at `s` on the track is on the under pass of a crossing, so a bridge covers it. */
+/** Whether something at `s` on the track is on the under pass of a bridge, so the bridge covers it. */
 function underBridge(track: TrackGeometry, s: number): boolean {
   return track.crossings.some(
     (crossing) =>
+      !crossing.flat &&
       Math.abs(arcDistance(track, s, crossing.sUnder)) <
-      bridgeHalfSpan(track, crossing.angle) + CAR_LENGTH / 2,
+        bridgeHalfSpan(track, crossing.angle) + CAR_LENGTH / 2,
   );
 }
 

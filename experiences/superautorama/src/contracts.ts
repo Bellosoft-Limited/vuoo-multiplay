@@ -12,13 +12,18 @@ import { z } from 'zod';
 /** The virtual space every track lives in (GDD §6); screens scale it to fit. */
 export const TRACK_SPACE = { width: 1600, height: 900 } as const;
 
-/** Built-in tracks; their layouts are in `rules/tracks/`. */
+/**
+ * Built-in tracks; their layouts are in `rules/tracks/`. Each track with a bridge also comes with its crossings flat
+ * (`…Flat`), where cars that meet crash (GDD §6).
+ */
 export const TRACK_PRESET_NAMES = [
   'classic',
   'rectangle',
   'figure8',
+  'figure8Flat',
   'hairpins',
   'grandprix',
+  'grandprixFlat',
 ] as const;
 export type TrackPresetName = (typeof TRACK_PRESET_NAMES)[number];
 
@@ -34,8 +39,10 @@ export const MAX_LANES = 5;
 /** Power-ups (GDD §13), when the room turns them on. */
 export const POWER_UPS = ['shield', 'banana', 'boost'] as const;
 export type PowerUp = (typeof POWER_UPS)[number];
-/** Why a car left the slot: too fast in a curve, or a banana (GDD §5, §13). */
-export const DESLOT_CAUSES = ['curve', 'banana'] as const;
+/** Why a car left the slot: too fast in a curve, a banana, or another car met at a flat crossing (GDD §5, §6, §13). */
+export const DESLOT_CAUSES = ['curve', 'banana', 'crash'] as const;
+/** Most times a track may cross itself (GDD §6). */
+export const MAX_CROSSINGS = 2;
 export type DeslotCause = (typeof DESLOT_CAUSES)[number];
 
 const trackPointsSchema = z
@@ -45,7 +52,25 @@ const trackPointsSchema = z
   .min(4)
   .max(64);
 
-export const trackSpecSchema = z.strictObject({ points: trackPointsSchema });
+/**
+ * The crossings of a track that are flat instead of bridges (GDD §6): indexes into its crossings in race order (by the
+ * distance of their first pass from the start line). A flat crossing the track does not have is refused by
+ * `validateTrack`.
+ */
+const trackFlatSchema = z
+  .array(
+    z
+      .int()
+      .min(0)
+      .max(MAX_CROSSINGS - 1),
+  )
+  .max(MAX_CROSSINGS)
+  .refine((indexes) => new Set(indexes).size === indexes.length, 'Each crossing at most once.');
+
+export const trackSpecSchema = z.strictObject({
+  points: trackPointsSchema,
+  flat: trackFlatSchema.optional(),
+});
 
 /** Rounds of a cup (GDD §14). */
 export const CUP_ROUNDS = { min: 2, max: 8 } as const;
@@ -61,7 +86,11 @@ export const trackNameSchema = z
 /** One round of a cup: a preset, or a drawn track with the name the big screen shows. */
 export const cupRoundSchema = z.union([
   z.strictObject({ preset: z.enum(TRACK_PRESET_NAMES) }),
-  z.strictObject({ name: trackNameSchema, points: trackPointsSchema }),
+  z.strictObject({
+    name: trackNameSchema,
+    points: trackPointsSchema,
+    flat: trackFlatSchema.optional(),
+  }),
 ]);
 export type CupRound = z.infer<typeof cupRoundSchema>;
 

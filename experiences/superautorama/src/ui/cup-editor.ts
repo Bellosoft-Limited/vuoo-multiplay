@@ -103,10 +103,10 @@ export function mountCupEditor(
     createRenderer,
     lanes: () => lanesOf(context.getValues()),
     difficulty: () => difficultyOf(context.getValues()),
-    onPoints(points) {
+    onTrack(points, flat) {
       const round = selected === null ? undefined : rounds[selected];
       if (selected === null || round?.kind !== 'drawn') return;
-      replace(selected, { ...round, points });
+      replace(selected, { ...round, points, flat });
     },
     onName(name) {
       const round = selected === null ? undefined : rounds[selected];
@@ -128,10 +128,10 @@ export function mountCupEditor(
   function issuesOf(round: EditorRound): TrackIssue[] {
     if (round.kind === 'preset') return [];
     const lanes = lanesOf(context.getValues());
-    const key = JSON.stringify([round.points, lanes]);
+    const key = JSON.stringify([round.points, round.flat, lanes]);
     let issues = checks.get(key);
     if (!issues) {
-      issues = validateTrack({ points: round.points }, lanes);
+      issues = validateTrack({ points: round.points, flat: round.flat }, lanes);
       if (checks.size > 64) checks.clear();
       checks.set(key, issues);
     }
@@ -289,7 +289,7 @@ export function mountCupEditor(
   function boardTrack(round: EditorRound): BoardTrack {
     return round.kind === 'preset'
       ? { kind: 'preset', preset: round.preset }
-      : { kind: 'drawn', points: round.points, name: round.name };
+      : { kind: 'drawn', points: round.points, flat: round.flat, name: round.name };
   }
 
   /** The selected row and the board, without rebuilding the rows (a click in a row must reach its target). */
@@ -426,12 +426,20 @@ export function mountCupEditor(
         }
       } else if (value.startsWith(SAVED_PREFIX)) {
         const track = saved.find(value.slice(SAVED_PREFIX.length));
-        if (track) round = { kind: 'drawn', name: track.name, points: [...track.points] };
+        if (track) {
+          round = {
+            kind: 'drawn',
+            name: track.name,
+            points: [...track.points],
+            flat: [...track.flat],
+          };
+        }
       } else if (value === NEW) {
         round = {
           kind: 'drawn',
           name: t('superautorama.cupEditor.defaultName', { number: index + 1 }),
           points: [],
+          flat: [],
         };
       }
       if (!round) return;

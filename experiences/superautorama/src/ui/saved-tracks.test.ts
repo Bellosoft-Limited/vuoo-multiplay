@@ -72,14 +72,18 @@ describe('saved tracks', () => {
     expect(
       parseSavedTracks(
         JSON.stringify([
-          { name: 'Good', points: [[10.4, 20.6]] },
+          { name: 'Good', points: [[10.4, 20.6]], flat: [1, 0, 9] },
           { name: '', points: [[1, 2]] },
           { name: 'Outside', points: [[5000, 2]] },
           { name: 'Good', points: [[3, 4]] },
+          { name: 'Odd flat', points: [[3, 4]], flat: 'yes' },
           'nope',
         ]),
       ),
-    ).toEqual([{ name: 'Good', points: [[10, 21]] }]);
+    ).toEqual([
+      { name: 'Good', points: [[10, 21]], flat: [0, 1] },
+      { name: 'Odd flat', points: [[3, 4]], flat: [] },
+    ]);
     window.localStorage.setItem(SAVED_TRACKS_KEY, '[[[');
     expect(createSavedTrackStore(window, 'en-GB').list()).toEqual([]);
   });
