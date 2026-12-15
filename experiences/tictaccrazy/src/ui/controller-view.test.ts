@@ -1,11 +1,16 @@
 // @vitest-environment happy-dom
-import type { ExperienceUiContext, ExperienceUiSnapshot } from '@vuoo/experience-sdk/client';
+import type {
+  ExperienceUiCommandResult,
+  ExperienceUiContext,
+  ExperienceUiSnapshot,
+} from '@vuoo/experience-sdk/client';
 import { createTestTranslator } from '@vuoo/experience-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { catalogs } from '../catalogs.js';
 import type { GamePrivateState, GamePublicState } from '../contracts.js';
 import { mountGameController } from './controller-view.js';
+import { CSS } from './styles.js';
 
 type Context = ExperienceUiContext<GamePublicState, GamePrivateState>;
 
@@ -103,6 +108,9 @@ const button = (text: string) =>
 const edgeButtons = () => [...document.querySelectorAll<HTMLButtonElement>('button[data-edge]')];
 
 afterEach(() => {
+  // A confirmation left open by a test keeps a capturing key handler on the document that swallows every key: Escape
+  // closes it, so the next test starts with the keys reaching the game.
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
   document.body.replaceChildren();
   localStorage.clear();
 });
@@ -162,7 +170,7 @@ describe('lobby', () => {
     update({ publicState: lobby({ startRefusal: 'UNBALANCED_SIDES' }) });
     expect(document.body.textContent).toContain('Both sides need the same number of players.');
     update({ publicState: lobby({ startRefusal: null }) });
-    expect(document.body.textContent).toContain('Ready. The host can start.');
+    expect(document.body.textContent).toContain('All set!');
   });
 });
 
@@ -1155,9 +1163,9 @@ describe('lobby layout', () => {
     const { context } = harness(player, lobby(), hostPrivate);
     mountGameController(document.body, context);
     expect(panel('Teams')?.querySelectorAll('.vm-side')).toHaveLength(2);
-    expect(panel('Settings')?.textContent).toContain('Game type');
-    expect(panel('Settings')?.textContent).toContain('Board size');
-    expect(panel('Settings')?.querySelector('.vm-side')).toBeNull();
+    expect(panel('Match settings')?.textContent).toContain('Game type');
+    expect(panel('Match settings')?.textContent).toContain('Board size');
+    expect(panel('Match settings')?.querySelector('.vm-side')).toBeNull();
   });
 
   it('explains the picked option of each setting and follows the pick', () => {
@@ -1191,7 +1199,7 @@ describe('lobby layout', () => {
   it('gives the host a filled start button and tells the others to wait for the host', () => {
     const host = harness(player, lobby({ startRefusal: null }), hostPrivate);
     mountGameController(document.body, host.context);
-    expect(button('Start match')?.classList.contains('vm-btn-primary')).toBe(true);
+    expect(button('Start match')?.classList.contains('vm-btn-go')).toBe(true);
     expect(document.body.textContent).not.toContain('Waiting for the host to start');
 
     document.body.replaceChildren();
@@ -1385,6 +1393,11 @@ describe('move limit', () => {
     );
     expect(text()).toContain('The series ends in a draw!');
     expect(button('Next match')).toBeUndefined();
+    // A repeated position says why it is a draw.
+    mount(finished({ draw: true, endedBy: 'repetition' }));
+    expect(text()).toContain('Same position three times: it is a draw!');
+    mount(finished({ draw: true, endedBy: 'repetition', mode: 'bestOf3', series: open }));
+    expect(text()).toContain('Same position three times: draw! This match is played again.');
   });
 });
 
@@ -1395,7 +1408,7 @@ describe('fast turns', () => {
   const text = () => document.body.textContent;
   const timerNode = () => document.querySelector('[role="timer"]');
 
-  it('lets the game host pick fast turns, then 3, 5 or 8 seconds', () => {
+  it('lets the game host pick normal or fast turns, then 3, 5 or 8 seconds', () => {
     const { context, sendCommand, update } = harness(player, lobby(), hostPrivate);
     mountGameController(document.body, context);
     expect(button('Normal')?.getAttribute('aria-pressed')).toBe('true');
@@ -1416,8 +1429,8 @@ describe('fast turns', () => {
   it('shows the pick to the others without controls', () => {
     const { context } = harness(guest, lobby({ turnSeconds: 5 }), guestPrivate);
     mountGameController(document.body, context);
-    expect(text()).toContain('Fast, 5 s');
-    expect(button('Fast')).toBeUndefined();
+    expect(text()).toContain('5 s per move');
+    expect(button('8 s')).toBeUndefined();
     expect(button('3 s')).toBeUndefined();
   });
 
@@ -1666,6 +1679,71 @@ describe('sound effects', () => {
     expect(started).toEqual(['sine', 'sine', 'sine', 'sine', 'sine']);
   });
 
+  describe('countdown', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('ticks once for each of the last seconds of the move of the player of the turn', () => {
+      const { context } = harness(player, playing({ turnEndsInMs: 4_000 }), hostPrivate);
+      mountGameController(document.body, context);
+      // 4, 3, 2 and 1 seconds left: a tick each (four notes), then the two falling notes of the time up, once.
+      expect(started).toHaveLength(1);
+      vi.advanceTimersByTime(1_000);
+      expect(started).toHaveLength(2);
+      vi.advanceTimersByTime(3_000);
+      expect(started).toHaveLength(6);
+      vi.advanceTimersByTime(2_000);
+      expect(started).toHaveLength(6);
+    });
+
+    it('stays silent while there is time, for the others, and when muted', () => {
+      const long = harness(player, playing({ turnEndsInMs: 20_000 }), hostPrivate);
+      const stopLong = mountGameController(document.body, long.context);
+      vi.advanceTimersByTime(10_000);
+      expect(started).toEqual([]);
+      stopLong();
+
+      const other = harness(
+        { participantId: 'p-bia', isHost: false },
+        playing({ turnEndsInMs: 3_000 }),
+        { index: 1, side: 'O', host: false, hint: null },
+      );
+      const stopOther = mountGameController(document.body, other.context);
+      vi.advanceTimersByTime(3_000);
+      expect(started).toEqual([]);
+      stopOther();
+
+      localStorage.setItem('tictaccrazy.sound', 'false');
+      const muted = harness(player, playing({ turnEndsInMs: 3_000 }), hostPrivate);
+      mountGameController(document.body, muted.context);
+      vi.advanceTimersByTime(3_000);
+      expect(started).toEqual([]);
+    });
+
+    it('does not tick twice for a second when a state is published again in the same move', () => {
+      const { context, update } = harness(player, playing({ turnEndsInMs: 3_000 }), hostPrivate);
+      mountGameController(document.body, context);
+      expect(started).toHaveLength(1);
+      update({ publicState: playing({ turnEndsInMs: 3_000 }) });
+      expect(started).toHaveLength(1);
+    });
+
+    it('turns on from a higher number again for the next move', () => {
+      const { context, update } = harness(player, playing({ turnEndsInMs: 2_000 }), hostPrivate);
+      mountGameController(document.body, context);
+      vi.advanceTimersByTime(2_000);
+      const before = started.length;
+      update({ publicState: playing({ turnEndsInMs: 20_000 }) });
+      vi.advanceTimersByTime(19_000);
+      update({ publicState: playing({ turnEndsInMs: 2_000 }) });
+      expect(started.length).toBeGreaterThan(before);
+    });
+  });
+
   it('muting stops the sounds and is remembered in this browser', () => {
     const first = harness(player, playing(), hostPrivate);
     const unmount = mountGameController(document.body, first.context);
@@ -1751,7 +1829,7 @@ describe('ghost game', () => {
     mountGameController(document.body, context);
     expect(document.querySelectorAll('[data-cell]')).toHaveLength(9);
     expect(edgeButtons()).toHaveLength(0);
-    expect(text()).toContain('Each team keeps 3 marks; the oldest vanishes.');
+    expect(text()).toContain('Each team keeps 4 marks; the oldest vanishes.');
   });
 
   it('places the mark in the clicked empty cell, on my turn only', () => {
@@ -1911,16 +1989,17 @@ describe('quick reactions', () => {
   const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true, hint: null };
   const feed = () => [...document.querySelectorAll('.vm-reaction-chip')].map((n) => n.textContent);
 
-  it('offers the six reactions to a player and sends the one tapped, in the lobby and in a match', () => {
-    for (const state of [lobby(), playing()]) {
-      document.body.replaceChildren();
-      const { context, sendCommand } = harness(player, state, hostPrivate);
-      mountGameController(document.body, context);
-      const buttons = document.querySelectorAll<HTMLButtonElement>('[data-reaction]');
-      expect(buttons).toHaveLength(6);
-      document.querySelector<HTMLButtonElement>('[data-reaction="fire"]')?.click();
-      expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.reaction.send', { reaction: 'fire' });
-    }
+  it('offers the six reactions to a player in a match and sends the one tapped, but not in the lobby', () => {
+    const lobbyScreen = harness(player, lobby(), hostPrivate);
+    mountGameController(document.body, lobbyScreen.context);
+    expect(document.querySelector('[data-reaction]')).toBeNull();
+
+    document.body.replaceChildren();
+    const { context, sendCommand } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.querySelectorAll<HTMLButtonElement>('[data-reaction]')).toHaveLength(6);
+    document.querySelector<HTMLButtonElement>('[data-reaction="fire"]')?.click();
+    expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.reaction.send', { reaction: 'fire' });
   });
 
   it('shows no reaction bar to the screen of someone without a seat', () => {
@@ -1941,10 +2020,10 @@ describe('quick reactions', () => {
       // The reaction that was already in the first state is not shown again.
       expect(feed()).toEqual([]);
       update({ publicState: playing({ reactions: [{ seat: 1, reaction: 'fire', n: 2 }] }) });
-      expect(feed()).toEqual(['Bia 🔥']);
+      expect(feed()).toEqual(['🔥 Bia']);
       // The same reaction in a later state does not repeat.
       update({ publicState: playing({ reactions: [{ seat: 1, reaction: 'fire', n: 2 }] }) });
-      expect(feed()).toEqual(['Bia 🔥']);
+      expect(feed()).toEqual(['🔥 Bia']);
       vi.advanceTimersByTime(3_000);
       expect(feed()).toEqual([]);
     } finally {
@@ -2191,6 +2270,7 @@ describe('arena', () => {
       ],
       arena: {
         queue: [2, 3],
+        wins: [2, 1, 0, 0],
         ranking: [
           { seat: 0, wins: 2 },
           { seat: 1, wins: 1 },
@@ -2252,5 +2332,188 @@ describe('arena', () => {
     const { context } = harness(player, playing(), hostPrivate);
     mountGameController(document.body, context);
     expect(document.querySelector('.vm-arena')).toBeNull();
+  });
+});
+
+describe('match layout', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true, hint: null };
+
+  it('groups the match into head, a panel per team, board and foot, so a wide screen can set the board between the panels', () => {
+    const { context } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    const wrapper = document.querySelector('.vm-match');
+    expect([...(wrapper?.children ?? [])].map((node) => node.className.split(' ')[0])).toEqual([
+      'vm-match-head',
+      'vm-match-team',
+      'vm-match-board',
+      'vm-match-team',
+      'vm-match-foot',
+    ]);
+    expect(wrapper?.querySelector('.vm-match-head .vm-headline')).not.toBeNull();
+    expect(wrapper?.querySelector('.vm-match-board .vm-board')).not.toBeNull();
+    expect(wrapper?.querySelector('.vm-match-foot [role="switch"]')).not.toBeNull();
+  });
+
+  it('keeps the host controls in the foot with the switches', () => {
+    const { context } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-match-foot .vm-host-controls')).not.toBeNull();
+  });
+});
+
+describe('reaction chips', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true, hint: null };
+
+  it('show a large icon and the name, tinted with the team of who sent it', () => {
+    const { context, update } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    update({ publicState: playing({ reactions: [{ seat: 1, reaction: 'fire', n: 1 }] }) });
+    const chip = document.querySelector('.vm-reaction-chip');
+    expect(chip?.classList.contains('vm-reaction-chip-O')).toBe(true);
+    expect(chip?.querySelector('.vm-reaction-emoji')?.textContent).toBe('🔥');
+    expect(chip?.querySelector('.vm-reaction-name')?.textContent).toBe('Bia');
+    expect(chip?.getAttribute('aria-label')).toBe('Bia: Fire');
+  });
+});
+
+describe('controls next to the board', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true, hint: null };
+
+  it('keeps the keys of a focused button, menu or reaction for that control, not for the board', () => {
+    const { context, sendCommand } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    // An entry is selected on the player's own turn, so Enter or Space on the board would push a mark.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    const controls = [
+      document.querySelector<HTMLElement>('.vm-host-menu > summary'),
+      document.querySelector<HTMLElement>('[data-reaction="fire"]'),
+    ];
+    for (const control of controls) {
+      expect(control).not.toBeNull();
+      for (const key of ['Enter', ' ']) {
+        control?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      }
+    }
+    expect(sendCommand).not.toHaveBeenCalled();
+    // The board itself still takes them.
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(sendCommand).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the host menu open when a new state arrives, and closes it with Escape, a press outside or a choice', () => {
+    const { context, update } = harness(player, playing(), hostPrivate);
+    mountGameController(document.body, context);
+    const menu = () => document.querySelector<HTMLDetailsElement>('.vm-host-menu');
+    const open = () => {
+      const node = menu();
+      if (node) node.open = true;
+      node?.dispatchEvent(new Event('toggle'));
+    };
+    open();
+    update({ publicState: playing({ turn: 1 }) });
+    expect(menu()?.open).toBe(true);
+
+    menu()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(menu()?.open).toBe(false);
+
+    open();
+    document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    expect(menu()?.open).toBe(false);
+
+    open();
+    menu()?.querySelector('button')?.click();
+    expect(menu()?.open).toBe(false);
+    update({ publicState: playing({ turn: 0 }) });
+    expect(menu()?.open).toBe(false);
+  });
+
+  it('keeps the reaction cooldown ring where it was when a new state redraws the screen', () => {
+    vi.useFakeTimers();
+    try {
+      const { context, update } = harness(player, playing(), hostPrivate);
+      mountGameController(document.body, context);
+      const fire = () => document.querySelector<HTMLElement>('[data-reaction="fire"]');
+      fire()?.click();
+      expect(fire()?.classList.contains('vm-cooling')).toBe(true);
+      expect(fire()?.style.getPropertyValue('--vm-cool-delay')).toBe('0ms');
+      vi.advanceTimersByTime(500);
+      update({ publicState: playing({ turn: 1 }) });
+      // The bar was moved, which restarts the animation: it starts 0.5 s into the ring instead.
+      expect(fire()?.classList.contains('vm-cooling')).toBe(true);
+      expect(fire()?.style.getPropertyValue('--vm-cool-delay')).toBe('-500ms');
+      expect(fire()?.style.getPropertyValue('--vm-cool-ms')).toBe('2000ms');
+      vi.advanceTimersByTime(1600);
+      expect(fire()?.classList.contains('vm-cooling')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('quick modes in the lobby', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true, hint: null };
+
+  it('names a hand-made combination "Custom" with an element that is not a button', () => {
+    const { context } = harness(player, lobby({ size: 5 }), hostPrivate);
+    mountGameController(document.body, context);
+    const custom = document.querySelector('.vm-preset-custom');
+    expect(custom?.tagName).toBe('SPAN');
+    expect(custom?.getAttribute('aria-current')).toBe('true');
+    expect(button('Custom')).toBeUndefined();
+  });
+
+  it('marks the quick mode in use and not "Custom"', () => {
+    const { context } = harness(
+      player,
+      lobby({ size: 3, turnSeconds: 5, mode: 'single', game: 'push' }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-preset-custom')?.hasAttribute('aria-current')).toBe(false);
+    expect(button('Lightning')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('sends the settings one after another, the game first, and stops at one that is refused', async () => {
+    const { context, sendCommand } = harness(
+      player,
+      lobby({ game: 'ghost', size: 5 }),
+      hostPrivate,
+    );
+    let release: (value: ExperienceUiCommandResult) => void = () => undefined;
+    sendCommand.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    mountGameController(document.body, context);
+    button('Lightning')?.click();
+    // Only the first one is out until the server answers it.
+    expect(sendCommand.mock.calls.map(([command]) => command)).toEqual(['tictaccrazy.game.set']);
+    release({ ok: true });
+    await vi.waitFor(() => {
+      expect(sendCommand.mock.calls.map(([command]) => command)).toEqual([
+        'tictaccrazy.game.set',
+        'tictaccrazy.size.set',
+        'tictaccrazy.time.set',
+      ]);
+    });
+
+    sendCommand.mockClear();
+    sendCommand.mockImplementationOnce(() =>
+      Promise.resolve({
+        ok: false,
+        code: 'FORBIDDEN',
+        message: 'refused',
+        retryable: false,
+      }),
+    );
+    button('Lightning')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sendCommand).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('look of the controls that need words on a phone', () => {
+  it('crosses out a blocked entry, and keeps the footer of the phone lobby at the screen edge', () => {
+    expect(CSS).toMatch(/\.vm-btn-edge\.vm-blocked::after/);
+    expect(CSS).toMatch(/\.vm-lobby-footer \{ position: sticky; bottom: \.75rem;/);
+    expect(CSS).not.toContain('vm-has-bar');
   });
 });

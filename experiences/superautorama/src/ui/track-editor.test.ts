@@ -319,8 +319,10 @@ describe('track editor', () => {
       'Classic',
       'Rectangle',
       'Figure eight',
+      'Figure eight, flat crossing',
       'Hairpins',
       'Grand Prix',
+      'Grand Prix, flat crossing',
     ]);
     select.value = 'rectangle';
     select.dispatchEvent(new Event('change'));
@@ -334,6 +336,65 @@ describe('track editor', () => {
     expect(h.changes.at(-1)).toBeUndefined();
     expect(h.changes).toHaveLength(3);
     expect(handles()).toHaveLength(0);
+  });
+
+  it('switches a crossing between a bridge and a flat crossing with its button, and keeps it through edits', async () => {
+    const h = harness();
+    const fake = fakeRenderer();
+    mount(h, fake.renderer);
+    const select = q('superautorama-editor-preset') as HTMLSelectElement | null;
+    if (!select) throw new Error('no select');
+    const marks = () => [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-testid="superautorama-editor-crossing"]',
+      ),
+    ];
+    const help = q('superautorama-editor-crossing-help');
+    await frame();
+    expect(marks()).toHaveLength(0);
+    expect(help?.hidden).toBe(true);
+
+    select.value = 'figure8';
+    select.dispatchEvent(new Event('change'));
+    expect(h.changes.at(-1)).toEqual({ points: TRACK_PRESETS.figure8.points });
+    await frame();
+    expect(marks()).toHaveLength(1);
+    expect(help?.hidden).toBe(false);
+    const [mark] = marks();
+    expect(mark?.getAttribute('aria-pressed')).toBe('false');
+    expect(mark?.getAttribute('aria-label')).toBe('Crossing 1: bridge');
+    // The button sits beside the crossing in the middle of the figure eight, clear of the point on it.
+    const left = parseFloat(mark?.style.left ?? '');
+    const top = parseFloat(mark?.style.top ?? '');
+    expect(Math.hypot(left - 50, top - 50)).toBeGreaterThan(3);
+    expect(Math.hypot(left - 50, top - 50)).toBeLessThan(15);
+
+    mark?.click();
+    expect(h.changes.at(-1)).toEqual({ points: TRACK_PRESETS.figure8.points, flat: [0] });
+    // A click on the button adds no point.
+    expect(handles()).toHaveLength(TRACK_PRESETS.figure8.points.length);
+    await frame();
+    expect(marks()[0]?.getAttribute('aria-pressed')).toBe('true');
+    expect(marks()[0]?.getAttribute('aria-label')).toBe('Crossing 1: flat, cars crash');
+    expect(fake.scenes.at(-1)?.layers.find((layer) => layer.name === 'bridges')?.shapes).toEqual(
+      [],
+    );
+
+    // Moving a point a little keeps the crossing flat; Undo brings the bridge back.
+    const first = handles()[1];
+    first?.focus();
+    first?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    expect((h.changes.at(-1) as { flat?: number[] }).flat).toEqual([0]);
+    q('superautorama-editor-undo')?.click();
+    q('superautorama-editor-undo')?.click();
+    expect(h.changes.at(-1)).toEqual({ points: TRACK_PRESETS.figure8.points });
+
+    // A preset with a flat crossing starts with it.
+    select.value = 'figure8Flat';
+    select.dispatchEvent(new Event('change'));
+    expect(h.changes.at(-1)).toEqual({ points: TRACK_PRESETS.figure8.points, flat: [0] });
+    const value = h.changes.at(-1);
+    expect(validateTrack(value as { points: [number, number][]; flat: number[] }, 3)).toEqual([]);
   });
 
   it('undoes and redoes edits with the buttons, and a new edit forgets the redo', () => {
@@ -496,6 +557,24 @@ describe('track editor', () => {
     q('superautorama-editor-discard')?.click();
     expect(h.changes).toEqual([undefined]);
     expect(q('superautorama-editor-notice')?.hidden).toBe(true);
+  });
+
+  it('saves a drawing with its flat crossings and starts from it again', () => {
+    const h = harness();
+    mount(h);
+    const select = q('superautorama-editor-preset') as HTMLSelectElement | null;
+    const name = q('superautorama-editor-name') as HTMLInputElement | null;
+    if (!select || !name) throw new Error('no select or name');
+    select.value = 'figure8Flat';
+    select.dispatchEvent(new Event('change'));
+    name.value = 'Crash eight';
+    name.dispatchEvent(new Event('input'));
+    q('superautorama-editor-save-button')?.click();
+    q('superautorama-editor-clear')?.click();
+    select.value = 'saved:Crash eight';
+    select.dispatchEvent(new Event('change'));
+    expect(h.changes.at(-1)).toEqual({ points: TRACK_PRESETS.figure8.points, flat: [0] });
+    window.localStorage.clear();
   });
 
   it('saves the drawing by name, asks before replacing it, and starts from it again', () => {

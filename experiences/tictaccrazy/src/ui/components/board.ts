@@ -19,19 +19,47 @@ const ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
 export const BOARD_CSS = `
 .vm-board { --size: 6; display: grid; grid-template-columns: repeat(var(--size), minmax(0, 1fr)); gap: .5rem;
-  width: min(100%, 28rem); aspect-ratio: 1; padding: 1rem; border-radius: 1.25rem; background: var(--vm-surface);
+  width: min(100%, 28rem); aspect-ratio: 1; padding: 1rem; border-radius: 1.5rem; background: var(--vm-surface);
   box-shadow: 0 0 0 2px var(--vm-border); }
-.vm-cell { display: grid; place-items: center; border-radius: .5rem; background: var(--vm-cell); font-size: 2rem;
-  font-weight: 800; aspect-ratio: 1; transition: background-color .2s, border-radius .2s; }
+/* The marks are drawn (thick X and ring) from the cell's colour; the letter stays in the cell for screen readers. */
+.vm-board-push { grid-template-columns: .62fr repeat(var(--n), minmax(0, 1fr)) .62fr; grid-template-rows: .62fr repeat(var(--n), minmax(0, 1fr)) .62fr; }
+.vm-cell { position: relative; display: grid; place-items: center; border-radius: .75rem; background: var(--vm-cell);
+  font-size: 0; font-weight: 800; aspect-ratio: 1; transition: background-color .2s; }
+.vm-cell.vm-mark-X::before, .vm-cell.vm-preview-X::before, .vm-cell.vm-mark-O::before, .vm-cell.vm-preview-O::before {
+  content: ''; position: absolute; inset: 18%; background: currentColor; -webkit-mask: var(--vm-draw) center / contain no-repeat;
+  mask: var(--vm-draw) center / contain no-repeat; }
+.vm-cell.vm-mark-X::before, .vm-cell.vm-preview-X::before { --vm-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4.5 4.5l15 15M19.5 4.5l-15 15' stroke='%23000' stroke-width='4.4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E"); }
+.vm-cell.vm-mark-O::before, .vm-cell.vm-preview-O::before { --vm-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='7.6' stroke='%23000' stroke-width='4.4' fill='none'/%3E%3C/svg%3E"); }
+/* A preview replaces the mark under it: its shape wins over the mark's. */
+.vm-cell.vm-cell.vm-preview-X::before { --vm-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4.5 4.5l15 15M19.5 4.5l-15 15' stroke='%23000' stroke-width='4.4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E"); }
+.vm-cell.vm-cell.vm-preview-O::before { --vm-draw: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='7.6' stroke='%23000' stroke-width='4.4' fill='none'/%3E%3C/svg%3E"); }
 .vm-mark-X { color: var(--vm-x); }
-.vm-mark-O { color: var(--vm-o); border-radius: 50%; }
+.vm-mark-O { color: var(--vm-o); }
 .vm-pickable { cursor: pointer; outline: 2px dashed var(--vm-border-strong); outline-offset: -2px; }
 .vm-pickable:focus-visible { outline: 3px solid var(--vm-highlight); }
 .vm-picked { outline: 3px solid var(--vm-highlight); outline-offset: -3px; background: var(--vm-highlight-soft); }
 .vm-hint { outline: 3px dashed var(--vm-highlight); outline-offset: 2px; background: var(--vm-highlight-soft); }
-.vm-selected { background: var(--vm-highlight-soft); border-color: var(--vm-highlight); }
-.vm-ghost-X { color: var(--vm-x); }
-.vm-ghost-O { color: var(--vm-o); }
+/* The entries: quiet while it is not my turn, in my team's colour while it is. */
+.vm-board .vm-btn-edge { position: relative; min-height: 0; aspect-ratio: auto; font-size: 0; color: var(--vm-text-muted);
+  background: transparent; border: 2px solid var(--vm-border); border-radius: .75rem; box-shadow: none; }
+.vm-board .vm-btn-edge:disabled { opacity: .55; border-style: dashed; }
+.vm-board .vm-btn-edge.vm-blocked { opacity: 1; color: var(--vm-danger); border: 2px solid var(--vm-danger);
+  background: var(--vm-danger-soft); }
+/* A blocked entry is crossed out: it can be seen on a screen that has no hover or tooltip. */
+.vm-board .vm-btn-edge.vm-blocked::after { content: ''; position: absolute; inset: 0; margin: auto; width: 3px; height: 70%;
+  border-radius: 2px; background: var(--vm-danger); transform: rotate(45deg); }
+.vm-board .vm-btn-edge::before { content: ''; position: absolute; inset: 0; margin: auto; width: 1.5rem; height: 1.5rem; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12h15M13 6l6 6-6 6' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12h15M13 6l6 6-6 6' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E") center / contain no-repeat; }
+.vm-board .vm-btn-edge[data-edge='right']::before { transform: rotate(180deg); }
+.vm-board .vm-btn-edge[data-edge='top']::before { transform: rotate(90deg); }
+.vm-board .vm-btn-edge[data-edge='bottom']::before { transform: rotate(-90deg); }
+.vm-board-mine-X .vm-btn-edge:not(:disabled) { color: var(--vm-x); border-color: var(--vm-x); background: var(--vm-x-soft); }
+.vm-board-mine-O .vm-btn-edge:not(:disabled) { color: var(--vm-o); border-color: var(--vm-o); background: var(--vm-o-soft); }
+.vm-board .vm-btn-edge:hover:not(:disabled), .vm-board .vm-btn-edge:active:not(:disabled) { transform: none; box-shadow: none; }
+.vm-board .vm-btn-edge.vm-selected, .vm-board .vm-btn-edge.vm-selected:hover:not(:disabled) {
+  background: var(--vm-gold); border-color: var(--vm-gold); color: var(--vm-on-gold); box-shadow: 0 .25rem 0 var(--vm-gold-edge); }
+.vm-ghost-X, .vm-ghost-O { color: var(--vm-on-gold); }
 .vm-line { background: var(--vm-line); animation: vm-pulse .9s ease-in-out infinite alternate; }
 @keyframes vm-pulse { to { filter: brightness(1.12); } }
 @keyframes vm-pop { 0% { transform: scale(.6); } 70% { transform: scale(1.12); } 100% { transform: scale(1); } }
@@ -48,8 +76,10 @@ export const BOARD_CSS = `
   .vm-slide-left, .vm-slide-right, .vm-slide-top, .vm-slide-bottom, .vm-line, .vm-new { animation: none; }
 }
 .vm-preview-X { color: color-mix(in srgb, var(--vm-x) 45%, transparent); }
-.vm-preview-O { color: color-mix(in srgb, var(--vm-o) 45%, transparent); border-radius: 50%; }
-.vm-win, .vm-win.vm-line { outline: 4px solid var(--vm-highlight); background: var(--vm-win-soft); animation: none; }
+.vm-preview-O { color: color-mix(in srgb, var(--vm-o) 45%, transparent); }
+/* The winning line glows in gold. */
+.vm-win, .vm-win.vm-line { outline: 4px solid var(--vm-gold); outline-offset: -4px; background: var(--vm-win-soft); animation: none;
+  box-shadow: 0 0 1.25rem color-mix(in srgb, var(--vm-gold) 65%, transparent); }
 `;
 
 export interface BoardOptions {
@@ -261,9 +291,11 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     return node;
   }
 
-  const node = el(doc, 'div', 'vm-board');
+  const node = el(doc, 'div', 'vm-board vm-board-push');
   node.style.setProperty('--size', String(size + 2));
+  node.style.setProperty('--n', String(size));
   node.setAttribute('role', 'group');
+  if (canMove && mySide) node.classList.add(`vm-board-mine-${mySide}`);
   const corner = () => el(doc, 'span');
   const columns = Array.from({ length: size }, (_, col) => col);
   node.append(corner(), ...columns.map((col) => entry('top', col)), corner());

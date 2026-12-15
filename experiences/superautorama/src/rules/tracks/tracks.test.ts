@@ -11,8 +11,19 @@ const BRIDGES: Readonly<Record<TrackPresetName, number>> = {
   classic: 0,
   rectangle: 0,
   figure8: 1,
+  figure8Flat: 0,
   hairpins: 0,
   grandprix: 1,
+  grandprixFlat: 0,
+};
+const FLAT: Readonly<Record<TrackPresetName, number>> = {
+  classic: 0,
+  rectangle: 0,
+  figure8: 0,
+  figure8Flat: 1,
+  hairpins: 0,
+  grandprix: 0,
+  grandprixFlat: 1,
 };
 
 describe.each(TRACK_PRESET_NAMES)('preset %s', (name) => {
@@ -22,8 +33,10 @@ describe.each(TRACK_PRESET_NAMES)('preset %s', (name) => {
     for (const lanes of [1, 2, 3, 4, 5]) expect(validateTrack(spec, lanes)).toEqual([]);
   });
 
-  it(`has ${BRIDGES[name]} crossover(s)`, () => {
-    expect(buildTrack(spec, 5).crossings).toHaveLength(BRIDGES[name]);
+  it(`has ${BRIDGES[name]} bridge(s) and ${FLAT[name]} flat crossing(s)`, () => {
+    const { crossings } = buildTrack(spec, 5);
+    expect(crossings.filter((crossing) => !crossing.flat)).toHaveLength(BRIDGES[name]);
+    expect(crossings.filter((crossing) => crossing.flat)).toHaveLength(FLAT[name]);
   });
 
   it('needs a lift somewhere at difficulty 1: full throttle all the way flies off', () => {
@@ -43,6 +56,15 @@ describe.each(TRACK_PRESET_NAMES)('preset %s', (name) => {
 });
 
 describe('presets', () => {
+  it('give every preset with bridges a flat-crossing version of the same layout', () => {
+    for (const name of TRACK_PRESET_NAMES) {
+      if (buildTrack(TRACK_PRESETS[name], 5).crossings.some((crossing) => !crossing.flat)) {
+        const flat = TRACK_PRESETS[`${name}Flat` as TrackPresetName];
+        expect(flat.points).toBe(TRACK_PRESETS[name].points);
+      }
+    }
+  });
+
   it('are all different layouts', () => {
     const layouts = new Set(TRACK_PRESET_NAMES.map((name) => JSON.stringify(TRACK_PRESETS[name])));
     expect(layouts.size).toBe(TRACK_PRESET_NAMES.length);
@@ -72,11 +94,19 @@ describe('presets', () => {
     ];
     const tracks = resolveRoomTracks({
       trackPreset: 'cup',
-      cup: { rounds: [{ preset: 'rectangle' }, { name: 'Mine', points }, { preset: 'rectangle' }] },
+      cup: {
+        rounds: [
+          { preset: 'rectangle' },
+          { name: 'Mine', points },
+          { name: 'Flat', points, flat: [0] },
+          { preset: 'rectangle' },
+        ],
+      },
     });
     expect(tracks).toEqual([
       { spec: TRACK_PRESETS.rectangle, preset: 'rectangle', name: null },
       { spec: { points }, preset: null, name: 'Mine' },
+      { spec: { points, flat: [0] }, preset: null, name: 'Flat' },
       { spec: TRACK_PRESETS.rectangle, preset: 'rectangle', name: null },
     ]);
     expect(() => resolveRoomTracks({ trackPreset: 'cup' })).toThrow();

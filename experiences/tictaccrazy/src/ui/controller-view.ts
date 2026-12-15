@@ -13,9 +13,10 @@ import {
 } from '../contracts.js';
 import { confirmDialog } from './components/confirm-dialog.js';
 import type { BoardLike } from './screens/match.js';
-import type { Timer } from './components/timer.js';
+import { FAST_URGENT_SECONDS } from '../rules/match.js';
+import { urgentAt, type Timer } from './components/timer.js';
 import { el } from './dom.js';
-import { effectsFor } from './controller-model.js';
+import { countdownEffect, effectsFor } from './controller-model.js';
 import { previewPreference, soundPreference } from './preferences.js';
 import { createSound } from './sound.js';
 import { createReactionBar, createReactionFeed } from './components/reactions.js';
@@ -134,6 +135,23 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     chooseSize: (size) => {
       void context.sendCommand(GAME_COMMANDS.setSize, { size });
     },
+    applyPreset: (changes) => {
+      // One after another and not at once: the mode and the limit depend on the game the room has by then.
+      const steps: [string, object][] = [];
+      if (changes.game !== undefined) steps.push([GAME_COMMANDS.setGame, { game: changes.game }]);
+      if (changes.mode !== undefined) steps.push([GAME_COMMANDS.setMode, { mode: changes.mode }]);
+      if (changes.size !== undefined) steps.push([GAME_COMMANDS.setSize, { size: changes.size }]);
+      if (changes.seconds !== undefined)
+        steps.push([GAME_COMMANDS.setTurnTime, { seconds: changes.seconds }]);
+      if (changes.limit !== undefined)
+        steps.push([GAME_COMMANDS.setMoveLimit, { limit: changes.limit }]);
+      void (async () => {
+        for (const [command, payload] of steps) {
+          const result = await context.sendCommand(command, payload);
+          if (!result.ok) return;
+        }
+      })();
+    },
     nextMatch: () => {
       void context.sendCommand(GAME_COMMANDS.nextMatch, {});
     },
@@ -155,6 +173,9 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     },
   };
 
+  // One reaction bar for the whole life of the screen, so its cooldown ring survives the redraw of each new state.
+  const reactionBar = createReactionBar(doc, { t, onSend: actions.sendReaction });
+
   // The preview is a choice of this player only: kept in this browser, never sent to the server.
   const previewSetting = previewPreference(doc);
   let previewOn = previewSetting.get();
@@ -171,16 +192,43 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   // The last move already drawn: a move slides its line once, not again on every later state or on the first render.
   let drawnMove: string | null | undefined;
 
+  // The player of the turn hears the last seconds of the move; each second is heard once.
+  let tickedSecond: number | null = null;
+
   function paintTimer(): void {
     if (!timer || !anchorState) return;
     const left = (anchorState.turnEndsInMs ?? 0) - (Date.now() - anchorAt);
-    timer.paint(Math.ceil(Math.max(0, left) / 1000));
+    const seconds = Math.ceil(Math.max(0, left) / 1000);
+    timer.paint(seconds);
+    const myIndex = context.getSnapshot().privateState?.index ?? -1;
+    if (!soundOn || anchorState.phase !== 'playing' || anchorState.turn !== myIndex) return;
+    // A later turn starts again from a higher number; a state republished in the same turn must not tick twice.
+    if (tickedSecond !== null && seconds > tickedSecond) tickedSecond = null;
+    if (seconds === tickedSecond) return;
+    tickedSecond = seconds;
+    const effect = countdownEffect(seconds, urgentAt(anchorState.turnSeconds, FAST_URGENT_SECONDS));
+    if (effect) sound.play([effect]);
   }
 
+  // The host menu stays open across redraws; a press outside it closes it.
+  let hostMenuOpen = false;
+  const onPointerDown = (event: Event) => {
+    if (!hostMenuOpen) return;
+    if (event.target instanceof Element && event.target.closest('.vm-host-menu')) return;
+    root.querySelector('.vm-host-menu')?.removeAttribute('open');
+    hostMenuOpen = false;
+  };
+  doc.addEventListener('pointerdown', onPointerDown);
+
   const onKeyDown = (event: KeyboardEvent) => {
-    // Space or Enter on a focused switch flips the switch: it must not also push a mark.
-    if (event.target instanceof HTMLElement && event.target.getAttribute('role') === 'switch')
-      return;
+    // Space or Enter on a focused control (a switch, the host menu, a reaction, a button) activates that control: it
+    // must not also push a mark. Only the board itself takes the keys.
+    if (event.target instanceof HTMLElement) {
+      const control = event.target.closest(
+        'button, summary, a, input, select, textarea, [role="switch"]',
+      );
+      if (control && !board?.node.contains(control)) return;
+    }
     board?.handleKey(event);
   };
   doc.defaultView?.addEventListener('keydown', onKeyDown);
@@ -221,6 +269,12 @@ export function mountGameController(element: HTMLElement, context: Context): () 
           isHost,
           animate,
           hint: snapshot.privateState?.hint ?? null,
+          hostMenu: {
+            open: hostMenuOpen,
+            onToggle: (open) => {
+              hostMenuOpen = open;
+            },
+          },
           powerPick,
           selection: previousSelection,
           preview: {
@@ -250,10 +304,17 @@ export function mountGameController(element: HTMLElement, context: Context): () 
       nodes.push(el(doc, 'p', 'vm-muted', t('tictaccrazy.game.hostOnly')));
     }
     reactionFeed.update(state, t);
-    if (state && isPlayer) nodes.push(createReactionBar(doc, { t, onSend: actions.sendReaction }));
+    // Reactions belong to the match: the lobby has no use for them yet.
+    const showBar = state !== null && isPlayer && state.phase !== 'lobby';
+    if (showBar) nodes.push(reactionBar.node);
     const mine = snapshot.privateState?.side ?? null;
-    root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}`;
+    const myIndex = snapshot.privateState?.index ?? -1;
+    // My turn paints a phone screen in my team's colour (see `MATCH_CSS`).
+    const myTurn = state?.phase === 'playing' && myIndex >= 0 && state.turn === myIndex;
+    root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}${myTurn ? ' vm-turn-me' : ''}`;
     root.replaceChildren(...nodes);
+    // Moving the bar restarted its cooldown ring: put it back where it was.
+    if (showBar) reactionBar.refresh();
   };
   const unsubscribe = context.subscribe(render);
   render();
@@ -263,8 +324,10 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     unmounted.abort();
     clearInterval(tick);
     doc.defaultView?.removeEventListener('keydown', onKeyDown);
+    doc.removeEventListener('pointerdown', onPointerDown);
     unsubscribe();
     reactionFeed.dispose();
+    reactionBar.dispose();
     style.remove();
     root.remove();
   };

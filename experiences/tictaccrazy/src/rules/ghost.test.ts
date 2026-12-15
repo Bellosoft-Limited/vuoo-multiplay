@@ -24,9 +24,21 @@ const rows = (...lines: string[]): Board =>
     .flatMap((line) => line.trim().split(/\s+/))
     .map((cell): Cell => (cell === '.' ? null : (cell as Cell)));
 
-/** A ghost match on 3 x 3 (3 marks per team) where `ana` opens. */
+/** A ghost match on 3 x 3 (4 marks per team) where `ana` opens. */
 const ghost = (limit: number | null = null, seats = [ANA, BIA]) =>
   startMatch(seats, 'X', 3, 'classic', limit, 'ghost');
+
+/** Four marks each on 3 x 3, no line for anyone: X on 0, 2, 7, 5 and O on 4, 6, 3, 8; `ana` is to place the fifth. */
+const FOUR_EACH = [
+  ['ana', 0],
+  ['bia', 4],
+  ['ana', 2],
+  ['bia', 6],
+  ['ana', 7],
+  ['bia', 3],
+  ['ana', 5],
+  ['bia', 8],
+] as const;
 
 function place(match: Match, id: string, cell: number): Match {
   const result = applyPlace(match, id, cell);
@@ -35,8 +47,8 @@ function place(match: Match, id: string, cell: number): Match {
 }
 
 describe('marks per team', () => {
-  it('is the size of the line that wins', () => {
-    expect([3, 4, 5].map(marksPerTeam)).toEqual([3, 4, 5]);
+  it('is the line that wins plus one', () => {
+    expect([3, 4, 5].map(marksPerTeam)).toEqual([4, 5, 6]);
   });
 });
 
@@ -66,13 +78,19 @@ describe('placeMark', () => {
       board = next?.board ?? board;
       marks = next?.marks ?? marks;
     }
+    // Three marks on 3 x 3 still leave room: the team keeps four.
+    expect(vanishingCell(marks, 'X', 3)).toBeNull();
+    const fourth = placeMark(board, 3, 'X', marks, 5);
+    board = fourth?.board ?? board;
+    marks = fourth?.marks ?? marks;
+    expect(fourth?.vanished).toBeNull();
     expect(vanishingCell(marks, 'X', 3)).toBe(0);
     expect(vanishingCell(marks, 'O', 3)).toBeNull();
-    const fourth = placeMark(board, 3, 'X', marks, 8);
-    expect(fourth?.vanished).toBe(0);
-    expect(fourth?.board[0]).toBeNull();
-    expect(fourth?.board[8]).toBe('X');
-    expect(fourth?.marks.X).toEqual([2, 7, 8]);
+    const fifth = placeMark(board, 3, 'X', marks, 1);
+    expect(fifth?.vanished).toBe(0);
+    expect(fifth?.board[0]).toBeNull();
+    expect(fifth?.board[1]).toBe('X');
+    expect(fifth?.marks.X).toEqual([2, 7, 5, 1]);
   });
 
   it('keeps the marks of the other team', () => {
@@ -132,19 +150,10 @@ describe('applyPlace', () => {
   });
 
   it('checks the line after the oldest mark vanished', () => {
-    // X holds 0, 2 and 7; placing 8 makes 0 vanish, so X ends with 2, 7, 8 and no line.
+    // X holds 0, 2, 7 and 5; placing 1 makes 0 vanish, so X ends with 2, 7, 5 and 1 and no line.
     let match = ghost();
-    for (const [id, cell] of [
-      ['ana', 0],
-      ['bia', 4],
-      ['ana', 2],
-      ['bia', 6],
-      ['ana', 7],
-      ['bia', 3],
-    ] as const) {
-      match = place(match, id, cell);
-    }
-    const result = applyPlace(match, 'ana', 8);
+    for (const [id, cell] of FOUR_EACH) match = place(match, id, cell);
+    const result = applyPlace(match, 'ana', 1);
     expect(result.ok && result.vanished).toBe(0);
     expect(result.ok && result.match.board[0]).toBeNull();
     expect(result.ok && result.match.status).toBe('playing');
@@ -152,42 +161,37 @@ describe('applyPlace', () => {
 
   it('a vanished mark can be taken again', () => {
     let match = ghost();
-    for (const [id, cell] of [
-      ['ana', 0],
-      ['bia', 4],
-      ['ana', 2],
-      ['bia', 6],
-      ['ana', 7],
-      ['bia', 3],
-      ['ana', 8],
-    ] as const) {
-      match = place(match, id, cell);
-    }
+    for (const [id, cell] of FOUR_EACH) match = place(match, id, cell);
+    match = place(match, 'ana', 1);
     expect(match.board[0]).toBeNull();
     expect(applyPlace(match, 'bia', 0).ok).toBe(true);
   });
 
   it('in a pair the marks belong to the team: the oldest may be the partner’s', () => {
-    // Order A, B, C, D: ana (X), bia (O), caio (X), duda (O). X marks 0 (ana), 2 (caio), 7 (ana), then caio places 8.
-    let match = ghost(null, [ANA, BIA, CAIO, DUDA]);
+    // 4 x 4 keeps five marks. Order A, B, C, D: ana (X), bia (O), caio (X), duda (O). X marks: 0 (ana), 2 (caio),
+    // 8 (ana), 13 (caio), 15 (ana); caio places the sixth and the oldest, ana's 0, vanishes.
+    let match = startMatch([ANA, BIA, CAIO, DUDA], 'X', 4, 'classic', null, 'ghost');
     for (const [id, cell] of [
       ['ana', 0],
-      ['bia', 4],
+      ['bia', 5],
       ['caio', 2],
-      ['duda', 6],
-      ['ana', 7],
+      ['duda', 7],
+      ['ana', 8],
+      ['bia', 10],
+      ['caio', 13],
+      ['duda', 12],
+      ['ana', 15],
       ['bia', 3],
     ] as const) {
       match = place(match, id, cell);
     }
-    const result = applyPlace(match, 'caio', 8);
+    const result = applyPlace(match, 'caio', 9);
     expect(result.ok && result.vanished).toBe(0);
-    expect(result.ok && result.match.marks.X).toEqual([2, 7, 8]);
+    expect(result.ok && result.match.marks.X).toEqual([2, 8, 13, 15, 9]);
   });
 
-  it('the vanished mark of the 4 x 4 board waits for the fifth mark', () => {
-    const match = startMatch([ANA, BIA], 'X', 4, 'classic', null, 'ghost');
-    let next = match;
+  it('the vanished mark of the 4 x 4 board waits for the fifth mark and goes with the sixth', () => {
+    let next = startMatch([ANA, BIA], 'X', 4, 'classic', null, 'ghost');
     for (const [id, cell] of [
       ['ana', 0],
       ['bia', 5],
@@ -196,9 +200,13 @@ describe('applyPlace', () => {
       ['ana', 8],
       ['bia', 10],
       ['ana', 13],
+      ['bia', 12],
     ] as const) {
       next = place(next, id, cell);
     }
+    // Four marks of X on 4 x 4 still leave room for a fifth.
+    expect(vanishingCell(next.marks, 'X', 4)).toBeNull();
+    next = place(next, 'ana', 15);
     expect(vanishingCell(next.marks, 'X', 4)).toBe(0);
     expect(vanishingCell(next.marks, 'O', 4)).toBeNull();
   });

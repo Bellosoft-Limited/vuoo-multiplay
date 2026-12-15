@@ -1,6 +1,7 @@
 // Pure rules of a Tic-Tac-Crazy match (GDD sections 2.1, 2.2 and 2.4): who may start, the turn order and applying a
 // move. No timers, randomness or I/O: the server decides who opens and passes it in as `first`.
 import {
+  entriesFor,
   push,
   type PushStyle,
   resolveWinner,
@@ -119,10 +120,12 @@ export interface Match {
   moveLimit: number | null;
   /** Moves each team still has; `null` without a limit. */
   movesLeft: Record<Team, number> | null;
-  /** How the match ended: a completed line, or both teams using all their moves. */
-  endedBy: 'line' | 'limit' | null;
-  /** The match ended by the limit with the same marks on both sides. */
+  /** How the match ended: a completed line, both teams using all their moves, or the same position three times. */
+  endedBy: 'line' | 'limit' | 'repetition' | null;
+  /** The match ended with no winner: the limit with the same marks on both sides, or a repeated position. */
   draw: boolean;
+  /** Push games: how many times each position (board, team to move, powers, moves left) has come up (GDD decision 64). */
+  positions: Record<string, number>;
   /** Which game is played: pushing the line or marks that vanish. */
   game: GameKind;
   /** Ghost only: the cells of each team in placement order, the oldest first. */
@@ -141,10 +144,63 @@ export const MAX_SAME_ENTRY = 2;
 
 const sameEntry = (a: Entry, b: Entry) => a.edge === b.edge && a.index === b.index;
 
-/** The entries `team` may not use now: the one it already used `MAX_SAME_ENTRY` moves in a row. */
+/** The same position this many times is a draw. */
+export const MAX_POSITION_REPEATS = 3;
+
+const otherTeam = (team: Team): Team => (team === 'X' ? 'O' : 'X');
+
+/** Whether `team` completes its line with some push on `board`: a threat the rival must answer now. */
+function canWinNow(match: Match, board: Board, team: Team): boolean {
+  if (match.movesLeft && match.movesLeft[team] <= 0) return false;
+  return entriesFor(match.size).some((entry) => {
+    const pushed = push(board, match.size, team, entry, match.pushStyle);
+    return resolveWinner(pushed.board, match.size, team)?.winner === team;
+  });
+}
+
+/**
+ * Whether `entry` is the only way `team` avoids losing at once: the rival completes a line next move and no other
+ * entry wins for `team` or takes the threat away (GDD decision 64). The repetition rule then gives way, so it can
+ * never push a team into a defeat it could have avoided.
+ */
+function isOnlyDefence(match: Match, team: Team, entry: Entry): boolean {
+  const rival = otherTeam(team);
+  if (!canWinNow(match, match.board, rival)) return false;
+  const defends = (candidate: Entry): boolean => {
+    const pushed = push(match.board, match.size, team, candidate, match.pushStyle);
+    return (
+      resolveWinner(pushed.board, match.size, team)?.winner === team ||
+      !canWinNow(match, pushed.board, rival)
+    );
+  };
+  return (
+    defends(entry) &&
+    !entriesFor(match.size).some((other) => !sameEntry(other, entry) && defends(other))
+  );
+}
+
+/**
+ * The entries `team` may not use now: the one it already used `MAX_SAME_ENTRY` moves in a row, unless it is the only
+ * defence against an immediate loss.
+ */
 export function blockedEntries(match: Match, team: Team): Entry[] {
   const last = match.streak[team];
-  return last && last.count >= MAX_SAME_ENTRY ? [last.entry] : [];
+  if (!last || last.count < MAX_SAME_ENTRY) return [];
+  return isOnlyDefence(match, team, last.entry) ? [] : [last.entry];
+}
+
+/** The identity of a position for the repetition rule: the board, who moves, what is left to spend. */
+function positionKey(
+  match: Match,
+  board: Board,
+  turn: number,
+  movesLeft: Match['movesLeft'],
+  powers: Match['powers'],
+): string {
+  const mover = match.order[turn]?.team ?? '';
+  const left = movesLeft ? `${movesLeft.X}/${movesLeft.O}` : '';
+  const spent = powers ? `${powers.X.used}${powers.O.used}` : '';
+  return `${board.map((cell) => cell ?? '.').join('')}|${mover}|${left}|${spent}`;
 }
 
 function nextStreak(last: Match['streak'][Team], entry: Entry): { entry: Entry; count: number } {
@@ -181,6 +237,7 @@ export function startMatch(
     game,
     marks: noMarks(),
     streak: { X: null, O: null },
+    positions: {},
     powers: game === 'powers' && powers ? freshPowers(powers) : null,
   };
 }
@@ -222,7 +279,15 @@ export type PlaceResult =
   { ok: true; match: Match; vanished: number | null } | { ok: false; reason: MoveRefusal };
 
 /** Counts the move, decides the winner or the draw and passes the turn: shared by pushes and placements. */
-function finishMove(match: Match, team: Team, board: Board, marks: Marks, cost = 1): Match {
+function finishMove(
+  match: Match,
+  team: Team,
+  board: Board,
+  marks: Marks,
+  cost = 1,
+  /** The powers after this move: a power's use is recorded by the caller, after this runs. */
+  powers: Match['powers'] = match.powers,
+): Match {
   const movesLeft = match.movesLeft && {
     ...match.movesLeft,
     [team]: match.movesLeft[team] - cost,
@@ -242,6 +307,17 @@ function finishMove(match: Match, team: Team, board: Board, marks: Marks, cost =
     draw = x === o;
     finalWinner = draw ? null : { winner: x > o ? 'X' : 'O', cells: [] };
   }
+  const next = nextTurn(match, match.turn, movesLeft);
+  // The same position for the third time ends the match in a draw: nobody can break the loop (GDD decision 64).
+  let positions = match.positions;
+  if (endedBy === null && isPushGame(match.game)) {
+    const key = positionKey(match, board, next, movesLeft, powers);
+    positions = { ...positions, [key]: (positions[key] ?? 0) + 1 };
+    if ((positions[key] ?? 0) >= MAX_POSITION_REPEATS) {
+      endedBy = 'repetition';
+      draw = true;
+    }
+  }
   const finished = endedBy !== null;
   return {
     ...match,
@@ -251,8 +327,9 @@ function finishMove(match: Match, team: Team, board: Board, marks: Marks, cost =
     winner: finalWinner,
     draw,
     endedBy,
+    positions,
     status: finished ? 'finished' : 'playing',
-    turn: finished ? match.turn : nextTurn(match, match.turn, movesLeft),
+    turn: finished ? match.turn : next,
     missed: 0,
   };
 }
@@ -345,7 +422,11 @@ export function applyPower(match: Match, actorId: string, use: PowerUse): PowerR
       streak = { ...streak, [player.team]: nextStreak(streak[player.team], entry) };
     }
   }
-  const finished = finishMove(match, player.team, board, match.marks, cost);
+  const spent = match.powers && {
+    ...match.powers,
+    [player.team]: { ...held, used: true },
+  };
+  const finished = finishMove(match, player.team, board, match.marks, cost, spent);
   return {
     ok: true,
     landedAt,
@@ -354,10 +435,7 @@ export function applyPower(match: Match, actorId: string, use: PowerUse): PowerR
     match: {
       ...finished,
       streak,
-      powers: match.powers && {
-        ...match.powers,
-        [player.team]: { ...held, used: true },
-      },
+      powers: spent,
     },
   };
 }

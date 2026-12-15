@@ -34,6 +34,10 @@ const TEXT_PAIRS: [string, string][] = [
   ['danger', 'dangerSoft'],
   ['text', 'highlightSoft'],
   ['text', 'winSoft'],
+  ['onSuccess', 'success'],
+  ['onGold', 'gold'],
+  ['onBanner', 'bannerX'],
+  ['onBanner', 'bannerO'],
 ];
 const UI_PAIRS: [string, string][] = [
   ['borderStrong', 'bg'],
@@ -65,5 +69,12 @@ describe('palette css', () => {
     expect(PALETTE_CSS.indexOf('color-scheme: light')).toBeLessThan(
       PALETTE_CSS.indexOf('prefers-color-scheme: dark'),
     );
+  });
+
+  it('gives the tokens to the reaction feed too, which lives outside the screen root', () => {
+    const light = PALETTE_CSS.slice(0, PALETTE_CSS.indexOf('@media (prefers-color-scheme: dark)'));
+    const dark = PALETTE_CSS.slice(PALETTE_CSS.indexOf('@media (prefers-color-scheme: dark)'));
+    expect(light).toContain('.vm-reaction-feed');
+    expect(dark).toContain('.vm-reaction-feed');
   });
 });

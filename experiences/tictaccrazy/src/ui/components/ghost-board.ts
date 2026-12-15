@@ -10,7 +10,7 @@ import type { Translate } from '../types.js';
 const ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
 export const GHOST_BOARD_CSS = `
-.vm-cell-button { border: 0; padding: 0; font: inherit; font-size: 2rem; font-weight: 800; cursor: default;
+.vm-cell-button { border: 0; padding: 0; font: inherit; font-size: 0; font-weight: 800; cursor: default;
   touch-action: manipulation; }
 .vm-cell-button:not(:disabled) { cursor: pointer; }
 .vm-cell-button:focus-visible { outline: 3px solid var(--vm-highlight); outline-offset: 2px; }

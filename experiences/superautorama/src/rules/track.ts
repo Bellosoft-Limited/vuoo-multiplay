@@ -2,7 +2,7 @@
 // arc-length table. Pure: the server simulates on it and every screen draws from it, so all agree on the
 // same track. Coordinates are virtual pixels in a 1600 × 900 space.
 
-import { TRACK_SPACE } from '../contracts.js';
+import { MAX_CROSSINGS, TRACK_SPACE } from '../contracts.js';
 
 /** Distance between two lane centres, in virtual pixels. */
 export const LANE_SPACING = 22;
@@ -21,9 +21,13 @@ const DENSE_PER_SEGMENT = 64;
 
 export type TrackPointTuple = readonly [x: number, y: number];
 
-/** A track as configured: the control points, in race order. The start/finish line is at the first point. */
+/**
+ * A track as configured: the control points, in race order (the start/finish line is at the first point), and which
+ * of its crossings are flat (indexes into `TrackGeometry.crossings`); every other crossing is a bridge.
+ */
 export interface TrackSpec {
   readonly points: readonly TrackPointTuple[];
+  readonly flat?: readonly number[] | undefined;
 }
 
 export interface TrackSample {
@@ -43,7 +47,10 @@ export interface TrackSample {
   readonly curvature: number;
 }
 
-/** A place where the track passes over itself. The later pass (`sOver`) is the bridge. */
+/**
+ * A place where the track passes over itself. On a bridge the later pass (`sOver`) goes over; on a flat crossing both
+ * passes meet at ground level, and two cars that meet there crash (GDD §6).
+ */
 export interface TrackCrossing {
   readonly x: number;
   readonly y: number;
@@ -53,6 +60,8 @@ export interface TrackCrossing {
   readonly sOver: number;
   /** Angle between the two passes, in radians, 0..π/2. */
   readonly angle: number;
+  /** A flat crossing (from `TrackSpec.flat`) rather than a bridge. */
+  readonly flat: boolean;
 }
 
 export interface TrackGeometry {
@@ -269,12 +278,24 @@ function findCrossings(
           sUnder: a.s + hit.t * step,
           sOver: c.s + hit.u * step,
           angle: angle > Math.PI / 2 ? Math.PI - angle : angle,
+          flat: false,
         });
         if (crossings.length >= stopAfter) return crossings;
       }
     }
   }
   return crossings.sort((p, q) => p.sUnder - q.sUnder || p.sOver - q.sOver);
+}
+
+/** The crossings with the ones `flat` names marked flat. */
+function markFlat(
+  crossings: readonly TrackCrossing[],
+  flat: readonly number[] | undefined,
+): TrackCrossing[] {
+  return crossings.map((crossing, index) => ({
+    ...crossing,
+    flat: flat?.includes(index) ?? false,
+  }));
 }
 
 /** Builds the sampled geometry. Does not validate: call `validateTrack` first for configured tracks. */
@@ -337,7 +358,7 @@ function sampleTrack(spec: TrackSpec, lanes: number, stopCrossingsAfter: number)
     length,
     halfWidth: halfWidthFor(lanes),
     samples,
-    crossings: findCrossings(samples, step, stopCrossingsAfter),
+    crossings: markFlat(findCrossings(samples, step, stopCrossingsAfter), spec.flat),
   };
 }
 
@@ -387,6 +408,7 @@ export const TRACK_ISSUE_CODES = [
   'CROSSING_ANGLE',
   'CROSSING_IN_CURVE',
   'CROSSING_NEAR_START',
+  'FLAT_MISSING',
   'OVERLAP',
 ] as const;
 export type TrackIssueCode = (typeof TRACK_ISSUE_CODES)[number];
@@ -408,6 +430,8 @@ export interface TrackIssueParams {
   /** `radius`: the least radius around the crossover; `reach`: how far on each side it applies. */
   CROSSING_IN_CURVE: { radius: number; reach: number };
   CROSSING_NEAR_START: { clearance: number };
+  /** `count`: the crossings the track has; `index`: the first flat crossing named beyond them, from 1. */
+  FLAT_MISSING: { count: number; index: number };
   /** `distance`: between the two centre lines; `min`: what they need. */
   OVERLAP: { distance: number; min: number };
 }
@@ -450,7 +474,7 @@ export const TRACK_LIMITS = {
   crossingRunOff: 16,
   /** Smallest distance along the track between a crossover and the start/finish line, on either pass. */
   crossingStartClearance: 200,
-  maxCrossings: 2,
+  maxCrossings: MAX_CROSSINGS,
   /** Shortest lap (centre-line length). */
   minLength: 1500,
   /**
@@ -629,6 +653,18 @@ export function validateTrack(spec: TrackSpec, lanes: number): TrackIssue[] {
         `keep it at least ${L.crossingStartClearance} px away along the track, on both passes.`,
       params: { clearance: L.crossingStartClearance },
       places: [place(early)],
+    });
+  }
+
+  const missing = (spec.flat ?? []).find((index) => index >= crossings.length);
+  if (missing !== undefined) {
+    issues.push({
+      code: 'FLAT_MISSING',
+      message:
+        `Crossing ${missing + 1} is set to flat, but the track crosses itself ${crossings.length} time(s). ` +
+        'Set only existing crossings to flat.',
+      params: { count: crossings.length, index: missing + 1 },
+      places: [],
     });
   }
 

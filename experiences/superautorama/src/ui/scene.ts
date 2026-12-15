@@ -13,6 +13,7 @@ import {
   poseAt,
   sampleAt,
   wrapS,
+  type TrackCrossing,
   type TrackGeometry,
   type TrackSpec,
 } from '../rules/track.js';
@@ -137,6 +138,8 @@ export const COLORS = {
   braid: 'rgb(150,154,160)',
   slot: 'rgb(16,16,18)',
   rail: 'rgb(132,137,146)',
+  /** The box painted on a flat crossing, where cars from both passes can crash. */
+  junction: 'rgb(250,200,20)',
   checkerDark: 'rgb(20,20,20)',
   checkerLight: 'rgb(250,250,250)',
   tyre: 'rgb(214,40,40)',
@@ -151,8 +154,11 @@ export const COLORS = {
   lightOff: 'rgb(70,24,24)',
   lightRed: 'rgb(235,40,40)',
   lightGreen: 'rgb(60,220,90)',
-  banana: 'rgb(245,210,60)',
-  bananaEdge: 'rgb(122,90,16)',
+  banana: 'rgb(255,214,48)',
+  bananaShade: 'rgb(226,164,24)',
+  bananaLight: 'rgb(255,243,170)',
+  bananaEdge: 'rgb(96,62,14)',
+  bananaStem: 'rgb(124,104,40)',
   shieldRing: 'rgb(95,211,255)',
   shieldFill: 'rgba(95,211,255,0.18)',
   boostGlow: 'rgba(255,200,60,0.35)',
@@ -500,8 +506,86 @@ function roadLayer(track: TrackGeometry, kerbs: readonly CurveRun[]): Layer {
   ];
   for (const run of kerbs) shapes.push(...kerbStripes(track, run.from, run.to));
   shapes.push(...surfaceShapes(track.lanes, width, loop, true, 'round'));
+  for (const crossing of track.crossings)
+    if (crossing.flat) shapes.push(...junctionShapes(track, crossing));
   shapes.push(checkeredLine(track));
   return { name: 'track', shapes, static: true };
+}
+
+/** Gap between the lines of the box on a flat crossing. */
+const JUNCTION_HATCH = 34;
+
+/**
+ * A flat crossing: the square where both passes overlap is cleared of lane dividers and painted as a yellow
+ * criss-cross box, the road marking for "do not stop here", with the slots of both passes running through it. In
+ * the crossing's own coordinates (`u` along the under pass, `v` along the over pass) the overlap is the square
+ * |u|, |v| ≤ halfWidth / sin(angle).
+ */
+function junctionShapes(track: TrackGeometry, crossing: TrackCrossing): Shape[] {
+  const sin = Math.max(Math.sin(crossing.angle), 0.2);
+  const k = track.halfWidth / sin;
+  const tangent = (s: number) => {
+    const sample = sampleAt(track, s);
+    return { x: sample.ny, y: -sample.nx };
+  };
+  const a = tangent(crossing.sUnder);
+  const b = tangent(crossing.sOver);
+  const at = (u: number, v: number) => [
+    crossing.x + a.x * u + b.x * v,
+    crossing.y + a.y * u + b.y * v,
+  ];
+  const line = (points: number[], width: number): Shape => ({
+    kind: 'polyline',
+    points,
+    closed: false,
+    stroke: { color: COLORS.junction, width, cap: 'butt' },
+  });
+  const shapes: Shape[] = [
+    {
+      kind: 'polyline',
+      points: [...at(-k, -k), ...at(k, -k), ...at(k, k), ...at(-k, k)],
+      closed: true,
+      fill: COLORS.asphalt,
+    },
+  ];
+  // Diagonals u ± v = c, each cut to the square.
+  const count = Math.max(1, Math.round((2 * k) / JUNCTION_HATCH));
+  for (let i = -count; i <= count; i++) {
+    const c = (i * 2 * k) / (2 * count);
+    const lo = Math.max(-k, c - k);
+    const hi = Math.min(k, c + k);
+    if (hi - lo < 1) continue;
+    shapes.push(line([...at(lo, c - lo), ...at(hi, c - hi)], 2));
+    shapes.push(line([...at(lo, lo - c), ...at(hi, hi - c)], 2));
+  }
+  shapes.push({
+    kind: 'polyline',
+    points: [...at(-k, -k), ...at(k, -k), ...at(k, k), ...at(-k, k)],
+    closed: true,
+    stroke: { color: COLORS.junction, width: 4, cap: 'butt' },
+  });
+  // The slots run on through the box: span enough of each pass to cross the whole square.
+  const reach = k * (1 + Math.abs(Math.cos(crossing.angle))) + 4;
+  for (const s of [crossing.sUnder, crossing.sOver]) {
+    for (let lane = 0; lane < track.lanes; lane++) {
+      const points = offsetSpan(track, s - reach, s + reach, laneOffset(track.lanes, lane));
+      shapes.push(
+        {
+          kind: 'polyline',
+          points,
+          closed: false,
+          stroke: { color: COLORS.braid, width: BRAID_WIDTH, cap: 'butt' },
+        },
+        {
+          kind: 'polyline',
+          points,
+          closed: false,
+          stroke: { color: COLORS.slot, width: SLOT_WIDTH, cap: 'butt' },
+        },
+      );
+    }
+  }
+  return shapes;
 }
 
 /**
@@ -566,6 +650,8 @@ function bridgesLayer(track: TrackGeometry, kerbs: readonly CurveRun[]): Layer {
   const width = track.halfWidth * 2;
   const shapes: Shape[] = [];
   for (const crossing of track.crossings) {
+    // A flat crossing is a level junction: the road layer already draws both passes on the ground.
+    if (crossing.flat) continue;
     const half = bridgeHalfSpan(track, crossing.angle);
     const from = crossing.sOver - half;
     const to = crossing.sOver + half;
@@ -846,34 +932,70 @@ export function resolveCar(track: TrackGeometry, car: SceneCar, timeMs: number):
   };
 }
 
-/** Whether something at `s` on the track is on the under pass of a crossing, so a bridge covers it. */
+/** Whether something at `s` on the track is on the under pass of a bridge, so the bridge covers it. */
 function underBridge(track: TrackGeometry, s: number): boolean {
   return track.crossings.some(
     (crossing) =>
+      !crossing.flat &&
       Math.abs(arcDistance(track, s, crossing.sUnder)) <
-      bridgeHalfSpan(track, crossing.angle) + CAR_LENGTH / 2,
+        bridgeHalfSpan(track, crossing.angle) + CAR_LENGTH / 2,
   );
 }
 
-/** A banana: a yellow crescent across its lane, with dark tips. */
+/**
+ * Banana size: its middle line follows an arc of `radius` over `span` radians, it is `thickness` wide at its widest,
+ * and its stem goes on `stem` past the end.
+ */
+const BANANA = { radius: 20, span: 1.9, thickness: 10, stem: 6 } as const;
+
+const smoothstep = (from: number, to: number, x: number) => {
+  const t = Math.min(Math.max((x - from) / (to - from), 0), 1);
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * A banana (GDD §13), seen from above: a thick curved fruit lying across its lane, blunt at the stem end and narrowing
+ * to a dark nub at the other, shaded along its inner curve and lit along its back.
+ */
 function bananaShape(track: TrackGeometry, banana: SceneBanana): Shape {
   const pose = poseAt(track, banana.s, banana.lane);
-  const outer: number[] = [];
-  const inner: number[] = [];
-  for (let i = 0; i <= 8; i += 1) {
-    const angle = -1.1 + (2.2 * i) / 8;
-    outer.push(Math.cos(angle) * 11 - 6, Math.sin(angle) * 11);
-    inner.push(Math.cos(angle) * 6 - 3, Math.sin(angle) * 8);
-  }
-  const points = [...outer];
-  for (let i = inner.length - 2; i >= 0; i -= 2) points.push(inner[i] ?? 0, inner[i + 1] ?? 0);
-  const tip = (index: number) => ({
-    kind: 'circle' as const,
-    x: outer[index] ?? 0,
-    y: outer[index + 1] ?? 0,
-    r: 1.8,
-    fill: COLORS.bananaEdge,
-  });
+  const { radius, span, thickness, stem } = BANANA;
+  // The arc's centre sits behind the fruit, so the banana bows towards the direction of travel, centred on the pose.
+  const centre = (-radius * (1 + Math.cos(span / 2))) / 2;
+  const steps = 16;
+  /** Along the fruit, `t` from 0 (stem) to 1 (nub): the point at `side` (-1 inner edge … 1 back) of its width. */
+  const at = (t: number, side: number) => {
+    const angle = -span / 2 + span * t;
+    const half =
+      (thickness / 2) * (0.55 + 0.45 * smoothstep(0, 0.3, t)) * (1 - 0.8 * smoothstep(0.62, 1, t));
+    const r = radius + side * half;
+    return { x: centre + Math.cos(angle) * r, y: Math.sin(angle) * r };
+  };
+  /** A band of the fruit between two sides, as a closed outline. */
+  const band = (from: number, to: number, start = 0, finish = 1): number[] => {
+    const points: number[] = [];
+    for (let i = 0; i <= steps; i += 1) {
+      const p = at(start + ((finish - start) * i) / steps, to);
+      points.push(p.x, p.y);
+    }
+    for (let i = steps; i >= 0; i -= 1) {
+      const p = at(start + ((finish - start) * i) / steps, from);
+      points.push(p.x, p.y);
+    }
+    return points;
+  };
+  const line = (side: number, start: number, finish: number): number[] => {
+    const points: number[] = [];
+    for (let i = 0; i <= steps; i += 1) {
+      const p = at(start + ((finish - start) * i) / steps, side);
+      points.push(p.x, p.y);
+    }
+    return points;
+  };
+  // The stem goes on from the stem end along the curve.
+  const base = at(0, 0);
+  const tangent = { x: Math.sin(-span / 2), y: -Math.cos(-span / 2) };
+  const nub = at(1, 0);
   return {
     kind: 'group',
     x: pose.x,
@@ -882,14 +1004,37 @@ function bananaShape(track: TrackGeometry, banana: SceneBanana): Shape {
     children: [
       {
         kind: 'polyline',
-        points,
+        points: [base.x, base.y, base.x + tangent.x * stem, base.y + tangent.y * stem],
+        closed: false,
+        stroke: { color: COLORS.bananaEdge, width: 5, cap: 'round' },
+      },
+      {
+        kind: 'polyline',
+        points: [base.x, base.y, base.x + tangent.x * stem, base.y + tangent.y * stem],
+        closed: false,
+        stroke: { color: COLORS.bananaStem, width: 2.6, cap: 'round' },
+      },
+      {
+        kind: 'polyline',
+        points: band(-1, 1),
         closed: true,
         fill: COLORS.banana,
-        stroke: { color: COLORS.bananaEdge, width: 1.5 },
+        stroke: { color: COLORS.bananaEdge, width: 1.4 },
         shadow: SHADOWS.car,
       },
-      tip(0),
-      tip(outer.length - 2),
+      {
+        kind: 'polyline',
+        points: band(-1, -0.25, 0.04, 0.96),
+        closed: true,
+        fill: COLORS.bananaShade,
+      },
+      {
+        kind: 'polyline',
+        points: line(0.45, 0.15, 0.7),
+        closed: false,
+        stroke: { color: COLORS.bananaLight, width: 1.8, cap: 'round' },
+      },
+      { kind: 'circle', x: nub.x, y: nub.y, r: 1.7, fill: COLORS.bananaEdge },
     ],
   };
 }

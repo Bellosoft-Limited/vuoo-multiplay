@@ -2,6 +2,7 @@
 import { BOARD_CSS } from './components/board.js';
 import { GHOST_BOARD_CSS } from './components/ghost-board.js';
 import { BUTTON_CSS } from './components/button.js';
+import { ICON_CSS } from './components/icons.js';
 import { ARENA_CSS } from './components/arena.js';
 import { SCOREBOARD_CSS } from './components/scoreboard.js';
 import { CHOICE_GROUP_CSS } from './components/choice-group.js';
@@ -21,6 +22,7 @@ import { PALETTE_CSS } from './theme/palette.js';
 export const CSS = [
   PALETTE_CSS,
   BASE_CSS,
+  ICON_CSS,
   BUTTON_CSS,
   CHOICE_GROUP_CSS,
   PANEL_CSS,

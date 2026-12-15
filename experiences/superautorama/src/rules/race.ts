@@ -53,6 +53,7 @@ import {
   type DrawPlace,
   type Rng,
 } from './powerups.js';
+import { crashCrossing } from './crossing.js';
 import { rankStandings, roundPoints, totalPoints } from './cup.js';
 import { wrapS, type TrackGeometry } from './track.js';
 
@@ -613,6 +614,48 @@ function resolveBanana(
   events.push(deslotEvent(race, car, 'banana'));
 }
 
+/**
+ * Cars that meet at a flat crossing in this step (GDD §6): both deslot, unless a running shield takes the hit (the
+ * shield ends). Only cars on the track with their player connected touch: a car off the track has flown aside, and
+ * one whose phone dropped stops wherever it is.
+ */
+function resolveCrashes(
+  race: Race,
+  froms: ReadonlyMap<Car, number>,
+  penaltyTicks: number,
+  events: RaceEvent[],
+): void {
+  if (!race.track.crossings.some((crossing) => crossing.flat)) return;
+  const cars = race.cars.filter(
+    (car) =>
+      car.status === 'run' &&
+      !car.physics.off &&
+      froms.has(car) &&
+      (race.seats.get(car.participantId)?.online ?? false),
+  );
+  const move = (car: Car) => ({
+    lane: car.lane,
+    from: froms.get(car) ?? car.physics.s,
+    to: car.physics.s,
+  });
+  const crashed = new Set<Car>();
+  cars.forEach((car, i) => {
+    for (const other of cars.slice(i + 1)) {
+      if (crashCrossing(race.track, move(car), move(other))) crashed.add(car).add(other);
+    }
+  });
+  for (const car of crashed) {
+    if (car.powerUps.shieldTicks > 0) {
+      car.powerUps.shieldTicks = 0;
+      continue;
+    }
+    deslotCar(car.physics, penaltyTicks);
+    car.offCause = 'crash';
+    car.status = car.physics.off ? 'off' : 'run';
+    events.push(deslotEvent(race, car, 'crash'));
+  }
+}
+
 /** A lap completed with laps still to go: a car holding nothing draws a power-up by its place. */
 function award(race: Race, car: Car, place: DrawPlace, events: RaceEvent[]): void {
   if (!race.settings.powerUps || car.powerUps.held !== null) return;
@@ -637,10 +680,12 @@ function stepCars(race: Race, events: RaceEvent[]): void {
   const { settings, track } = race;
   const penaltyTicks = msToTicks(settings.deslotPenaltyMs);
   const crossed: Car[] = [];
+  const froms = new Map<Car, number>();
   for (const car of race.cars) {
     const wasRacing = racing(car);
     const online = race.seats.get(car.participantId)?.online ?? false;
     const from = car.physics.s;
+    froms.set(car, from);
     const outcome = stepCar(car.physics, track, {
       level: wasRacing && online ? car.throttle : 0,
       difficulty: settings.difficulty,
@@ -659,6 +704,7 @@ function stepCars(race: Race, events: RaceEvent[]): void {
     resolveBanana(race, car, from, outcome.deslotted, penaltyTicks, events);
     if (outcome.lapsCrossed > 0) crossed.push(car);
   }
+  resolveCrashes(race, froms, penaltyTicks, events);
   const drawing: Car[] = [];
   for (const car of crossed) {
     const lap = lapsDone(race, car);

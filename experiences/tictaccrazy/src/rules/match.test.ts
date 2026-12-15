@@ -413,3 +413,101 @@ describe('no third move in a row on the same entry (push game)', () => {
     expect(blockedEntries(match, 'X')).toEqual([left0]);
   });
 });
+
+describe('the repetition rule gives way to the only defence', () => {
+  const fromText = (text: string): Board =>
+    text.split('').map((c): Cell => (c === '.' ? null : (c as Team)));
+  /** An O to move with its streak on `entry` at the limit, on a 4 x 4 board written row by row. */
+  const matchOn = (text: string, entry: Entry): Match => ({
+    ...startMatch([ANA, BIA], 'O', 4),
+    board: fromText(text),
+    streak: { X: null, O: { entry, count: 2 } },
+  });
+
+  it('allows the blocked entry when every other move loses at once', () => {
+    // X has three in column 2 and threatens the top; only a push from the right on row 1 takes that away.
+    const right1 = { edge: 'right' as const, index: 1 };
+    const match = matchOn('......XO..X...X.', right1);
+    expect(blockedEntries(match, 'O')).toEqual([]);
+    expect(applyMove(match, BIA.id, right1).ok).toBe(true);
+    // The claim behind it: each of the other entries leaves X a winning push.
+    for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+      for (let index = 0; index < 4; index += 1) {
+        if (edge === right1.edge && index === right1.index) continue;
+        const after = applyMove(match, BIA.id, { edge, index });
+        expect(after.ok).toBe(true);
+        if (!after.ok) continue;
+        const replies = (['left', 'right', 'top', 'bottom'] as const).flatMap((e) =>
+          [0, 1, 2, 3].map((i) => applyMove(after.match, ANA.id, { edge: e, index: i })),
+        );
+        expect(replies.some((r) => r.ok && r.match.winner?.winner === 'X')).toBe(true);
+      }
+    }
+  });
+
+  it('still blocks the entry when another move defends too', () => {
+    const bottom3 = { edge: 'bottom' as const, index: 3 };
+    const match = matchOn('OX.OXXOO..X....X', bottom3);
+    expect(blockedEntries(match, 'O')).toEqual([bottom3]);
+    expect(applyMove(match, BIA.id, bottom3)).toEqual({ ok: false, reason: 'REPEATED_ENTRY' });
+  });
+
+  it('still blocks the entry when the rival threatens nothing', () => {
+    const right1 = { edge: 'right' as const, index: 1 };
+    expect(blockedEntries(matchOn('......XO........', right1), 'O')).toEqual([right1]);
+  });
+});
+
+describe('the same position three times is a draw (push game)', () => {
+  const e = (edge: Entry['edge'], index: number): Entry => ({ edge, index });
+  // Ana (X) and Bia (O), Bia opens: the last four moves swing between two positions.
+  const loop: [Seat, Entry][] = [
+    [BIA, e('bottom', 3)],
+    [ANA, e('bottom', 0)],
+    [BIA, e('bottom', 2)],
+    [ANA, e('bottom', 1)],
+    [BIA, e('right', 3)],
+    [ANA, e('left', 3)],
+    [BIA, e('right', 3)],
+    [ANA, e('left', 3)],
+  ];
+  const play = (moves: [Seat, Entry][]): Match => {
+    let match = startMatch([ANA, BIA], 'O', 4);
+    for (const [who, entry] of moves) {
+      const result = applyMove(match, who.id, entry);
+      if (!result.ok) throw new Error(result.reason);
+      match = result.match;
+    }
+    return match;
+  };
+
+  it('keeps playing after the second time', () => {
+    const match = play(loop.slice(0, 7));
+    expect(match.status).toBe('playing');
+  });
+
+  it('ends in a draw the third time the board comes up with the same team to move', () => {
+    const match = play(loop);
+    expect(match.status).toBe('finished');
+    expect(match.draw).toBe(true);
+    expect(match.endedBy).toBe('repetition');
+    expect(match.winner).toBeNull();
+  });
+
+  it('does not count a position that differs by the team to move or the moves left', () => {
+    const limited = startMatch([ANA, BIA], 'O', 4, 'classic', 8);
+    let match = limited;
+    for (const [who, entry] of loop) {
+      const result = applyMove(match, who.id, entry);
+      if (!result.ok) throw new Error(result.reason);
+      match = result.match;
+    }
+    // Every move spends from the limit, so no position can come back: the limit decides, not the repetition.
+    expect(match.endedBy).not.toBe('repetition');
+  });
+
+  it('is not used in the Ghost game', () => {
+    const ghost = startMatch([ANA, BIA], 'X', 4, 'classic', null, 'ghost');
+    expect(ghost.positions).toEqual({});
+  });
+});

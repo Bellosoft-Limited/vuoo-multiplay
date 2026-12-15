@@ -76,6 +76,24 @@ describe('buildTrack', () => {
       const at = sampleAt(track, s);
       expect(Math.hypot(at.x - crossing.x, at.y - crossing.y)).toBeLessThan(1);
     }
+    expect(crossing.flat).toBe(false);
+  });
+
+  it('marks the crossings the spec names as flat', () => {
+    expect(buildTrack({ ...figureEight, flat: [0] }, 5).crossings[0]?.flat).toBe(true);
+  });
+});
+
+describe('validateTrack: flat crossings', () => {
+  it('accepts a flat crossing the track has', () => {
+    expect(validateTrack({ ...figureEight, flat: [0] }, 5)).toEqual([]);
+  });
+
+  it('refuses a flat crossing the track does not have', () => {
+    const issues = validateTrack({ ...figureEight, flat: [1] }, 5);
+    expect(issues.map((issue) => issue.code)).toEqual(['FLAT_MISSING']);
+    expect(issues[0]?.params).toEqual({ count: 1, index: 2 });
+    expect(codes({ ...circle(300), flat: [0] }, 5)).toEqual(['FLAT_MISSING']);
   });
 });
 

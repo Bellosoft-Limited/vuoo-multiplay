@@ -257,6 +257,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
         mode === 'arena'
           ? {
               queue: arenaQueue().map((id) => playerIds.indexOf(id)),
+              wins: playerIds.map((id) => arenaWins[id] ?? 0),
               ranking: ranking({ wins: arenaWins }, playerIds).map(({ id, wins }) => ({
                 seat: playerIds.indexOf(id),
                 wins,

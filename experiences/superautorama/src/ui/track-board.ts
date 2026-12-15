@@ -1,9 +1,10 @@
 // The drawing board of the room-creation form (GDD §6, "Track editor"), shared by the `track` and `cup` editors: a
 // live preview of one track with the real look. A preset is shown read-only, with its direction; a drawn track gets
-// the point handles, the toolbar (start from a preset or a saved track, clear, delete, reverse, undo and redo, also
-// with Ctrl+Z and Ctrl+Y), the checks with
-// `validateTrack` and their fix suggestions, and the bar that saves it by name in the browser. It only helps to
-// fill a field: the editor that owns it decides what an edit changes, and the server validates the configuration.
+// the point handles, a button on each crossing that switches it between a bridge and a flat crossing, the toolbar
+// (start from a preset or a saved track, clear, delete, reverse, undo and redo, also with Ctrl+Z and Ctrl+Y), the
+// checks with `validateTrack` and their fix suggestions, and the bar that saves it by name in the browser. It only
+// helps to fill a field: the editor that owns it decides what an edit changes, and the server validates the
+// configuration.
 import type { Locale } from '@vuoo/i18n';
 import { formatNumber } from '@vuoo/i18n';
 
@@ -27,14 +28,19 @@ import { MAX_SAVED_TRACKS, type SavedTrackStore } from './saved-tracks.js';
 import { buildStaticScene, COLORS, type Layer, type Shape, type StaticScene } from './scene.js';
 import {
   addPoint,
+  carryFlat,
+  crossingMarkSpot,
+  crossingSpots,
   deletePoint,
   issueMessage,
   movePoint,
   nudgePoint,
+  presetFlat,
   presetPoints,
   previewGeometry,
   reverseDirection,
   screenToSpace,
+  toggleFlat,
   type EditorPoint,
 } from './track-editor-model.js';
 import {
@@ -75,6 +81,12 @@ export const BOARD_CSS = `
 .sa-ed-handle[data-selected='true'] { outline: 3px solid #2f6fde; outline-offset: 2px; z-index: 1; }
 .sa-ed-handle:focus-visible { outline: 3px solid #2f6fde; outline-offset: 2px; }
 .sa-ed-handle:active { cursor: grabbing; }
+.sa-ed-crossing { position: absolute; transform: translate(-50%, -50%); min-height: 0 !important;
+  padding: 3px 9px !important; border-radius: 999px !important; font-size: 12px; font-weight: 700;
+  white-space: nowrap; color: #14161a !important; background: #ffffff !important;
+  border: 2px solid #14161a !important; box-shadow: 0 1px 4px rgba(0,0,0,0.5); cursor: pointer; }
+.sa-ed-crossing[aria-pressed='true'] { background: #fac814 !important; }
+.sa-ed-crossing:focus-visible { outline: 3px solid #2f6fde; outline-offset: 2px; }
 @media (pointer: coarse) {
   .sa-ed-handle { width: 34px; height: 34px; margin: -17px 0 0 -17px; line-height: 30px; font-size: 13px; }
 }
@@ -277,7 +289,13 @@ const PLAIN_GRASS: Layer = {
 /** What the board shows: a preset (read-only) or a drawn track, with the name it is saved under. */
 export type BoardTrack =
   | { readonly kind: 'preset'; readonly preset: TrackPresetName }
-  | { readonly kind: 'drawn'; readonly points: readonly EditorPoint[]; readonly name: string };
+  | {
+      readonly kind: 'drawn';
+      readonly points: readonly EditorPoint[];
+      /** Indexes of the crossings that are flat (GDD §6); every other crossing is a bridge. */
+      readonly flat: readonly number[];
+      readonly name: string;
+    };
 
 export interface TrackBoardOptions {
   readonly t: Translate;
@@ -288,8 +306,8 @@ export interface TrackBoardOptions {
   lanes(): number;
   /** The form's `difficulty`, read on every check: it decides which bends get marks. */
   difficulty(): number;
-  /** A drawn track's points changed (a drag reports once, when it ends). */
-  onPoints(points: EditorPoint[]): void;
+  /** A drawn track's points or flat crossings changed (a drag reports once, when it ends). */
+  onTrack(points: EditorPoint[], flat: number[]): void;
   /** A drawn track's name changed: typed, or taken from a saved track picked in Start from. */
   onName(name: string): void;
 }
@@ -306,8 +324,12 @@ export interface TrackBoard {
 /** The drawing as an edit left it, for Undo and Redo. */
 interface HistoryStep {
   readonly points: EditorPoint[];
+  readonly flat: number[];
   readonly selected: number | null;
 }
+
+const sameFlat = (a: readonly number[], b: readonly number[]): boolean =>
+  a.length === b.length && a.every((index, i) => b[i] === index);
 
 const samePoints = (a: readonly EditorPoint[], b: readonly EditorPoint[]): boolean =>
   a.length === b.length &&
@@ -332,6 +354,7 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
 
   let shown: BoardTrack | null = null;
   let points: EditorPoint[] = [];
+  let flat: number[] = [];
   let editable = false;
   let selected: number | null = null;
   let drag: { index: number; pointerId: number; moved: boolean; before: HistoryStep } | null = null;
@@ -384,8 +407,12 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
   renderer.mount(stage);
   const handles = el(doc, 'div', 'sa-ed-handles');
   stage.append(handles);
+  /** One button on each crossing of the drawn track, before the point handles so those stay on top. */
+  const marks: HTMLButtonElement[] = [];
 
   const help = el(doc, 'p', 'sa-ed-help', t('superautorama.editor.help'));
+  const crossingHelp = el(doc, 'p', 'sa-ed-help', t('superautorama.editor.crossingHelp'));
+  crossingHelp.dataset.testid = 'superautorama-editor-crossing-help';
   const keyboardHelp = el(doc, 'p', 'sa-ed-help', t('superautorama.editor.keyboardHelp'));
 
   // Saving by name in the browser.
@@ -431,7 +458,7 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
   suggestBox.append(suggestText, applyButton);
   status.append(verdict, issueList);
 
-  root.append(toolbar, stage, help, keyboardHelp, saveBar, status);
+  root.append(toolbar, stage, help, crossingHelp, keyboardHelp, saveBar, status);
 
   // ---------------------------------------------------------------------------------------------------------
   // Start from: the presets, then the saved tracks.
@@ -519,16 +546,19 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
     syncSaveBar();
   }
 
-  /** Validation and static layers of the last points, lanes and difficulty drawn: a resize or another field reuses them. */
+  /**
+   * Validation and static layers of the last points, flat crossings, lanes and difficulty drawn: a resize or another
+   * field reuses them.
+   */
   let checked: { key: string; issues: TrackIssue[]; scene: StaticScene | null } | null = null;
 
   function check(): { key: string; issues: TrackIssue[]; scene: StaticScene | null } {
     const lanes = options.lanes();
     const difficulty = options.difficulty();
-    const key = JSON.stringify([points, lanes, difficulty]);
+    const key = JSON.stringify([points, flat, lanes, difficulty]);
     if (checked?.key === key) return checked;
-    const issues = validateTrack({ points }, lanes);
-    const track = previewGeometry(points, lanes, issues);
+    const issues = validateTrack({ points, flat }, lanes);
+    const track = previewGeometry(points, flat, lanes, issues);
     let scene: StaticScene | null;
     try {
       scene = track ? buildStaticScene(track, difficulty) : null;
@@ -692,6 +722,8 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
       ],
     });
 
+    syncMarks(editable ? (scene?.track ?? null) : null);
+
     // A preset needs no checks; an empty drawing has nothing to say yet.
     status.hidden = !editable || points.length === 0;
     status.dataset.valid = String(issues.length === 0);
@@ -715,6 +747,41 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
     }
   }
 
+  /** A button beside each crossing of the drawing, that switches it between a bridge and a flat crossing. */
+  function syncMarks(track: TrackGeometry | null): void {
+    const crossings = track?.crossings ?? [];
+    while (marks.length < crossings.length) {
+      const mark = el(doc, 'button', 'sa-ed-crossing');
+      mark.type = 'button';
+      mark.dataset.crossing = String(marks.length);
+      mark.dataset.testid = 'superautorama-editor-crossing';
+      marks.push(mark);
+      handles.prepend(mark);
+    }
+    while (marks.length > crossings.length) marks.pop()?.remove();
+    crossings.forEach((crossing, index) => {
+      const mark = marks[index];
+      if (!mark || !track) return;
+      const [x, y] = crossingMarkSpot(track, crossing);
+      const isFlat = flat.includes(index);
+      mark.style.left = `${String((x / TRACK_SPACE.width) * 100)}%`;
+      mark.style.top = `${String((y / TRACK_SPACE.height) * 100)}%`;
+      mark.textContent = t(
+        isFlat
+          ? 'superautorama.editor.crossingFlatShort'
+          : 'superautorama.editor.crossingBridgeShort',
+      );
+      mark.setAttribute('aria-pressed', String(isFlat));
+      const label = t(
+        isFlat ? 'superautorama.editor.crossingFlat' : 'superautorama.editor.crossingBridge',
+        { number: index + 1 },
+      );
+      mark.setAttribute('aria-label', label);
+      mark.title = label;
+    });
+    crossingHelp.hidden = crossings.length === 0;
+  }
+
   function schedule(): void {
     if (frame || !win) return;
     frame = win.requestAnimationFrame(draw);
@@ -726,11 +793,30 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
     schedule();
   }
 
-  function apply(next: EditorPoint[], nextSelected: number | null): void {
+  function apply(next: EditorPoint[], nextFlat: number[], nextSelected: number | null): void {
     points = next;
+    flat = nextFlat;
     selected = nextSelected !== null && nextSelected < points.length ? nextSelected : null;
-    if (shown?.kind === 'drawn') shown = { ...shown, points };
+    if (shown?.kind === 'drawn') shown = { ...shown, points, flat };
     render();
+  }
+
+  /** Where the crossings of the last drawings asked about are (finding them builds the track). */
+  const spots = new Map<string, { x: number; y: number }[] | null>();
+  function spotsOf(of: readonly EditorPoint[]): { x: number; y: number }[] | null {
+    const key = JSON.stringify([of, options.lanes()]);
+    if (!spots.has(key)) {
+      if (spots.size >= 4) spots.delete(spots.keys().next().value ?? '');
+      spots.set(key, crossingSpots(of, options.lanes()));
+    }
+    return spots.get(key) ?? null;
+  }
+
+  /** The flat crossings of `from` carried to the drawing `next` an edit leaves. */
+  function carried(from: HistoryStep, next: readonly EditorPoint[]): number[] {
+    if (from.flat.length === 0 || next.length === 0) return [];
+    if (samePoints(from.points, next)) return [...from.flat];
+    return carryFlat(from.flat, spotsOf(from.points), spotsOf(next));
   }
 
   /** Keeps `step` for Undo; a new edit forgets what Redo could bring back. */
@@ -744,10 +830,17 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
    * Applies an edit of a drawn track; `emit` reports it and keeps the drawing before it for Undo (a drag reports
    * once, when it ends). An edit that changes no point is not kept.
    */
-  function update(next: EditorPoint[], nextSelected: number | null, emit = true): void {
-    if (emit && !samePoints(points, next)) remember({ points, selected });
-    apply(next, nextSelected);
-    if (emit) options.onPoints(points);
+  function update(
+    next: EditorPoint[],
+    nextSelected: number | null,
+    emit = true,
+    nextFlat: number[] = carried({ points, flat, selected }, next),
+  ): void {
+    if (emit && (!samePoints(points, next) || !sameFlat(flat, nextFlat))) {
+      remember({ points, flat, selected });
+    }
+    apply(next, nextFlat, nextSelected);
+    if (emit) options.onTrack(points, flat);
   }
 
   /** Undo (`from` the undo stack) or Redo (`from` the redo stack): the current drawing goes on the other one. */
@@ -755,9 +848,9 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
     if (!editable || drag !== null) return;
     const step = from.pop();
     if (!step) return;
-    to.push({ points, selected });
-    apply(step.points, step.selected);
-    options.onPoints(points);
+    to.push({ points, flat, selected });
+    apply(step.points, step.flat, step.selected);
+    options.onTrack(points, flat);
   }
   const undo = () => {
     travel(undoStack, redoStack);
@@ -789,7 +882,7 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
   function store(): void {
     const name = nameInput.value.trim();
     confirming = false;
-    switch (saved.save(name, points)) {
+    switch (saved.save(name, points, flat)) {
       case 'saved':
         setMessage(t('superautorama.editor.saved', { name }));
         break;
@@ -871,6 +964,12 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
     const index = Number(handle.dataset.index);
     return Number.isInteger(index) && index < points.length ? index : null;
   };
+  const markIndex = (target: EventTarget | null): number | null => {
+    const mark = target instanceof Element ? target.closest('.sa-ed-crossing') : null;
+    if (!(mark instanceof HTMLElement) || !handles.contains(mark)) return null;
+    const index = Number(mark.dataset.crossing);
+    return Number.isInteger(index) ? index : null;
+  };
   const focusHandle = (index: number | null) => {
     if (index !== null) buttons[index]?.focus();
   };
@@ -880,6 +979,13 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
     'click',
     (event) => {
       if (!editable || handleIndex(event.target) !== null || event.button !== 0) return;
+      const crossing = markIndex(event.target);
+      if (crossing !== null) {
+        // A flat crossing the track no longer has (FLAT_MISSING) goes with it.
+        const next = toggleFlat(flat, crossing).filter((index) => index < marks.length);
+        update(points, selected, true, next);
+        return;
+      }
       const at = pointAt(event);
       if (!at) return;
       const added = addPoint(points, at);
@@ -894,7 +1000,12 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
       const index = handleIndex(event.target);
       if (index === null || event.button !== 0) return;
       event.preventDefault();
-      drag = { index, pointerId: event.pointerId, moved: false, before: { points, selected } };
+      drag = {
+        index,
+        pointerId: event.pointerId,
+        moved: false,
+        before: { points, flat, selected },
+      };
       selected = index;
       focusHandle(index);
       try {
@@ -913,7 +1024,8 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
       const at = pointAt(event);
       if (!at) return;
       drag.moved = true;
-      update(movePoint(points, drag.index, at), drag.index, false);
+      const next = movePoint(points, drag.index, at);
+      update(next, drag.index, false, carried(drag.before, next));
     },
     { signal },
   );
@@ -921,11 +1033,11 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
     if (drag?.pointerId !== event.pointerId) return;
     const { moved, before } = drag;
     drag = null;
-    if (moved && !samePoints(before.points, points)) {
+    if (moved && (!samePoints(before.points, points) || !sameFlat(before.flat, flat))) {
       remember(before);
       render();
     }
-    if (moved) options.onPoints(points);
+    if (moved) options.onTrack(points, flat);
     // The search waits for the drag to end.
     schedule();
   };
@@ -992,18 +1104,19 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
         nameInput.value = track.name;
         options.onName(track.name);
         setMessage('');
-        update([...track.points], null);
+        update([...track.points], null, true, [...track.flat]);
         return;
       }
       if (!(TRACK_PRESET_NAMES as readonly string[]).includes(value)) return;
-      update(presetPoints(value as TrackPresetName), null);
+      const preset = value as TrackPresetName;
+      update(presetPoints(preset), null, true, presetFlat(preset));
     },
     { signal },
   );
   clearButton.addEventListener(
     'click',
     () => {
-      update([], null);
+      update([], null, true, []);
     },
     { signal },
   );
@@ -1074,6 +1187,7 @@ export function createTrackBoard(doc: Document, options: TrackBoardOptions): Tra
       shown = track;
       editable = track.kind === 'drawn';
       points = track.kind === 'drawn' ? [...track.points] : presetPoints(track.preset);
+      flat = track.kind === 'drawn' ? [...track.flat] : presetFlat(track.preset);
       nameInput.value = track.kind === 'drawn' ? track.name : '';
       selected = null;
       drag = null;

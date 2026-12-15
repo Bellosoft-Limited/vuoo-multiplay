@@ -5,6 +5,7 @@ import type { Locale } from '@vuoo/i18n';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { catalogs } from '../catalogs.js';
+import { TRACK_PRESETS } from '../rules/tracks/index.js';
 import { mountCupEditor } from './cup-editor.js';
 import { editors } from './editors.js';
 import type { Renderer } from './renderer.js';
@@ -161,6 +162,36 @@ describe('cup editor', () => {
     expect(q('superautorama-cup-caption')?.textContent).toBe('Round 1: Track 1');
   });
 
+  it('keeps the flat crossings of a drawn round: from the field, a saved track and the crossing button', async () => {
+    const eight = TRACK_PRESETS.figure8.points.map(([x, y]): [number, number] => [x, y]);
+    createSavedTrackStore(window, 'en-GB').save('Crash eight', eight, [0]);
+    const h = harness({
+      value: { rounds: [{ preset: 'rectangle' }, { name: 'Eight', points: eight, flat: [0] }] },
+    });
+    mount(h);
+    choose(0, 'saved:Crash eight');
+    expect(h.changes.at(-1)).toEqual({
+      rounds: [
+        { name: 'Crash eight', points: eight, flat: [0] },
+        { name: 'Eight', points: eight, flat: [0] },
+      ],
+    });
+    // Round 2 is shown with its crossing flat; its button sets it back to a bridge.
+    rows()[1]
+      ?.querySelector('.sa-cup-number')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const mark = q('superautorama-editor-crossing');
+    expect(mark?.getAttribute('aria-pressed')).toBe('true');
+    mark?.click();
+    expect(h.changes.at(-1)).toEqual({
+      rounds: [
+        { name: 'Crash eight', points: eight, flat: [0] },
+        { name: 'Eight', points: eight },
+      ],
+    });
+  });
+
   it('moves and removes rounds', () => {
     const h = harness({
       value: { rounds: [{ preset: 'rectangle' }, { preset: 'classic' }, { preset: 'hairpins' }] },
@@ -214,6 +245,17 @@ describe('cup editor', () => {
     expect(rows().map((row) => row.dataset.valid)).toEqual(['true', 'false', 'false']);
   });
 
+  it('shows only a hint while Track is not Cup, and the rounds once it is', () => {
+    const h = harness({ values: { trackPreset: 'classic', lanes: 5 } });
+    mount(h);
+    expect(q('superautorama-cup-idle')?.hidden).toBe(false);
+    expect(q('superautorama-cup-body')?.hidden).toBe(true);
+    expect(q('superautorama-cup-notice')?.hidden).toBe(true);
+    h.setValues({ trackPreset: 'cup', lanes: 5 });
+    expect(q('superautorama-cup-idle')?.hidden).toBe(true);
+    expect(q('superautorama-cup-body')?.hidden).toBe(false);
+  });
+
   it('says when the rounds are not used and clears them', () => {
     const h = harness({
       value: { rounds: [{ preset: 'rectangle' }, { preset: 'classic' }] },
@@ -221,6 +263,8 @@ describe('cup editor', () => {
     });
     mount(h);
     expect(q('superautorama-cup-notice')?.hidden).toBe(false);
+    // Rounds left in the field: the notice with Clear stands in for the hint.
+    expect(q('superautorama-cup-idle')?.hidden).toBe(true);
     h.setValues({ trackPreset: 'cup', lanes: 5 });
     expect(q('superautorama-cup-notice')?.hidden).toBe(true);
     h.setValues({ trackPreset: 'rectangle', lanes: 5 });

@@ -9,6 +9,14 @@ import { openRoomAsAdmin, openSettings, readQrCode, test, WEB_URL } from './supp
 
 const GAME_KEY = 'vuoo.tictaccrazy';
 
+/** The lobby says the room is ready: the host sees a short line, the others a longer one. */
+const readyText = (rt: Translator): RegExp => {
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(
+    `^(${escape(rt('tictaccrazy.lobby.readyShort'))}|${escape(rt('tictaccrazy.lobby.ready'))})$`,
+  );
+};
+
 interface JoinCopy {
   label: string;
   submit: string;
@@ -65,8 +73,8 @@ async function joinAndPickSides({ page, newContext, t, rt }: Fixtures, scenario:
     .getByRole('button', { name: rt('tictaccrazy.lobby.join') })
     .nth(1)
     .click();
-  await expect(ana.getByText(rt('tictaccrazy.lobby.ready'))).toBeVisible();
-  await expect(bia.getByText(rt('tictaccrazy.lobby.ready'))).toBeVisible();
+  await expect(ana.getByText(readyText(rt))).toBeVisible();
+  await expect(bia.getByText(readyText(rt))).toBeVisible();
 
   return { ana, bia, name };
 }
@@ -160,7 +168,8 @@ test('the first player is the game host: starts, restarts and goes back from the
   await expect(ana.locator('[data-cell="0"]')).toHaveText(/^[XO]$/);
   await expect(bia.getByRole('button', { name: rt('tictaccrazy.host.restart') })).toHaveCount(0);
 
-  // The host restarts: same sides, empty board, a fresh match. The game's own dialog asks to confirm.
+  // The host restarts from the host menu: same sides, empty board, a fresh match. The game's own dialog asks to confirm.
+  await ana.getByText(rt('tictaccrazy.host.menu'), { exact: true }).click();
   await ana.getByRole('button', { name: rt('tictaccrazy.host.restart') }).click();
   await ana
     .getByRole('alertdialog')
@@ -171,16 +180,17 @@ test('the first player is the game host: starts, restarts and goes back from the
   await bia.mouse.move(0, 0);
   await expect(ana.locator('[data-cell="0"]')).toHaveText('');
   await expect(bia.locator('[data-cell="0"]')).toHaveText('');
-  await expect(ana.getByText(rt('tictaccrazy.game.team', { team: 'X' }))).toBeVisible();
+  await expect(ana.locator('.vm-team-panel-X .vm-roster li', { hasText: 'Ana' })).toBeVisible();
 
-  // And goes back to the lobby, where Start match is waiting again.
+  // And goes back to the lobby, where Start match is waiting again. The menu closed after the choice.
+  await ana.getByText(rt('tictaccrazy.host.menu'), { exact: true }).click();
   await ana.getByRole('button', { name: rt('tictaccrazy.host.backToLobby') }).click();
   await ana
     .getByRole('alertdialog')
     .getByRole('button', { name: rt('tictaccrazy.host.backToLobbyConfirm') })
     .click();
   await expect(ana.getByRole('button', { name: startMatchButton })).toBeVisible();
-  await expect(bia.getByText(rt('tictaccrazy.lobby.ready'))).toBeVisible();
+  await expect(bia.getByText(readyText(rt))).toBeVisible();
 });
 
 test('a player who does not move in 20 seconds loses the turn', async ({
@@ -233,7 +243,7 @@ test('four players: unbalanced sides block the start, then two pairs take turns 
   // Duda moves to O: two against two, ready.
   await teamO(duda).click();
   for (const screen of [ana, bia, caio, duda]) {
-    await expect(screen.getByText(rt('tictaccrazy.lobby.ready'))).toBeVisible();
+    await expect(screen.getByText(readyText(rt))).toBeVisible();
   }
 
   await hostStart(page, name, t);
@@ -549,7 +559,7 @@ test('bot: one person adds a bot to the other side, starts alone and the bot ans
     .nth(1)
     .click();
   await expect(ana.getByText(rt('tictaccrazy.lobby.bot.label'))).toBeVisible();
-  await expect(ana.getByText(rt('tictaccrazy.lobby.ready'))).toBeVisible();
+  await expect(ana.getByText(readyText(rt))).toBeVisible();
   // The bot starts at the normal level; the host can pick another.
   const level = (key: string) =>
     ana
@@ -642,7 +652,7 @@ test('the result screen goes back to the lobby by itself after 30 seconds', asyn
   await expect(ana.getByRole('button', { name: start, exact: true })).toBeVisible({
     timeout: 45_000,
   });
-  await expect(bia.getByText(rt('tictaccrazy.lobby.ready'))).toBeVisible();
+  await expect(bia.getByText(readyText(rt))).toBeVisible();
   await expect(ana.locator('[data-cell]')).toHaveCount(0);
 });
 
@@ -720,10 +730,10 @@ test('ghost: the host picks it, marks go into cells, the oldest vanishes and a l
   const other = opener === ana ? bia : ana;
   for (const screen of [ana, bia]) {
     await expect(screen.locator('[data-cell]')).toHaveCount(9);
-    await expect(screen.getByText(rt('tictaccrazy.game.keeps', { count: 3 }))).toBeVisible();
+    await expect(screen.getByText(rt('tictaccrazy.game.keeps', { count: 4 }))).toBeVisible();
   }
 
-  // The opener places 0, 2 and 7, the other player 4, 6 and 3 (no line for either).
+  // The board keeps four marks per team: the opener places 0, 2, 7 and 5, the other player 4, 6, 3 and 8 (no line).
   const plays: [Page, number][] = [
     [opener, 0],
     [other, 4],
@@ -731,21 +741,23 @@ test('ghost: the host picks it, marks go into cells, the oldest vanishes and a l
     [other, 6],
     [opener, 7],
     [other, 3],
+    [opener, 5],
+    [other, 8],
   ];
   for (const [screen, cell] of plays) {
     await expect(screen.getByText(yourTurn)).toBeVisible();
     await screen.locator(`[data-cell="${String(cell)}"]`).click();
   }
-  // The opener holds three marks: the oldest (cell 0) is translucent on both screens, before the next mark.
+  // The opener holds four marks: the oldest (cell 0) is translucent on both screens, before the next mark.
   await expect(opener.getByText(yourTurn)).toBeVisible();
   for (const screen of [ana, bia]) {
     await expect(screen.locator('[data-cell="0"]')).toHaveClass(/vm-vanishing/);
   }
-  await opener.locator('[data-cell="8"]').click();
+  await opener.locator('[data-cell="1"]').click();
   for (const screen of [ana, bia]) {
-    await expect(screen.locator('[data-cell="8"]')).toHaveText(/^[XO]$/);
+    await expect(screen.locator('[data-cell="1"]')).toHaveText(/^[XO]$/);
     await expect(screen.locator('[data-cell="0"]')).toHaveText('');
-    // Now the other team holds three marks too: its oldest (cell 4) is the one marked to vanish.
+    // Now the other team holds four marks too: its oldest (cell 4) is the one marked to vanish.
     await expect(screen.locator('.vm-vanishing')).toHaveCount(1);
     await expect(screen.locator('[data-cell="4"]')).toHaveClass(/vm-vanishing/);
   }
@@ -804,14 +816,15 @@ test('quick reactions: a reaction shows on the other screen with the name, then 
   t,
   rt,
 }) => {
-  const { ana, bia } = await joinAndPickSides({ page, newContext, t, rt }, 'reaction');
+  // Reactions belong to the match: the lobby has no bar.
+  const { ana, bia } = await startMatch({ page, newContext, t, rt }, 'reaction');
   await ana.getByRole('button', { name: rt('tictaccrazy.reaction.fire') }).click();
-  await expect(bia.locator('.vm-reaction-chip')).toHaveText('Ana 🔥');
+  await expect(bia.locator('.vm-reaction-chip')).toHaveText('🔥 Ana');
   await expect(bia.locator('.vm-reaction-chip')).toBeHidden({ timeout: 6_000 });
 
   // The cooldown is per player: Bia can react right after Ana did.
   await bia.getByRole('button', { name: rt('tictaccrazy.reaction.wow') }).click();
-  await expect(ana.locator('.vm-reaction-chip')).toHaveText('Bia 😮');
+  await expect(ana.locator('.vm-reaction-chip')).toHaveText('😮 Bia');
 });
 
 test('powers: the host picks the game, each team holds a public power and the mover uses it once', async ({
@@ -887,7 +900,7 @@ test('arena: six people, the losing team leaves for the queue and the first two 
   const people: Record<string, Page> = { Ana: ana };
   for (const nickname of ['Bia', 'Caio', 'Duda', 'Eva', 'Fabi']) {
     people[nickname] = await (await newContext()).newPage();
-    await joinAs(people[nickname] as Page, joinUrl, nickname, copy);
+    await joinAs(people[nickname], joinUrl, nickname, copy);
   }
   const screen = (nickname: string) => people[nickname] as Page;
   const team: Record<string, 'X' | 'O'> = { Ana: 'X', Bia: 'X', Caio: 'O', Duda: 'O' };
@@ -900,7 +913,7 @@ test('arena: six people, the losing team leaves for the queue and the first two 
 
   // The host picks the Arena: the two who took no side wait in the queue, and the lobby says so.
   await ana.getByRole('button', { name: rt('tictaccrazy.lobby.mode.arena'), exact: true }).click();
-  await expect(screen('Eva').getByText(rt('tictaccrazy.lobby.ready'))).toBeVisible();
+  await expect(screen('Eva').getByText(readyText(rt))).toBeVisible();
   await hostStart(page, name, t);
 
   const yourTurn = rt('tictaccrazy.game.yourTurn');
@@ -966,15 +979,14 @@ test('arena: six people, the losing team leaves for the queue and the first two 
   for (const nickname of leaving) {
     await expect(screen(nickname).getByText(rt('tictaccrazy.game.watching'))).toBeVisible();
   }
+  // The match screen lists each team's people in its own panel.
+  const inPanel = (nickname: string, side: string) =>
+    screen(nickname).locator(`.vm-team-panel-${side} .vm-roster li`, { hasText: nickname });
   for (const nickname of ['Eva', 'Fabi']) {
-    await expect(
-      screen(nickname).getByText(rt('tictaccrazy.game.team', { team: loser })),
-    ).toBeVisible();
+    await expect(inPanel(nickname, loser)).toBeVisible();
   }
   for (const nickname of staying) {
-    await expect(
-      screen(nickname).getByText(rt('tictaccrazy.game.team', { team: winner })),
-    ).toBeVisible();
+    await expect(inPanel(nickname, winner)).toBeVisible();
   }
 });
 
@@ -1009,7 +1021,7 @@ test('arena on a big screen: the creator watches, phones join by code, the displ
   const people: Record<string, Page> = {};
   for (const nickname of ['Ana', 'Bia', 'Caio', 'Duda', 'Eva', 'Fabi']) {
     people[nickname] = await (await newContext()).newPage();
-    await joinAs(people[nickname] as Page, joinUrl, nickname, copy);
+    await joinAs(people[nickname], joinUrl, nickname, copy);
   }
   const team: Record<string, 'X' | 'O'> = { Ana: 'X', Bia: 'X', Caio: 'O', Duda: 'O' };
   for (const [nickname, side] of Object.entries(team)) {
@@ -1018,12 +1030,12 @@ test('arena on a big screen: the creator watches, phones join by code, the displ
       .nth(side === 'X' ? 0 : 1)
       .click();
   }
-  await expect(screen.locator('.tcd-team-X li')).toHaveText(['Ana', 'Bia']);
-  await expect(screen.locator('.tcd-team-O li')).toHaveText(['Caio', 'Duda']);
+  await expect(screen.locator('.tcd-team-X .tcd-player-name')).toHaveText(['Ana', 'Bia']);
+  await expect(screen.locator('.tcd-team-O .tcd-player-name')).toHaveText(['Caio', 'Duda']);
   await expect(
     screen.getByText(rt('tictaccrazy.arena.queue', { names: 'Eva, Fabi' })),
   ).toBeVisible();
-  await expect(screen.getByText(rt('tictaccrazy.lobby.ready'))).toBeVisible();
+  await expect(screen.getByText(readyText(rt))).toBeVisible();
 
   // The creator starts the match from the room settings; the board appears on the big screen with the first turn.
   await openSettings(page, name, t, key);
