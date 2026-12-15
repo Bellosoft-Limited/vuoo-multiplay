@@ -117,7 +117,7 @@ player's end of the bar.
 - The slider has two markers:
   - the **thumb**: the height the player asks for (where the finger put it);
   - the **end marker**: the real height of the player's end, read from the public state, which "chases" the thumb
-    (about 100 ms behind, §5) and stops at the tilt limit.
+    (about 75 ms behind, §5) and stops at the tilt limit.
 
   The gap between the two tells the player how much they are lifting or lowering, and that the bar is held by the
   tilt limit.
@@ -146,11 +146,11 @@ and flips it to fit.
 height of each end, `hL` and `hR`, between `BAR_MIN` and `BAR_MAX`. Each step:
 
 - target height of a side: `BAR_MIN + level / 1000 × (BAR_MAX − BAR_MIN)`;
-- each end moves towards its target by at most `max(BAR_SPEED × speed × dt, catchUp)` per step. `catchUp` is set
-  for each side when its level arrives: the distance from the end to the new target divided by `INPUT_TICKS`, so the
-  end gets there about when the phone's next level is due (100 ms, §4). The phone sends at most 10 levels per second;
-  spreading each one over the gap to the next keeps the bar moving at the pace of the finger instead of jumping and
-  waiting. `BAR_SPEED` is the floor, for small moves;
+- each end moves towards its target by `BAR_EASE × speed` of the distance left, each step (at most all of it), and
+  goes straight to the target once less than `BAR_SETTLE` is left. Far from the target it moves fast and it slows
+  down as it arrives: a quick, long move of the finger moves the end quickly, and a small correction moves it gently,
+  without a jolt. The phone sends at most 10 levels per second (§4); between them the end keeps easing towards the
+  last one;
 - **tilt limit**: `|hR − hL| ≤ MAX_TILT`. If the proposed move exceeds it, every end that moved **away** from the
   other is pulled back by an equal share until the difference is exactly `MAX_TILT`; an end that moved towards the
   other is never pulled back. So the end of whoever tries to pass the limit stops, and it does not drag the
@@ -216,8 +216,8 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests; units 
 | ------------------ | ----------- | ------------------------------------------------ |
 | `BAR_MIN`          | 60 px       | Lowest end height                                |
 | `BAR_MAX`          | 1140 px     | Highest end height                               |
-| `BAR_SPEED`        | 800 px/s    | Floor speed of an end, at `speed` 1              |
-| `INPUT_TICKS`      | 6 steps     | 100 ms: the phone's minimum gap between levels   |
+| `BAR_EASE`         | 0.2         | Share of the distance left per step, at `speed` 1 |
+| `BAR_SETTLE`       | 0.5 px      | Below it an end goes straight to its target      |
 | `MAX_TILT`         | 500 px      | About 42% of the panel height (about 27°)        |
 | `BAR_THICKNESS`    | 12 px       |                                                  |
 | `BALL_R`           | 18 px       |                                                  |
@@ -232,8 +232,7 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests; units 
 | `BARRIER_RESTITUTION` | 0.4      |                                                  |
 | `MOVER_SPEED`      | 150 px/s    | How fast a moving hole slides, at `speed` 1      |
 
-`speed` (§9) multiplies `G`, `BAR_SPEED` and `MOVER_SPEED`: above 1 the whole game is faster and harder. It does
-not change `catchUp`, which follows the finger.
+`speed` (§9) multiplies `G`, `BAR_EASE` and `MOVER_SPEED`: above 1 the whole game is faster and harder.
 
 ## 6. Panel model
 
@@ -571,8 +570,8 @@ platform feature).
 - [ ] Only Start match (host) starts a match, never with one seat empty or a player offline; with the pair seated
       the phones (which have no button) and the big screen wait for the host.
 - [ ] During the countdown the ends stay at the bottom; the slider moved during it applies from "go".
-- [ ] Each phone moves only its end, which follows the thumb about 100 ms behind and keeps moving smoothly between
-      the phone's sends; the slider shows the thumb and the real end height.
+- [ ] Each phone moves only its end, which follows the thumb about 75 ms behind, fast on long moves and gently on
+      small corrections; the slider shows the thumb and the real end height.
 - [ ] The tilt limit stops the end that tries to pass it, without moving the partner's end; the bar shows it.
 - [ ] The ball rolls towards the lower end and bounces at the walls; with `openSides` it is lost off an end.
 - [ ] Ball in the lit target: +1 (a "+1" pops on the big screen with a cheerful sound), next target lit, phones

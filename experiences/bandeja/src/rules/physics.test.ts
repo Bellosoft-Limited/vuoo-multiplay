@@ -5,12 +5,10 @@ import {
   BALL_R,
   BAR_MAX,
   BAR_MIN,
-  BAR_SPEED,
+  BAR_EASE,
   BARRIER_HALF,
   ballCentre,
-  catchUpStep,
   heightForLevel,
-  INPUT_TICKS,
   isBarDown,
   levelForHeight,
   MAX_TILT,
@@ -19,8 +17,8 @@ import {
   segmentEntry,
   SPAWN_GRACE_TICKS,
   spawnBall,
-  STEP_DT,
   stepBall,
+  STEP_DT,
   stepBar,
   WALL_RESTITUTION,
   type Ball,
@@ -30,7 +28,6 @@ import {
 const flat = (height: number): Bar => ({ left: height, right: height });
 /** Centre of a ball on a flat bar is this far above the bar. */
 const LIFT = 24;
-const STEP = BAR_SPEED * STEP_DT;
 
 const noHoles: PanelSpec = { holeRadius: 30, holes: [], targets: [] };
 const ball = (x: number, v = 0): Ball => ({ x, v, protectedPit: null, graceTicks: 0 });
@@ -60,14 +57,36 @@ describe('levels and heights', () => {
 });
 
 describe('stepBar', () => {
-  it('moves each end towards its target at the bar speed, times the speed setting', () => {
+  it('moves each end a share of the distance left to its target, times the speed setting', () => {
     expect(stepBar(flat(100), { left: 500, right: 100 }, 1)).toEqual({
-      left: 100 + STEP,
+      left: 100 + BAR_EASE * 400,
       right: 100,
       atLimit: false,
     });
-    expect(stepBar(flat(100), { left: 100, right: 500 }, 2).right).toBeCloseTo(100 + 2 * STEP);
-    expect(stepBar(flat(100), { left: 103, right: 98 }, 1)).toMatchObject({ left: 103, right: 98 });
+    expect(stepBar(flat(100), { left: 100, right: 500 }, 2).right).toBeCloseTo(
+      100 + 2 * BAR_EASE * 400,
+    );
+    expect(stepBar(flat(500), { left: 400, right: 500 }, 1).left).toBeCloseTo(500 - BAR_EASE * 100);
+  });
+
+  it('slows down as an end arrives and then settles exactly on its target', () => {
+    let bar: Bar = flat(100);
+    let lastMove = Infinity;
+    for (let i = 0; i < 20; i += 1) {
+      const next = stepBar(bar, { left: 550, right: 100 }, 1);
+      const move = next.left - bar.left;
+      expect(move).toBeGreaterThan(0);
+      expect(move).toBeLessThan(lastMove);
+      lastMove = move;
+      bar = next;
+    }
+    for (let i = 0; i < 20; i += 1) bar = stepBar(bar, { left: 550, right: 100 }, 1);
+    expect(bar.left).toBe(550);
+    expect(stepBar(flat(100), { left: 100.4, right: 100 }, 1).left).toBe(100.4);
+  });
+
+  it('never moves an end past its target, even at a high speed setting', () => {
+    expect(stepBar(flat(100), { left: 500, right: 100 }, 10).left).toBe(500);
   });
 
   it('stops the end that pushes past the tilt limit, without moving the other one', () => {
@@ -80,46 +99,22 @@ describe('stepBar', () => {
 
   it('never pulls back an end that moved towards the other', () => {
     const bar = { left: 400, right: 400 + MAX_TILT };
-    const next = stepBar(bar, { left: 402, right: BAR_MAX }, 1);
-    expect(next.left).toBe(402);
+    const next = stepBar(bar, { left: 410, right: BAR_MAX }, 1);
+    expect(next.left).toBeCloseTo(402);
     expect(next.right).toBeCloseTo(402 + MAX_TILT);
     expect(next.right - next.left).toBeCloseTo(MAX_TILT);
   });
 
   it('pulls back both ends by equal shares when both move apart', () => {
-    const right = 300 + MAX_TILT - 10;
-    const next = stepBar({ left: 300, right }, { left: BAR_MIN, right: BAR_MAX }, 1);
-    // Each moved 6.67 apart; the excess of 3.33 is shared.
-    expect(next.left).toBeCloseTo(300 - STEP + (2 * STEP - 10) / 2);
+    // As far from the bottom as the right end is from the top, so both ends move apart by the same distance.
+    const left = (BAR_MIN + BAR_MAX - MAX_TILT + 10) / 2;
+    const right = left + MAX_TILT - 10;
+    const next = stepBar({ left, right }, { left: BAR_MIN, right: BAR_MAX }, 1);
+    const move = BAR_EASE * (left - BAR_MIN);
+    // Each moved apart; the excess over the limit is shared.
+    expect(next.left).toBeCloseTo(left - move + (2 * move - 10) / 2);
     expect(next.right - next.left).toBeCloseTo(MAX_TILT);
-    expect(300 - next.left).toBeCloseTo(next.right - right);
-  });
-
-  it('spreads a far target over the steps until the next level, moving every step', () => {
-    const catchUp = { left: catchUpStep(100, 550), right: 0 };
-    expect(catchUp.left).toBe(450 / INPUT_TICKS);
-    let bar: Bar = flat(100);
-    for (let i = 1; i < INPUT_TICKS; i += 1) {
-      bar = stepBar(bar, { left: 550, right: 100 }, 1, catchUp);
-      expect(bar.left).toBeCloseTo(100 + i * catchUp.left);
-      expect(bar.right).toBe(100);
-    }
-    expect(stepBar(bar, { left: 550, right: 100 }, 1, catchUp).left).toBe(550);
-  });
-
-  it('keeps the bar speed as the floor under a small catch-up step, going down as well', () => {
-    expect(catchUpStep(700, 100)).toBe(600 / INPUT_TICKS);
-    expect(
-      stepBar(flat(500), { left: 400, right: 500 }, 1, { left: 1, right: 0 }).left,
-    ).toBeCloseTo(500 - STEP);
-  });
-
-  it('applies the tilt limit to a catch-up step', () => {
-    const atLimit = { left: 60, right: 60 + MAX_TILT };
-    expect(stepBar(atLimit, { left: 60, right: BAR_MAX }, 1, { left: 0, right: 500 })).toEqual({
-      ...atLimit,
-      atLimit: true,
-    });
+    expect(left - next.left).toBeCloseTo(next.right - right);
   });
 
   it('applies the limit the same way with the left end higher', () => {

@@ -18,7 +18,6 @@ import {
 import type { PanelSpec } from './panel.js';
 import {
   bottomBar,
-  catchUpStep,
   heightForLevel,
   isBarDown,
   spawnBall,
@@ -67,8 +66,6 @@ export interface Seat {
   level: number;
   /** Highest level `seq` accepted from this phone; reset when it reconnects (a reloaded phone counts again). */
   seq: number;
-  /** Distance per step that brings this end to `level` by the time the next level is due (`catchUpStep`). */
-  catchUp: number;
 }
 
 export interface MatchResult {
@@ -260,7 +257,6 @@ function beginCountdown(match: Match): MatchEvent[] {
   // Every pair starts from the same position: ends locked at the bottom, levels from zero (GDD §3).
   for (const seat of [seats.left, seats.right]) {
     seat.level = 0;
-    seat.catchUp = 0;
   }
   return [
     {
@@ -306,7 +302,6 @@ export function connectParticipant(
     online: true,
     level: 0,
     seq: -1,
-    catchUp: 0,
   };
   return [];
 }
@@ -397,7 +392,6 @@ export function setLevel(
   if (seq <= seat.seq) return null;
   seat.seq = seq;
   seat.level = Math.min(LEVEL_MAX, Math.max(0, level));
-  seat.catchUp = catchUpStep(match.bar[side], heightForLevel(seat.level));
   return null;
 }
 
@@ -478,11 +472,7 @@ function stepPlaying(match: Match): MatchEvent[] {
     left: heightForLevel(match.seats.left?.level ?? 0),
     right: heightForLevel(match.seats.right?.level ?? 0),
   };
-  const catchUp = {
-    left: match.seats.left?.catchUp ?? 0,
-    right: match.seats.right?.catchUp ?? 0,
-  };
-  const next = stepBar(before, target, speed, catchUp);
+  const next = stepBar(before, target, speed);
   match.bar = { left: next.left, right: next.right };
   match.atLimit = next.atLimit;
 
