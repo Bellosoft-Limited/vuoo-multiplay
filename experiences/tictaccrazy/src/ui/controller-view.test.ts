@@ -1824,7 +1824,7 @@ describe('ghost game', () => {
     mountGameController(document.body, context);
     expect(document.querySelectorAll('[data-cell]')).toHaveLength(9);
     expect(edgeButtons()).toHaveLength(0);
-    expect(text()).toContain('Each team keeps 3 marks; the oldest vanishes.');
+    expect(text()).toContain('Each team keeps 4 marks; the oldest vanishes.');
   });
 
   it('places the mark in the clicked empty cell, on my turn only', () => {

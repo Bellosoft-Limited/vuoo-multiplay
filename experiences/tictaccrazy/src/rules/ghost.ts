@@ -1,5 +1,6 @@
-// Pure rules of the Ghost game (GDD decisions 37 to 41): a mark goes into an empty cell, and a team keeps only as many
-// marks as the line it needs (3 on 3 x 3, 4 on 4 x 4, 5 on 5 x 5). Placing one more makes the team's oldest mark vanish.
+// Pure rules of the Ghost game (GDD decisions 37 to 41 and 65): a mark goes into an empty cell, and a team keeps one
+// more mark than the line it needs (4 on 3 x 3, 5 on 4 x 4, 6 on 5 x 5). Placing one more makes the team's oldest mark
+// vanish.
 // In pairs the marks belong to the team, so the one that vanishes may be the partner's.
 import { winLengthFor, type Board, type Team } from './board.js';
 
@@ -7,8 +8,8 @@ import { winLengthFor, type Board, type Team } from './board.js';
 export const GAME_KINDS = ['push', 'ghost', 'powers'] as const;
 export type GameKind = (typeof GAME_KINDS)[number];
 
-/** How many marks a team keeps on a board of `size`. */
-export const marksPerTeam = (size: number): number => winLengthFor(size);
+/** How many marks a team keeps on a board of `size`: the line it needs plus one. */
+export const marksPerTeam = (size: number): number => winLengthFor(size) + 1;
 
 /** Cells of each team in the order they were placed, the oldest first. */
 export type Marks = Record<Team, readonly number[]>;

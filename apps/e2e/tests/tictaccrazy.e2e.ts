@@ -730,10 +730,10 @@ test('ghost: the host picks it, marks go into cells, the oldest vanishes and a l
   const other = opener === ana ? bia : ana;
   for (const screen of [ana, bia]) {
     await expect(screen.locator('[data-cell]')).toHaveCount(9);
-    await expect(screen.getByText(rt('tictaccrazy.game.keeps', { count: 3 }))).toBeVisible();
+    await expect(screen.getByText(rt('tictaccrazy.game.keeps', { count: 4 }))).toBeVisible();
   }
 
-  // The opener places 0, 2 and 7, the other player 4, 6 and 3 (no line for either).
+  // The board keeps four marks per team: the opener places 0, 2, 7 and 5, the other player 4, 6, 3 and 8 (no line).
   const plays: [Page, number][] = [
     [opener, 0],
     [other, 4],
@@ -741,21 +741,23 @@ test('ghost: the host picks it, marks go into cells, the oldest vanishes and a l
     [other, 6],
     [opener, 7],
     [other, 3],
+    [opener, 5],
+    [other, 8],
   ];
   for (const [screen, cell] of plays) {
     await expect(screen.getByText(yourTurn)).toBeVisible();
     await screen.locator(`[data-cell="${String(cell)}"]`).click();
   }
-  // The opener holds three marks: the oldest (cell 0) is translucent on both screens, before the next mark.
+  // The opener holds four marks: the oldest (cell 0) is translucent on both screens, before the next mark.
   await expect(opener.getByText(yourTurn)).toBeVisible();
   for (const screen of [ana, bia]) {
     await expect(screen.locator('[data-cell="0"]')).toHaveClass(/vm-vanishing/);
   }
-  await opener.locator('[data-cell="8"]').click();
+  await opener.locator('[data-cell="1"]').click();
   for (const screen of [ana, bia]) {
-    await expect(screen.locator('[data-cell="8"]')).toHaveText(/^[XO]$/);
+    await expect(screen.locator('[data-cell="1"]')).toHaveText(/^[XO]$/);
     await expect(screen.locator('[data-cell="0"]')).toHaveText('');
-    // Now the other team holds three marks too: its oldest (cell 4) is the one marked to vanish.
+    // Now the other team holds four marks too: its oldest (cell 4) is the one marked to vanish.
     await expect(screen.locator('.vm-vanishing')).toHaveCount(1);
     await expect(screen.locator('[data-cell="4"]')).toHaveClass(/vm-vanishing/);
   }

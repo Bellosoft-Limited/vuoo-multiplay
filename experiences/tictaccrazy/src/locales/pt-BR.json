@@ -1,6 +1,6 @@
 {
   "tictaccrazy.catalog.title": "Tic-Tac-Crazy",
-  "tictaccrazy.catalog.description": "Empurre sua marca pela borda e deslize a linha inteira. Alinhou 4, ganhou.",
+  "tictaccrazy.catalog.description": "Empurre sua marca pela borda e deslize a linha inteira. Complete a linha do tabuleiro (3, 4 ou 5) e ganhe.",
   "tictaccrazy.host.start": "Começar",
   "tictaccrazy.host.backToLobby": "Voltar ao saguão",
   "tictaccrazy.host.backToLobbyConfirmTitle": "Voltar ao saguão?",
@@ -133,7 +133,7 @@
   "tictaccrazy.lobby.game.push": "Empurra-Empurra",
   "tictaccrazy.lobby.game.ghost": "Fantasma",
   "tictaccrazy.lobby.game.push.description": "Cada marca entra pela borda e empurra a linha; a marca que cai do outro lado sai do jogo.",
-  "tictaccrazy.lobby.game.ghost.description": "Coloque marcas em casas vazias. Cada time mantém só as marcas da linha que precisa: ao colocar mais uma, a mais antiga some.",
+  "tictaccrazy.lobby.game.ghost.description": "Coloque marcas em casas vazias. Cada time mantém uma marca a mais que a linha que precisa: ao colocar outra, a mais antiga some.",
   "tictaccrazy.lobby.game.powers": "Poderes",
   "tictaccrazy.lobby.game.powers.description": "Empurra-Empurra em que cada time recebe um poder diferente, sorteado no início: remover uma marca do rival, trocar duas marcas ou empurrar duas vezes. Usa-se uma vez, no lugar de uma jogada.",
   "tictaccrazy.game.keeps": "Cada time mantém {count} marcas; a mais antiga some.",
