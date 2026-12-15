@@ -24,13 +24,7 @@ import {
   type MatchStage,
 } from './match.js';
 import { playedPanel, type PanelSpec } from './panel.js';
-import {
-  BAR_MIN,
-  heightForLevel,
-  INPUT_TICKS,
-  levelForHeight,
-  SPAWN_DELAY_TICKS,
-} from './physics.js';
+import { BAR_EASE, BAR_MIN, heightForLevel, levelForHeight, SPAWN_DELAY_TICKS } from './physics.js';
 
 /**
  * Two targets straight above the centre, where every ball appears: lifting the bar level carries the ball into
@@ -198,7 +192,7 @@ describe('countdown and go', () => {
     lift(match, 700);
     endMatch(match);
     startMatch(match);
-    expect(match.seats.left).toMatchObject({ level: 0, catchUp: 0 });
+    expect(match.seats.left).toMatchObject({ level: 0 });
     run(match, COUNTDOWN_TICKS + 10);
     expect(match.bar).toEqual({ left: BAR_MIN, right: BAR_MIN });
   });
@@ -553,31 +547,28 @@ describe('setLevel', () => {
     expect(match.seats.left?.level).toBe(1000);
   });
 
-  it('brings the end to a new level by the time the next one is due, moving every step', () => {
+  it('eases the end to a new level, fast at first and slower as it arrives', () => {
     const match = playing({ panel: clearAbove });
     lift(match, 500);
     const heights: number[] = [];
-    for (let i = 0; i < INPUT_TICKS; i += 1) {
+    for (let i = 0; i < 60; i += 1) {
       run(match, 1);
       heights.push(match.bar.left);
     }
-    expect(heights.at(-1)).toBeCloseTo(heightForLevel(500));
+    expect(heights[0]).toBeCloseTo(BAR_MIN + BAR_EASE * (heightForLevel(500) - BAR_MIN));
     const moves = heights.map((height, i) => height - (heights[i - 1] ?? BAR_MIN));
-    for (const move of moves)
-      expect(move).toBeCloseTo((heightForLevel(500) - BAR_MIN) / INPUT_TICKS);
+    for (let i = 1; i < 20; i += 1) expect(moves[i]).toBeLessThan(moves[i - 1] ?? 0);
+    expect(heights.at(-1)).toBe(heightForLevel(500));
   });
 
-  it('spreads a level that arrives mid-way from where the end is then', () => {
+  it('eases from where the end is when a new level arrives mid-way', () => {
     const match = playing({ panel: clearAbove });
     lift(match, 500);
     run(match, 3);
     const from = match.bar.left;
     lift(match, 1000);
-    expect(match.seats.left?.catchUp).toBeCloseTo((heightForLevel(1000) - from) / INPUT_TICKS);
-    run(match, INPUT_TICKS - 1);
-    expect(match.bar.left).toBeLessThan(heightForLevel(1000));
     run(match, 1);
-    expect(match.bar.left).toBeCloseTo(heightForLevel(1000));
+    expect(match.bar.left).toBeCloseTo(from + BAR_EASE * (heightForLevel(1000) - from));
   });
 
   it('counts again from a reconnected phone', () => {
