@@ -204,7 +204,7 @@ describe('display', () => {
   it('lobby: the phase, the lanes with their players, the waiting list, best laps and the big QR Code', () => {
     mount(document.body, harness(publicState()).context);
     expect(q('superautorama-phase')?.dataset.phase).toBe('lobby');
-    const lanes = [...document.querySelectorAll('.sa-side section:first-child li')].map(
+    const lanes = [...(q('superautorama-lanes')?.querySelectorAll('li') ?? [])].map(
       (item) => item.textContent,
     );
     expect(lanes).toEqual(['Lane 1 · OrangeAna', 'Lane 2 · BlueBia', 'Lane 3 · YellowFree']);
@@ -217,6 +217,16 @@ describe('display', () => {
     expect(big?.querySelector('svg')).not.toBeNull();
     expect(big?.textContent).toContain('Room code: ABC\u00a0234');
     expect(visible(q('superautorama-join-mini'))).toBe(false);
+  });
+
+  it('lobby: the cup standings and best laps stand in their own column beside the lanes, so they fit the screen', () => {
+    mount(document.body, harness(publicState()).context);
+    const column = (testid: string) => q(testid)?.parentElement;
+    expect(column('superautorama-best-laps')).toBe(column('superautorama-cup-standings'));
+    expect(column('superautorama-best-laps')).not.toBe(column('superautorama-lanes'));
+    expect(column('superautorama-lanes')?.parentElement).toBe(
+      column('superautorama-best-laps')?.parentElement,
+    );
   });
 
   it('racing: the standings tower, the lap counter and the small QR Code', () => {

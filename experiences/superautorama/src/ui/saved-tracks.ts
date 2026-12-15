@@ -1,11 +1,12 @@
 // The creator's saved tracks (GDD §6, "Saved tracks"): named drawings kept in the browser's local storage, never on
-// the server. A room never refers to them: the editors copy the points into the field when a track is picked. An
-// unreadable or tampered store reads as empty, and entries that do not parse are skipped.
+// the server. A room never refers to them: the editors copy the points and flat crossings into the field when a track
+// is picked. An unreadable or tampered store reads as empty, entries that do not parse are skipped, and flat
+// crossings that do not parse read as none.
 import { z } from 'zod';
 
 import { TRACK_SPACE, trackNameSchema } from '../contracts.js';
 import { TRACK_LIMITS } from '../rules/track.js';
-import { clampPoint, type EditorPoint } from './track-editor-model.js';
+import { clampPoint, parseFlat, type EditorPoint } from './track-editor-model.js';
 
 /** The local storage key: one JSON array for every saved track. */
 export const SAVED_TRACKS_KEY = 'superautorama.savedTracks';
@@ -17,6 +18,8 @@ const CHANGED_EVENT = 'superautorama:saved-tracks';
 export interface SavedTrack {
   readonly name: string;
   readonly points: readonly EditorPoint[];
+  /** Indexes of the crossings that are flat; every other crossing is a bridge. */
+  readonly flat: readonly number[];
 }
 
 const savedTrackSchema = z.object({
@@ -30,6 +33,7 @@ const savedTrackSchema = z.object({
     )
     .min(1)
     .max(TRACK_LIMITS.maxPoints),
+  flat: z.unknown().optional(),
 });
 
 export type SaveOutcome = 'saved' | 'full' | 'invalid' | 'unavailable';
@@ -39,7 +43,7 @@ export interface SavedTrackStore {
   list(): SavedTrack[];
   find(name: string): SavedTrack | undefined;
   /** Saves (or replaces) the track of that name. */
-  save(name: string, points: readonly EditorPoint[]): SaveOutcome;
+  save(name: string, points: readonly EditorPoint[], flat?: readonly number[]): SaveOutcome;
   remove(name: string): void;
   /** Called after any change, from this page or another tab; returns the function that stops listening. */
   subscribe(listener: () => void): () => void;
@@ -68,6 +72,7 @@ export function parseSavedTracks(raw: string | null): SavedTrack[] {
     tracks.push({
       name: parsed.data.name,
       points: parsed.data.points.map(([x, y]) => clampPoint(x, y)),
+      flat: parseFlat(parsed.data),
     });
   }
   return tracks;
@@ -108,7 +113,7 @@ export function createSavedTrackStore(win: Window | null, locale: string): Saved
       const key = savedTrackName(name);
       return key === null ? undefined : read().find((track) => track.name === key);
     },
-    save(name, points) {
+    save(name, points, flat = []) {
       const key = savedTrackName(name);
       if (key === null || points.length === 0 || points.length > TRACK_LIMITS.maxPoints) {
         return 'invalid';
@@ -116,7 +121,11 @@ export function createSavedTrackStore(win: Window | null, locale: string): Saved
       const tracks = read();
       const others = tracks.filter((track) => track.name !== key);
       if (others.length === tracks.length && tracks.length >= MAX_SAVED_TRACKS) return 'full';
-      const saved = { name: key, points: points.map(([x, y]) => clampPoint(x, y)) };
+      const saved = {
+        name: key,
+        points: points.map(([x, y]) => clampPoint(x, y)),
+        flat: parseFlat({ flat }),
+      };
       return write([...others, saved]) ? 'saved' : 'unavailable';
     },
     remove(name) {

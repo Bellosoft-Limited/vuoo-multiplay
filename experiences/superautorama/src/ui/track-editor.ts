@@ -14,6 +14,7 @@ import { BOARD_CSS, createTrackBoard } from './track-board.js';
 import {
   difficultyOf,
   lanesOf,
+  parseFlat,
   parseTrackValue,
   toTrackValue,
   trackChoiceOf,
@@ -32,6 +33,8 @@ export function mountTrackEditor(
   const { signal } = listening;
 
   let points: EditorPoint[] = parseTrackValue(context.value);
+  /** Indexes of the drawing's flat crossings. */
+  let flat: number[] = parseFlat(context.value);
   /** The name to save the drawing under; kept while the editor is open. */
   let name = '';
 
@@ -59,9 +62,10 @@ export function mountTrackEditor(
     createRenderer,
     lanes: () => lanesOf(context.getValues()),
     difficulty: () => difficultyOf(context.getValues()),
-    onPoints(next) {
+    onTrack(next, nextFlat) {
       points = next;
-      context.onChange(toTrackValue(points));
+      flat = nextFlat;
+      context.onChange(toTrackValue(points, flat));
       sync();
     },
     onName(next) {
@@ -88,7 +92,7 @@ export function mountTrackEditor(
     } else if (custom) {
       caption.hidden = true;
       board.root.hidden = false;
-      board.show({ kind: 'drawn', points, name });
+      board.show({ kind: 'drawn', points, flat, name });
     } else {
       caption.textContent = t('superautorama.editor.cupSelected');
       caption.hidden = false;
@@ -100,6 +104,7 @@ export function mountTrackEditor(
     'click',
     () => {
       points = [];
+      flat = [];
       context.onChange(undefined);
       sync();
     },

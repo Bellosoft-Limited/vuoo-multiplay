@@ -11,10 +11,12 @@ import { formatNumber } from '@vuoo/i18n';
 import {
   SUPERAUTORAMA_COMMANDS,
   THROTTLE_MAX,
+  type DeslotCause,
   type SuperautoramaPrivateState,
   type SuperautoramaPublicState,
   type ThrottleMode,
 } from '../contracts.js';
+import type { SuperautoramaKey } from '../catalogs.js';
 import { laneColor } from './colors.js';
 import { phoneViewOf, type PhoneView } from './controller-model.js';
 import { configurationOf } from './configuration.js';
@@ -94,6 +96,20 @@ const NO_CONTEXT_MENU = (event: Event) => {
   event.preventDefault();
 };
 const DESLOT_VIBRATION = [90, 40, 140];
+/** What the phone says while the car is off, by what put it off. */
+const OFF_TEXTS: Readonly<
+  Record<DeslotCause, { title: SuperautoramaKey; hint: SuperautoramaKey }>
+> = {
+  curve: { title: 'superautorama.controller.offTitle', hint: 'superautorama.controller.offHint' },
+  banana: {
+    title: 'superautorama.controller.bananaTitle',
+    hint: 'superautorama.controller.bananaHint',
+  },
+  crash: {
+    title: 'superautorama.controller.crashTitle',
+    hint: 'superautorama.controller.crashHint',
+  },
+};
 const NOTCH_EVERY = 4;
 
 /** A control that turns pointers into a throttle level, 0..THROTTLE_MAX. */
@@ -487,16 +503,12 @@ export function mountSuperautoramaController(element: HTMLElement, context: Cont
       case 'racing':
         break;
       case 'off': {
-        const banana = view.offCause === 'banana';
-        title.textContent = t(
-          banana ? 'superautorama.controller.bananaTitle' : 'superautorama.controller.offTitle',
-        );
+        const texts = OFF_TEXTS[view.offCause ?? 'curve'];
+        title.textContent = t(texts.title);
         big.hidden = false;
         showPenalty(view);
         extra.hidden = false;
-        extra.textContent = t(
-          banana ? 'superautorama.controller.bananaHint' : 'superautorama.controller.offHint',
-        );
+        extra.textContent = t(texts.hint);
         break;
       }
       case 'finished':

@@ -131,19 +131,34 @@ test('a cup built in the creation form races its rounds: the big screen and the 
   const form = superautoramaCatalogs[roomLocale];
   const room = superautoramaCatalogs[ROOM_LOCALE];
   await openRoomAsAdmin(page, name, t, SUPERAUTORAMA, async (creation) => {
+    // A game for exactly five players (one per lane): the form asks for no participant limit.
+    await expect(creation.getByLabel(t('admin.createRoom.maxParticipants.label'))).toHaveCount(0);
+    // The cup rounds only apply to a cup: until Track is Cup the editor shows a hint, not "Add round".
+    const editor = creation.getByTestId('superautorama-cup-editor');
+    await expect(editor.getByTestId('superautorama-cup-idle')).toBeVisible();
+    await expect(editor.getByTestId('superautorama-cup-add')).toBeHidden();
     // An option list with a default is not marked optional: it always holds a track.
     await creation
       .getByRole('combobox', { name: form['superautorama.config.trackPreset.title'], exact: true })
       .selectOption({ label: form['superautorama.config.trackPreset.option.cup'] });
-    const editor = creation.getByTestId('superautorama-cup-editor');
     await editor.getByTestId('superautorama-cup-add').click();
+    // Round 1: the figure eight with a flat crossing, where cars that meet crash.
     await editor.getByTestId('superautorama-cup-track-0').selectOption({
-      label: form['superautorama.track.rectangle'],
+      label: form['superautorama.track.figure8Flat'],
     });
+    // Round 2: drawn from the figure eight, its crossing switched from a bridge to flat on the board.
     await editor.getByTestId('superautorama-cup-add').click();
     await editor.getByTestId('superautorama-cup-track-1').selectOption({
-      label: form['superautorama.track.hairpins'],
+      label: form['superautorama.cupEditor.drawNew'],
     });
+    await editor.getByTestId('superautorama-editor-preset').selectOption('figure8');
+    const crossing = editor.getByTestId('superautorama-editor-crossing');
+    await expect(crossing).toHaveAttribute('aria-pressed', 'false');
+    await crossing.click();
+    await expect(crossing).toHaveAttribute('aria-pressed', 'true');
+    await expect(crossing).toHaveAccessibleName(
+      form['superautorama.editor.crossingFlat'].replace('{number}', '1'),
+    );
     await expect(editor.getByTestId('superautorama-cup-summary')).toHaveAttribute(
       'data-valid',
       'true',
@@ -155,7 +170,7 @@ test('a cup built in the creation form races its rounds: the big screen and the 
     room['superautorama.display.cupRound']
       .replace('{round}', '1')
       .replace('{rounds}', '2')
-      .replace('{track}', room['superautorama.track.rectangle']),
+      .replace('{track}', room['superautorama.track.figure8Flat']),
   );
   const joinUrl = (await readQrCode(screen.getByTestId('superautorama-join').locator('svg'))) ?? '';
 

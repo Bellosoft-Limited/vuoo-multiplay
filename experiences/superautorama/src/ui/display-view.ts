@@ -1,8 +1,8 @@
-// Super Autorama Display (GDD §7): the canvas with the track and the cars, and a DOM HUD on top (standings tower,
-// lap counter, lobby with lanes, waiting list, best laps and cup standings, results, cup podium, join QR Code). The track
-// is scaled and moved so that no asphalt is under the HUD cards of a race. It draws only what the server
-// published, interpolated ~60 ms in the past, and decides nothing. The track comes from the configuration through
-// the same `rules/` code as the server (in a cup, the track of the round in the state). Every text goes through `t()`.
+// Super Autorama Display (GDD §7): the canvas with the track and the cars, and a DOM HUD on top (standings tower, lap
+// counter, lobby with lanes and waiting list beside cup standings and best laps, results, cup podium, join QR Code).
+// The track is scaled and moved so that no asphalt is under the HUD cards of a race. It draws only what the server
+// published, interpolated ~60 ms in the past, and decides nothing. The track comes from the configuration through the
+// same `rules/` code as the server (in a cup, the track of the round in the state). Every text goes through `t()`.
 // It is also the only screen with sound: effects from the events and the lights, the motors from the drawn cars, and
 // music by phase, with a button to turn it on (browsers wait for a click) and off.
 import { createJoinQr, type ExperienceUiContext } from '@vuoo/experience-sdk/client';
@@ -70,7 +70,11 @@ const CSS = `
 .sa-banner[data-kind='grace'] { top: auto; bottom: 3vh; transform: translateX(-50%); font-size: clamp(16px, 3.6vh, 40px); }
 .sa-lobby { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: stretch;
   gap: 2vh; padding: 9vh 2.4vh 2.4vh; pointer-events: none; }
-.sa-side { display: flex; flex-direction: column; gap: 1.6vh; width: min(46vh, 30vw); }
+/* Two columns, so a cup lobby (lanes, waiting list, cup standings, best laps) fits the height of the screen. */
+.sa-side { display: flex; align-items: flex-start; gap: 1.6vh; min-height: 0; }
+.sa-col { display: flex; flex-direction: column; gap: 1.6vh; width: min(42vh, 24vw); }
+/* In a cup the round card sits under the phase: the columns start below it. */
+.sa-display[data-cup='true'] .sa-lobby { padding-top: 14vh; }
 .sa-side section { padding: 1.4vh 1.8vh; }
 .sa-side h2 { margin: 0 0 1vh; font-size: clamp(14px, 2.6vh, 28px); font-weight: 900; }
 .sa-side ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.7vh; }
@@ -170,10 +174,14 @@ export function mountSuperautoramaDisplay(
   const hudBulbs = [el(doc, 'i'), el(doc, 'i'), el(doc, 'i')];
   hudLights.append(...hudBulbs);
 
-  // Lobby: lanes, waiting list and best laps on the left, the join QR Code on the right.
+  // Lobby: on the left the lanes and the waiting list, then the cup standings and the best laps in a second column;
+  // the join QR Code on the right.
   const lobby = el(doc, 'div', 'sa-lobby');
   const side = el(doc, 'div', 'sa-side');
+  const seatsColumn = el(doc, 'div', 'sa-col');
+  const recordsColumn = el(doc, 'div', 'sa-col');
   const lanesSection = el(doc, 'section', 'sa-card');
+  lanesSection.dataset.testid = 'superautorama-lanes';
   const lanesList = el(doc, 'ol');
   const gridLine = el(doc, 'p', 'sa-muted');
   lanesSection.append(
@@ -186,6 +194,7 @@ export function mountSuperautoramaDisplay(
   const waitingList = el(doc, 'ol');
   waitingSection.append(waitingTitle, waitingList);
   const bestSection = el(doc, 'section', 'sa-card');
+  bestSection.dataset.testid = 'superautorama-best-laps';
   const bestList = el(doc, 'ol');
   const bestEmpty = el(doc, 'p', 'sa-muted', t('superautorama.display.bestLapsEmpty'));
   bestSection.append(
@@ -198,7 +207,9 @@ export function mountSuperautoramaDisplay(
   const cupList = el(doc, 'ol');
   const cupEmpty = el(doc, 'p', 'sa-muted', t('superautorama.display.cupEmpty'));
   cupSection.append(el(doc, 'h2', '', t('superautorama.display.cupTitle')), cupList, cupEmpty);
-  side.append(lanesSection, waitingSection, cupSection, bestSection);
+  seatsColumn.append(lanesSection, waitingSection);
+  recordsColumn.append(cupSection, bestSection);
+  side.append(seatsColumn, recordsColumn);
 
   const join = context.join ?? null;
   const bigJoin = el(doc, 'div', 'sa-join sa-card');
@@ -662,6 +673,7 @@ export function mountSuperautoramaDisplay(
           : t(`superautorama.display.phase.${state.phase}`);
 
     const cup = state.cup;
+    root.dataset.cup = String(cup !== null);
     roundCard.hidden = cup === null || state.phase === 'podium';
     if (cup) {
       roundCard.textContent = t('superautorama.display.cupRound', {
