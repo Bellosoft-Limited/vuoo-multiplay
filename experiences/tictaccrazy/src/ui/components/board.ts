@@ -43,6 +43,11 @@ export const BOARD_CSS = `
 .vm-board .vm-btn-edge { position: relative; min-height: 0; aspect-ratio: auto; font-size: 0; color: var(--vm-text-muted);
   background: transparent; border: 2px solid var(--vm-border); border-radius: .75rem; box-shadow: none; }
 .vm-board .vm-btn-edge:disabled { opacity: .55; border-style: dashed; }
+.vm-board .vm-btn-edge.vm-blocked { opacity: 1; color: var(--vm-danger); border: 2px solid var(--vm-danger);
+  background: var(--vm-danger-soft); }
+/* A blocked entry is crossed out: it can be seen on a screen that has no hover or tooltip. */
+.vm-board .vm-btn-edge.vm-blocked::after { content: ''; position: absolute; inset: 0; margin: auto; width: 3px; height: 70%;
+  border-radius: 2px; background: var(--vm-danger); transform: rotate(45deg); }
 .vm-board .vm-btn-edge::before { content: ''; position: absolute; inset: 0; margin: auto; width: 1.5rem; height: 1.5rem; background: currentColor;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12h15M13 6l6 6-6 6' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 12h15M13 6l6 6-6 6' stroke='%23000' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E") center / contain no-repeat; }

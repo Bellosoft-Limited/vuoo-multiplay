@@ -1,11 +1,16 @@
 // @vitest-environment happy-dom
-import type { ExperienceUiContext, ExperienceUiSnapshot } from '@vuoo/experience-sdk/client';
+import type {
+  ExperienceUiCommandResult,
+  ExperienceUiContext,
+  ExperienceUiSnapshot,
+} from '@vuoo/experience-sdk/client';
 import { createTestTranslator } from '@vuoo/experience-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { catalogs } from '../catalogs.js';
 import type { GamePrivateState, GamePublicState } from '../contracts.js';
 import { mountGameController } from './controller-view.js';
+import { CSS } from './styles.js';
 
 type Context = ExperienceUiContext<GamePublicState, GamePrivateState>;
 
@@ -2442,5 +2447,73 @@ describe('controls next to the board', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('quick modes in the lobby', () => {
+  const hostPrivate: GamePrivateState = { index: 0, side: 'X', host: true, hint: null };
+
+  it('names a hand-made combination "Custom" with an element that is not a button', () => {
+    const { context } = harness(player, lobby({ size: 5 }), hostPrivate);
+    mountGameController(document.body, context);
+    const custom = document.querySelector('.vm-preset-custom');
+    expect(custom?.tagName).toBe('SPAN');
+    expect(custom?.getAttribute('aria-current')).toBe('true');
+    expect(button('Custom')).toBeUndefined();
+  });
+
+  it('marks the quick mode in use and not "Custom"', () => {
+    const { context } = harness(
+      player,
+      lobby({ size: 3, turnSeconds: 5, mode: 'single', game: 'push' }),
+      hostPrivate,
+    );
+    mountGameController(document.body, context);
+    expect(document.querySelector('.vm-preset-custom')?.hasAttribute('aria-current')).toBe(false);
+    expect(button('Lightning')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('sends the settings one after another, the game first, and stops at one that is refused', async () => {
+    const { context, sendCommand } = harness(
+      player,
+      lobby({ game: 'ghost', size: 5 }),
+      hostPrivate,
+    );
+    let release: (value: ExperienceUiCommandResult) => void = () => undefined;
+    sendCommand.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    mountGameController(document.body, context);
+    button('Lightning')?.click();
+    // Only the first one is out until the server answers it.
+    expect(sendCommand.mock.calls.map(([command]) => command)).toEqual(['tictaccrazy.game.set']);
+    release({ ok: true });
+    await vi.waitFor(() => {
+      expect(sendCommand.mock.calls.map(([command]) => command)).toEqual([
+        'tictaccrazy.game.set',
+        'tictaccrazy.size.set',
+        'tictaccrazy.time.set',
+      ]);
+    });
+
+    sendCommand.mockClear();
+    sendCommand.mockImplementationOnce(() =>
+      Promise.resolve({
+        ok: false,
+        code: 'FORBIDDEN',
+        message: 'refused',
+        retryable: false,
+      }),
+    );
+    button('Lightning')?.click();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sendCommand).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('look of the controls that need words on a phone', () => {
+  it('crosses out a blocked entry, and keeps the footer of the phone lobby at the screen edge', () => {
+    expect(CSS).toMatch(/\.vm-btn-edge\.vm-blocked::after/);
+    expect(CSS).toMatch(/\.vm-lobby-footer \{ position: sticky; bottom: \.75rem;/);
+    expect(CSS).not.toContain('vm-has-bar');
   });
 });

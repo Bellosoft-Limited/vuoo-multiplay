@@ -20,7 +20,7 @@ import { BOT_LEVELS } from '../../rules/bot.js';
 import { GAME_KINDS } from '../../rules/ghost.js';
 import { createStepper } from '../components/stepper.js';
 import { icon, teamMark, type IconName } from '../components/icons.js';
-import type { Actions, Translate } from '../types.js';
+import type { Actions, PresetChanges, Translate } from '../types.js';
 
 const TEAMS: readonly Team[] = ['X', 'O'];
 /** Most players of a side: one against one or two against two. */
@@ -85,7 +85,9 @@ export const LOBBY_CSS = `
 .vm-presets .vm-btn .vm-icon { width: 1.1rem; height: 1.1rem; }
 .vm-presets .vm-btn[aria-pressed='true'] { background: var(--vm-highlight-soft); border-color: var(--vm-highlight);
   color: var(--vm-highlight); }
-.vm-presets .vm-btn[aria-disabled='true'] { opacity: .6; cursor: default; box-shadow: none; }
+.vm-preset-custom { display: inline-flex; align-items: center; padding: .375rem 1rem; border-radius: 999px; border: 2px dashed var(--vm-border);
+  font-weight: 800; color: var(--vm-text-muted); opacity: .6; }
+.vm-preset-custom[aria-current='true'] { opacity: 1; border-style: solid; border-color: var(--vm-highlight); color: var(--vm-highlight); }
 .vm-setting-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); }
 .vm-setting-box { display: grid; gap: .625rem; padding: 1rem; border-radius: 1rem; background: var(--vm-cell); align-content: start; }
 .vm-setting-box .vm-choice-label { font-size: 1.05rem; }
@@ -109,9 +111,9 @@ export const LOBBY_CSS = `
   font-size: .95rem; font-weight: 800; color: var(--vm-success);
   background: color-mix(in srgb, var(--vm-success) 14%, transparent); }
 .vm-lobby-status-blocked { color: var(--vm-highlight); background: var(--vm-highlight-soft); }
-@media (min-width: 52rem) { .vm-lobby-footer { position: sticky; bottom: 1rem; } .vm-has-bar .vm-lobby-footer { bottom: 6.75rem; } }
+@media (min-width: 52rem) { .vm-lobby-footer { position: sticky; bottom: 1rem; } }
 @media (max-width: 51.99rem) {
-  .vm-lobby-footer { position: sticky; bottom: 4.5rem; padding: .75rem; border-radius: 1.25rem; }
+  .vm-lobby-footer { position: sticky; bottom: .75rem; padding: .75rem; border-radius: 1.25rem; }
   .vm-summary { display: none; }
 }
 @media (max-width: 40rem) {
@@ -295,13 +297,15 @@ function activePreset(state: GamePublicState): Preset['id'] | null {
   return match?.id ?? null;
 }
 
-/** Sends only what differs from the room now, the game first (the mode and the limit depend on it). */
-function applyPreset(preset: Preset, state: GamePublicState, actions: Actions): void {
-  if (state.game !== preset.game) actions.chooseGame(preset.game);
-  if (state.mode !== preset.mode) actions.chooseMode(preset.mode);
-  if (state.size !== preset.size) actions.chooseSize(preset.size);
-  if (state.turnSeconds !== preset.seconds) actions.chooseTurnTime(preset.seconds);
-  if (state.moveLimit !== preset.limit) actions.chooseMoveLimit(preset.limit);
+/** What differs from the room now: the caller sends it one setting after another, the game first. */
+function presetChanges(preset: Preset, state: GamePublicState): PresetChanges {
+  return {
+    ...(state.game !== preset.game ? { game: preset.game } : {}),
+    ...(state.mode !== preset.mode ? { mode: preset.mode } : {}),
+    ...(state.size !== preset.size ? { size: preset.size } : {}),
+    ...(state.turnSeconds !== preset.seconds ? { seconds: preset.seconds } : {}),
+    ...(state.moveLimit !== preset.limit ? { limit: preset.limit } : {}),
+  };
 }
 
 const PRESET_ICONS: Record<Preset['id'], IconName> = {
@@ -320,7 +324,7 @@ function presetRow(doc: Document, options: LobbyOptions): HTMLElement {
     const node = button(doc, {
       label: t(`tictaccrazy.lobby.preset.${preset.id}`),
       onClick: () => {
-        applyPreset(preset, state, options.actions);
+        options.actions.applyPreset(presetChanges(preset, state));
       },
     });
     node.setAttribute('aria-pressed', String(active === preset.id));
@@ -328,10 +332,8 @@ function presetRow(doc: Document, options: LobbyOptions): HTMLElement {
     row.append(node);
   }
   // Editing any setting by hand lands here: it names the state, it is not a button to press.
-  const custom = button(doc, { label: t('tictaccrazy.lobby.preset.custom') });
-  custom.setAttribute('aria-pressed', String(active === null));
-  custom.setAttribute('aria-disabled', 'true');
-  custom.tabIndex = -1;
+  const custom = el(doc, 'span', 'vm-preset-custom', t('tictaccrazy.lobby.preset.custom'));
+  if (active === null) custom.setAttribute('aria-current', 'true');
   row.append(custom);
   return row;
 }

@@ -135,6 +135,23 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     chooseSize: (size) => {
       void context.sendCommand(GAME_COMMANDS.setSize, { size });
     },
+    applyPreset: (changes) => {
+      // One after another and not at once: the mode and the limit depend on the game the room has by then.
+      const steps: [string, object][] = [];
+      if (changes.game !== undefined) steps.push([GAME_COMMANDS.setGame, { game: changes.game }]);
+      if (changes.mode !== undefined) steps.push([GAME_COMMANDS.setMode, { mode: changes.mode }]);
+      if (changes.size !== undefined) steps.push([GAME_COMMANDS.setSize, { size: changes.size }]);
+      if (changes.seconds !== undefined)
+        steps.push([GAME_COMMANDS.setTurnTime, { seconds: changes.seconds }]);
+      if (changes.limit !== undefined)
+        steps.push([GAME_COMMANDS.setMoveLimit, { limit: changes.limit }]);
+      void (async () => {
+        for (const [command, payload] of steps) {
+          const result = await context.sendCommand(command, payload);
+          if (!result.ok) return;
+        }
+      })();
+    },
     nextMatch: () => {
       void context.sendCommand(GAME_COMMANDS.nextMatch, {});
     },
@@ -294,7 +311,7 @@ export function mountGameController(element: HTMLElement, context: Context): () 
     const myIndex = snapshot.privateState?.index ?? -1;
     // My turn paints a phone screen in my team's colour (see `MATCH_CSS`).
     const myTurn = state?.phase === 'playing' && myIndex >= 0 && state.turn === myIndex;
-    root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}${myTurn ? ' vm-turn-me' : ''}${showBar ? ' vm-has-bar' : ''}`;
+    root.className = `vm-root${mine ? ` vm-me-${mine}` : ''}${myTurn ? ' vm-turn-me' : ''}`;
     root.replaceChildren(...nodes);
     // Moving the bar restarted its cooldown ring: put it back where it was.
     if (showBar) reactionBar.refresh();
