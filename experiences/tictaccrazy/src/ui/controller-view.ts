@@ -17,7 +17,7 @@ import { FAST_URGENT_SECONDS } from '../rules/match.js';
 import { urgentAt, type Timer } from './components/timer.js';
 import { el } from './dom.js';
 import { countdownEffect, effectsFor } from './controller-model.js';
-import { previewPreference, soundPreference } from './preferences.js';
+import { coordinatesPreference, previewPreference, soundPreference } from './preferences.js';
 import { createSound } from './sound.js';
 import { createReactionBar, createReactionFeed } from './components/reactions.js';
 import { renderLobby } from './screens/lobby.js';
@@ -179,6 +179,9 @@ export function mountGameController(element: HTMLElement, context: Context): () 
   // The preview is a choice of this player only: kept in this browser, never sent to the server.
   const previewSetting = previewPreference(doc);
   let previewOn = previewSetting.get();
+  // So are the letters and numbers around the board: drawn or not, only on this screen.
+  const coordinatesSetting = coordinatesPreference(doc);
+  let coordinatesOn = coordinatesSetting.get();
   // Sound is also this player's own choice: the effects play here and nowhere else.
   const soundSetting = soundPreference(doc);
   let soundOn = soundSetting.get();
@@ -283,6 +286,14 @@ export function mountGameController(element: HTMLElement, context: Context): () 
               previewOn = enabled;
               previewSetting.set(enabled);
               board?.setPreview(enabled);
+            },
+          },
+          coordinates: {
+            enabled: coordinatesOn,
+            onChange: (enabled) => {
+              coordinatesOn = enabled;
+              coordinatesSetting.set(enabled);
+              board?.node.classList.toggle('vm-board-coords', enabled);
             },
           },
           sound: {

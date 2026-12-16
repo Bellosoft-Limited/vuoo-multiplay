@@ -11,6 +11,7 @@ import {
 } from '../controller-model.js';
 import { el } from '../dom.js';
 import type { Translate } from '../types.js';
+import { columnNumber, rowLetter } from '../coordinates.js';
 import { button } from './button.js';
 
 /** Arrow drawn on each edge: the direction the line is pushed. */
@@ -39,6 +40,28 @@ export const BOARD_CSS = `
 .vm-pickable:focus-visible { outline: 3px solid var(--vm-highlight); }
 .vm-picked { outline: 3px solid var(--vm-highlight); outline-offset: -3px; background: var(--vm-highlight-soft); }
 .vm-hint { outline: 3px dashed var(--vm-highlight); outline-offset: 2px; background: var(--vm-highlight-soft); }
+.vm-board .vm-edge-mark { font-size: 0; }
+/* The name of each line (a letter for a row, a number for a column) shows only while the player wants it. */
+.vm-board .vm-edge-name { display: none; position: absolute; font-size: .8rem; font-weight: 800; line-height: 1; color: var(--vm-text-muted); }
+.vm-board-coords .vm-edge-name { display: block; }
+.vm-board-coords .vm-btn-edge[data-edge='left'] .vm-edge-name, .vm-board-coords .vm-btn-edge[data-edge='right'] .vm-edge-name {
+  top: .3rem; left: 0; right: 0; text-align: center; }
+.vm-board-coords .vm-btn-edge[data-edge='top'] .vm-edge-name, .vm-board-coords .vm-btn-edge[data-edge='bottom'] .vm-edge-name {
+  left: .35rem; top: 0; bottom: 0; display: flex; align-items: center; }
+.vm-board-mine-X .vm-btn-edge:not(:disabled) .vm-edge-name { color: var(--vm-x); }
+.vm-board-mine-O .vm-btn-edge:not(:disabled) .vm-edge-name { color: var(--vm-o); }
+.vm-board .vm-btn-edge.vm-selected .vm-edge-name { color: var(--vm-on-gold); }
+.vm-board-coords .vm-btn-edge::before { width: 1.2rem; height: 1.2rem; }
+.vm-board-coords .vm-btn-edge[data-edge='left']::before, .vm-board-coords .vm-btn-edge[data-edge='right']::before { inset: 1.1rem 0 0 0; }
+.vm-board-coords .vm-btn-edge[data-edge='top']::before, .vm-board-coords .vm-btn-edge[data-edge='bottom']::before { inset: 0 0 0 1.2rem; }
+/* The Ghost board has no entries: its letters and numbers sit in the padding, on grids with the board's own gap. */
+.vm-board-open { position: relative; }
+.vm-coords { display: none; position: absolute; gap: .5rem; pointer-events: none; font-size: .8rem; font-weight: 800; line-height: 1;
+  color: var(--vm-text-muted); }
+.vm-board-coords .vm-coords { display: grid; }
+.vm-coords > span { display: grid; place-items: center; }
+.vm-coords-cols { top: .1rem; left: 1rem; right: 1rem; height: .8rem; grid-auto-flow: column; grid-auto-columns: 1fr; }
+.vm-coords-rows { left: .1rem; top: 1rem; bottom: 1rem; width: .8rem; grid-auto-flow: row; grid-auto-rows: 1fr; }
 /* The entries: quiet while it is not my turn, in my team's colour while it is. */
 .vm-board .vm-btn-edge { position: relative; min-height: 0; aspect-ratio: auto; font-size: 0; color: var(--vm-text-muted);
   background: transparent; border: 2px solid var(--vm-border); border-radius: .75rem; box-shadow: none; }
@@ -171,7 +194,8 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
       entry.classList.toggle('vm-selected', on);
       entry.classList.toggle('vm-ghost-X', on && mySide === 'X');
       entry.classList.toggle('vm-ghost-O', on && mySide === 'O');
-      entry.textContent = on && mySide ? mySide : ARROW[entry.dataset['edge'] as Edge];
+      const mark = entry.querySelector('.vm-edge-mark');
+      if (mark) mark.textContent = on && mySide ? mySide : ARROW[entry.dataset['edge'] as Edge];
     }
     cells.forEach((cell, at) => {
       cell.classList.toggle('vm-line', lit.has(at));
@@ -205,7 +229,15 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     });
     node.dataset.edge = edge;
     node.dataset.index = String(index);
-    const label = t(`tictaccrazy.game.edge.${edge}`, { number: index + 1 });
+    // The arrow (or the ghost mark) and the name of the line the entry pushes, to read aloud: a letter or a number.
+    const sideways = edge === 'left' || edge === 'right';
+    node.replaceChildren(
+      el(doc, 'span', 'vm-edge-mark', ARROW[edge]),
+      el(doc, 'span', 'vm-edge-name', sideways ? rowLetter(index) : columnNumber(index)),
+    );
+    const label = sideways
+      ? t(`tictaccrazy.game.edge.${edge}`, { row: rowLetter(index) })
+      : t(`tictaccrazy.game.edge.${edge}`, { column: columnNumber(index) });
     const repeated = blocked.has(entryKey(edge, index));
     node.classList.toggle('vm-blocked', repeated);
     if (picking?.mode === 'entry' && !repeated) node.classList.add('vm-pickable');
@@ -268,8 +300,8 @@ export function createBoard(doc: Document, options: BoardOptions): Board {
     node.setAttribute(
       'aria-label',
       t('tictaccrazy.game.cell', {
-        row: row + 1,
-        column: col + 1,
+        row: rowLetter(row),
+        column: columnNumber(col),
         mark: mark ?? t('tictaccrazy.game.empty'),
       }),
     );

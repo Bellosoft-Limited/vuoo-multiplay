@@ -295,11 +295,11 @@ describe('choosing the move with mouse or keyboard', () => {
     press('ArrowRight');
     expect(selected()).toHaveLength(1);
     expect(entry('top', 0)?.classList.contains('vm-selected')).toBe(true);
-    expect(entry('top', 0)?.textContent).toBe('X');
+    expect(entry('top', 0)?.querySelector('.vm-edge-mark')?.textContent).toBe('X');
     press('ArrowRight');
     expect(entry('top', 1)?.classList.contains('vm-selected')).toBe(true);
     expect(entry('top', 0)?.classList.contains('vm-selected')).toBe(false);
-    expect(entry('top', 0)?.textContent).not.toBe('X');
+    expect(entry('top', 0)?.querySelector('.vm-edge-mark')?.textContent).not.toBe('X');
     press('Enter');
     expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.move.push', { edge: 'top', index: 1 });
   });
@@ -314,7 +314,7 @@ describe('choosing the move with mouse or keyboard', () => {
     });
     mountGameController(document.body, context);
     press('ArrowLeft');
-    expect(entry('top', 0)?.textContent).toBe('O');
+    expect(entry('top', 0)?.querySelector('.vm-edge-mark')?.textContent).toBe('O');
   });
 
   it('Enter does nothing until something is selected', () => {
@@ -340,7 +340,7 @@ describe('choosing the move with mouse or keyboard', () => {
     const target = entry('left', 2);
     target?.dispatchEvent(new Event('pointerenter'));
     expect(target?.classList.contains('vm-selected')).toBe(true);
-    expect(target?.textContent).toBe('X');
+    expect(target?.querySelector('.vm-edge-mark')?.textContent).toBe('X');
     target?.click();
     expect(sendCommand).toHaveBeenCalledWith('tictaccrazy.move.push', { edge: 'left', index: 2 });
   });
@@ -1099,7 +1099,7 @@ describe('preview toggle', () => {
     expect(document.querySelectorAll('.vm-line')).toHaveLength(0);
     expect(cell(4)?.textContent).toBe('O');
     expect(entry('left', 1)?.classList.contains('vm-selected')).toBe(true);
-    expect(entry('left', 1)?.textContent).toBe('X');
+    expect(entry('left', 1)?.querySelector('.vm-edge-mark')?.textContent).toBe('X');
     // Moving the selection with the preview off still changes only the entry.
     entry('left', 2)?.dispatchEvent(new Event('pointerenter'));
     expect(entry('left', 2)?.classList.contains('vm-selected')).toBe(true);
@@ -1219,6 +1219,23 @@ describe('lobby layout', () => {
     expect(document.body.textContent).toContain('Waiting for the room admin to start');
     expect(document.body.textContent).not.toContain('Waiting for the host to start');
     expect(button('Start match')).toBeUndefined();
+  });
+
+  it('with the room admin in control, says the admin can start and gives no seat the host tag', () => {
+    const state = lobby({
+      startRefusal: null,
+      control: 'admin',
+      players: [
+        { nickname: 'Ana', side: 'X', online: true, bot: false, level: null },
+        { nickname: 'Bia', side: 'O', online: true, bot: false, level: null },
+      ],
+    });
+    const room = harness(player, state, { ...guestPrivate, index: 0 });
+    mountGameController(document.body, room.context);
+    expect(document.body.textContent).toContain('Ready. The room admin can start.');
+    expect(document.body.textContent).not.toContain('The host can start');
+    expect(document.body.textContent).toContain('Ana (you)');
+    expect(document.body.textContent).not.toContain('(host)');
   });
 });
 
@@ -2527,5 +2544,48 @@ describe('look of the controls that need words on a phone', () => {
     expect(CSS).toMatch(/\.vm-btn-edge\.vm-blocked::after/);
     expect(CSS).toMatch(/\.vm-lobby-footer \{ position: sticky; bottom: \.75rem;/);
     expect(CSS).not.toContain('vm-has-bar');
+  });
+});
+
+describe('names of the lines', () => {
+  const mount = () => {
+    const { context } = harness(player, playing(), { index: 0, side: 'X', host: true, hint: null });
+    mountGameController(document.body, context);
+  };
+
+  it('letters the rows and numbers the columns on the entries', () => {
+    mount();
+    const names = (edge: string) =>
+      [...document.querySelectorAll(`[data-edge="${edge}"] .vm-edge-name`)].map(
+        (node) => node.textContent,
+      );
+    expect(names('left')).toEqual(['A', 'B', 'C', 'D']);
+    expect(names('right')).toEqual(['A', 'B', 'C', 'D']);
+    expect(names('top')).toEqual(['1', '2', '3', '4']);
+    expect(names('bottom')).toEqual(['1', '2', '3', '4']);
+  });
+
+  it('draws them only while the player wants them, and remembers the choice', () => {
+    mount();
+    const boardNode = () => document.querySelector('.vm-board');
+    expect(boardNode()?.classList.contains('vm-board-coords')).toBe(true);
+    const toggle = button('Letters and numbers on the board') as HTMLButtonElement;
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    toggle.click();
+    expect(boardNode()?.classList.contains('vm-board-coords')).toBe(false);
+    document.body.replaceChildren();
+    mount();
+    expect(boardNode()?.classList.contains('vm-board-coords')).toBe(false);
+    window.localStorage.removeItem('tictaccrazy.coordinates');
+  });
+
+  it('names the cells for screen readers, with the letter of the row', () => {
+    mount();
+    expect(document.querySelector('[data-cell="6"]')?.getAttribute('aria-label')).toContain(
+      'Row B, column 3',
+    );
+    expect(
+      document.querySelector('[data-edge="left"][data-index="2"]')?.getAttribute('aria-label'),
+    ).toBe('from the left, row C');
   });
 });
