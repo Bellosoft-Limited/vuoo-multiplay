@@ -105,6 +105,16 @@ test('the creator watches the lobby, two phones take Fire and Water, Start level
   const joinUrl = (await readQrCode(screen.getByTestId('firewater-join').locator('svg'))) ?? '';
   expect(joinUrl).toMatch(/\/\?code=[A-Z0-9]{6}$/);
 
+  // Two sound buttons in the corner: a click lets the browser play, then the music turns off alone.
+  const music = screen.getByTestId('firewater-sound-music');
+  const effects = screen.getByTestId('firewater-sound-effects');
+  if ((await effects.getAttribute('data-status')) === 'blocked') await effects.click();
+  await expect(effects).toHaveAttribute('aria-pressed', 'true');
+  await expect(music).toHaveAttribute('aria-pressed', 'true');
+  await music.click();
+  await expect(music).toHaveAttribute('aria-label', rt('firewater.display.musicUnmute'));
+  await expect(effects).toHaveAttribute('aria-label', rt('firewater.display.effectsMute'));
+
   // Two phones join through the QR Code: the first is Fire, the second Water; the big screen seats them.
   const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
   const players = [

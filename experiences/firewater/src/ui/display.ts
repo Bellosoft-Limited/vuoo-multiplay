@@ -3,8 +3,9 @@
 // nothing. The join QR Code from `context.join` is an SVG placed over the slot the scene keeps for it: large in the
 // lobby, small in a corner during play. Events only add effects. A visually hidden copy of the key texts (level,
 // phase, seats, summary) serves assistive technology and end-to-end tests. Every string goes through `context.t()`.
-// It is the only screen with sound: effects from the events and the drawn frames, with a button in the bottom-left
-// corner, on the stone border, to turn it on (browsers wait for a click) and off.
+// It is the only screen with sound: music by phase, and effects from the events and the drawn frames. Two buttons in
+// the bottom-left corner, on the stone border, turn each on (browsers wait for a click) and off; the browser keeps
+// which are off.
 import {
   createJoinQr,
   type ExperienceEvent,
@@ -12,7 +13,7 @@ import {
   type MountExperienceUi,
 } from '@vuoo/experience-sdk/client';
 
-import { FAIL_REASON_KEYS, ROLE_NAME_KEYS } from '../catalogs.js';
+import { FAIL_REASON_KEYS, ROLE_NAME_KEYS, type FirewaterKey } from '../catalogs.js';
 import {
   DEFAULT_HEARTS,
   doorOpenedPayloadSchema,
@@ -43,8 +44,13 @@ import {
   type StaticLayers,
   type TextKit,
 } from './scene.js';
-import { createWebAudioSoundBoard, type SoundBoard } from './sound-board.js';
-import { createSoundDirector } from './sound-cues.js';
+import {
+  createWebAudioSoundBoard,
+  SOUND_CHANNELS,
+  type SoundBoard,
+  type SoundChannel,
+} from './sound-board.js';
+import { createSoundDirector, musicFor } from './sound-cues.js';
 import { clockText, finishedTitle, levelTitle } from './text.js';
 
 type Context = ExperienceUiContext<FirewaterPublicState>;
@@ -58,17 +64,61 @@ const CSS = `
 .fw-join svg { display: block; width: 100%; height: 100%; }
 .fw-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; }
-.fw-sound { position: absolute; left: calc(var(--fw-tile) * 0.15); bottom: calc(var(--fw-tile) * 0.12);
-  height: calc(var(--fw-tile) * 0.76); display: flex; align-items: center; gap: 0.4em; padding: 0 0.7em;
+.fw-sounds { position: absolute; left: calc(var(--fw-tile) * 0.15); bottom: calc(var(--fw-tile) * 0.12);
+  height: calc(var(--fw-tile) * 0.76); display: flex; gap: calc(var(--fw-tile) * 0.2); }
+.fw-sound { height: 100%; display: flex; align-items: center; gap: 0.4em; padding: 0 0.7em;
   border: 2px solid rgba(255,255,255,0.28); border-radius: 999px; background: rgba(12,16,40,0.86); color: #f4f6ff;
   font: 700 calc(var(--fw-tile) * 0.36) / 1 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   white-space: nowrap; cursor: pointer; pointer-events: auto; opacity: 0.7; }
 .fw-sound:hover, .fw-sound:focus-visible { opacity: 1; }
 .fw-sound[data-status='blocked'] { opacity: 1; border-color: #ffd166; color: #ffd166; }
+.fw-sound-icon { position: relative; }
+.fw-sound[data-status='muted'] .fw-sound-icon { opacity: 0.6; }
+.fw-sound[data-channel='music'][data-status='muted'] .fw-sound-icon::after { content: ''; position: absolute;
+  left: -10%; right: -10%; top: 50%; border-top: 0.14em solid #ff6b6b; transform: rotate(-40deg); }
 `;
 
-/** The sound button's symbols: speaker on, speaker off. Its label goes through the catalogs. */
-const SOUND_ICONS = { on: '🔊', off: '🔇' } as const;
+/** Each sound button's symbol, on and off (the music's is struck through off). Its label goes through the catalogs. */
+const SOUND_ICONS: Readonly<Record<SoundChannel, { on: string; off: string }>> = {
+  music: { on: '🎵', off: '🎵' },
+  effects: { on: '🔊', off: '🔇' },
+};
+
+const SOUND_LABELS: Readonly<
+  Record<SoundChannel, { blocked: FirewaterKey; mute: FirewaterKey; unmute: FirewaterKey }>
+> = {
+  music: {
+    blocked: 'firewater.display.musicBlocked',
+    mute: 'firewater.display.musicMute',
+    unmute: 'firewater.display.musicUnmute',
+  },
+  effects: {
+    blocked: 'firewater.display.effectsBlocked',
+    mute: 'firewater.display.effectsMute',
+    unmute: 'firewater.display.effectsUnmute',
+  },
+};
+
+/** The local storage key of the sound buttons: the channels turned off, as a JSON array. */
+export const SOUND_OFF_KEY = 'firewater.soundOff';
+
+/** The channels turned off on this browser; none when there is no storage or it holds something else. */
+function readSoundOff(win: Window): SoundChannel[] {
+  try {
+    const saved: unknown = JSON.parse(win.localStorage.getItem(SOUND_OFF_KEY) ?? '[]');
+    return SOUND_CHANNELS.filter((channel) => Array.isArray(saved) && saved.includes(channel));
+  } catch {
+    return [];
+  }
+}
+
+function writeSoundOff(win: Window, off: readonly SoundChannel[]): void {
+  try {
+    win.localStorage.setItem(SOUND_OFF_KEY, JSON.stringify(off));
+  } catch {
+    // No storage: the choice holds until the page closes.
+  }
+}
 
 export interface DisplayOptions {
   /** The renderer; tests pass a fake. Default: the 2D canvas. */
@@ -201,11 +251,20 @@ export function mountFirewaterDisplay(
   }
   bigJoin.hidden = join === null;
   miniJoin.hidden = true;
-  // On the stone border at the bottom-left, which every level keeps solid: it never covers the play.
-  const soundButton = el(doc, 'button', 'fw-sound');
-  soundButton.type = 'button';
-  soundButton.dataset.testid = 'firewater-sound';
-  stage.append(bigJoin, miniJoin, soundButton);
+  // On the stone border at the bottom-left, which every level keeps solid: they never cover the play.
+  const soundButtons = el(doc, 'div', 'fw-sounds');
+  const soundButton: Record<SoundChannel, HTMLButtonElement> = {
+    music: el(doc, 'button', 'fw-sound'),
+    effects: el(doc, 'button', 'fw-sound'),
+  };
+  for (const channel of SOUND_CHANNELS) {
+    const button = soundButton[channel];
+    button.type = 'button';
+    button.dataset.testid = `firewater-sound-${channel}`;
+    button.dataset.channel = channel;
+    soundButtons.append(button);
+  }
+  stage.append(bigJoin, miniJoin, soundButtons);
 
   const status = el(doc, 'div', 'fw-sr');
   status.dataset.testid = 'firewater-status';
@@ -221,35 +280,47 @@ export function mountFirewaterDisplay(
 
   const sound = (options.createSound ?? createWebAudioSoundBoard)(win);
   const director = createSoundDirector(levels);
+  for (const channel of readSoundOff(win)) sound.mute(channel);
   function renderSound(): void {
-    const soundStatus = sound.status();
-    soundButton.hidden = soundStatus === 'unavailable';
-    soundButton.dataset.status = soundStatus;
-    const label =
-      soundStatus === 'on'
-        ? t('firewater.display.soundMute')
-        : soundStatus === 'muted'
-          ? t('firewater.display.soundUnmute')
-          : t('firewater.display.soundBlocked');
-    soundButton.title = label;
-    soundButton.setAttribute('aria-label', label);
-    soundButton.setAttribute('aria-pressed', String(soundStatus === 'on'));
-    // Only the speaker once the sound works; while blocked, say what to do.
-    soundButton.textContent =
-      soundStatus === 'blocked'
-        ? `${SOUND_ICONS.off} ${label}`
-        : soundStatus === 'on'
-          ? SOUND_ICONS.on
-          : SOUND_ICONS.off;
+    soundButtons.hidden = SOUND_CHANNELS.every(
+      (channel) => sound.status(channel) === 'unavailable',
+    );
+    for (const channel of SOUND_CHANNELS) {
+      const button = soundButton[channel];
+      const status = sound.status(channel);
+      button.dataset.status = status;
+      const labels = SOUND_LABELS[channel];
+      const label = t(
+        status === 'on' ? labels.mute : status === 'muted' ? labels.unmute : labels.blocked,
+      );
+      button.title = label;
+      button.setAttribute('aria-label', label);
+      button.setAttribute('aria-pressed', String(status === 'on'));
+      // Only the symbol once the sound works; while blocked, say what to do.
+      const icon = el(
+        doc,
+        'span',
+        'fw-sound-icon',
+        SOUND_ICONS[channel][status === 'on' ? 'on' : 'off'],
+      );
+      button.replaceChildren(icon);
+      if (status === 'blocked') button.append(el(doc, 'span', '', label));
+    }
   }
-  soundButton.addEventListener('click', () => {
-    if (sound.status() === 'on') sound.mute();
-    else sound.enable();
-  });
-  // Any gesture on the page lifts the browser's block, but never undoes a mute.
+  for (const channel of SOUND_CHANNELS) {
+    soundButton[channel].addEventListener('click', () => {
+      if (sound.status(channel) === 'on') sound.mute(channel);
+      else sound.enable(channel);
+      writeSoundOff(
+        win,
+        SOUND_CHANNELS.filter((each) => sound.status(each) === 'muted'),
+      );
+    });
+  }
+  // Any gesture on the page lifts the browser's block, but never turns a channel on or off: the buttons do.
   const onGesture = (event: Event) => {
-    if (event.target instanceof Node && soundButton.contains(event.target)) return;
-    if (sound.status() === 'blocked') sound.enable();
+    if (event.target instanceof Node && soundButtons.contains(event.target)) return;
+    if (SOUND_CHANNELS.some((channel) => sound.status(channel) === 'blocked')) sound.unlock();
   };
   doc.addEventListener('pointerdown', onGesture);
   doc.addEventListener('keydown', onGesture);
@@ -321,6 +392,7 @@ export function mountFirewaterDisplay(
     if (latest) leverEffects(latest, state, at);
     latest = state;
     buffer.push(state, at);
+    sound.setMusic(musicFor(state.phase));
     const inLobby = state.phase === 'lobby';
     bigJoin.hidden = join === null || !inLobby;
     miniJoin.hidden = join === null || inLobby;

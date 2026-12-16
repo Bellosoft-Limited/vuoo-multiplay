@@ -1,21 +1,34 @@
-// The big screen's sound (GDD §7, "Sound"): every effect is synthesised here with the Web Audio API, so the game
-// ships no audio files. Adapted from Super Autorama's board (experiences cannot import each other). Browsers start
-// audio only after a gesture on the page, so the board reports `blocked` until `enable()` is called from one.
-// Without Web Audio it stays silent.
-import type { Cue } from './sound-cues.js';
+// The big screen's sound (GDD §7, "Sound"): every effect and both music loops are synthesised here with the Web
+// Audio API, so the game ships no audio files. Adapted from Super Autorama's board (experiences cannot import each
+// other). Two channels, the music and the effects, turn on and off apart. Browsers start audio only after a gesture
+// on the page, so a channel that is on reports `blocked` until `enable()` or `unlock()` is called from one. Without
+// Web Audio it stays silent.
+import type { Cue, MusicMode } from './sound-cues.js';
 
-/** `unavailable`: no Web Audio; `blocked`: waiting for a gesture; `muted`: turned off on the big screen. */
+/** What the big screen's two sound buttons turn on and off: the music loops, and every effect (`Cue`). */
+export const SOUND_CHANNELS = ['music', 'effects'] as const;
+export type SoundChannel = (typeof SOUND_CHANNELS)[number];
+
+/**
+ * A channel's status. `unavailable`: no Web Audio; `blocked`: on, waiting for a gesture; `muted`: turned off on the big
+ * screen.
+ */
 export type SoundStatus = 'unavailable' | 'blocked' | 'on' | 'muted';
 
 export interface SoundBoard {
-  status(): SoundStatus;
-  /** Called whenever `status()` may have changed. */
+  status(channel: SoundChannel): SoundStatus;
+  /** Called whenever a `status()` may have changed. */
   onChange(listener: () => void): () => void;
-  /** Turns the sound on; call it from a user gesture, or the browser keeps it blocked. */
-  enable(): void;
-  mute(): void;
-  /** Plays `cue` in `delayMs` (default at once): the screen draws events that much after they arrive. */
+  /** Turns `channel` on; call it from a user gesture, or the browser keeps it blocked. */
+  enable(channel: SoundChannel): void;
+  /** Turns `channel` off; the other one plays on. */
+  mute(channel: SoundChannel): void;
+  /** Lifts the browser's block from a user gesture, turning no channel on or off. */
+  unlock(): void;
+  /** Plays effect `cue` in `delayMs` (default at once): the screen draws events that much after they arrive. */
   play(cue: Cue, delayMs?: number): void;
+  /** The loop to play while the music is on; `none` stops it. A new loop starts from its first bar. */
+  setMusic(mode: MusicMode): void;
   destroy(): void;
 }
 
@@ -25,12 +38,20 @@ export function createSilentSoundBoard(): SoundBoard {
     onChange: () => () => undefined,
     enable: () => undefined,
     mute: () => undefined,
+    unlock: () => undefined,
     play: () => undefined,
+    setMusic: () => undefined,
     destroy: () => undefined,
   };
 }
 
-const SFX_LEVEL = 0.9;
+/** Volumes of the effects and of each loop, under the master. The level's loop stays under the effects. */
+const BUS = { effects: 0.9, lobbyMusic: 0.2, levelMusic: 0.13 } as const;
+/** How fast a channel fades out or back in when its button is pressed, in s (a time constant). */
+const FADE_S = 0.05;
+/** Music is scheduled this far ahead of the audio clock, topped up every `MUSIC_TICK_MS`. */
+const MUSIC_AHEAD_S = 0.15;
+const MUSIC_TICK_MS = 25;
 /** The same cue again within this many seconds is dropped (two levers switched by one platform, say). */
 const CUE_GAP_S = 0.05;
 /** Lead time so a cue is never scheduled in the past of the audio clock. */
@@ -45,6 +66,8 @@ interface ToneOptions {
   /** Glide to this frequency over the tone. */
   readonly to?: number;
   readonly gain?: number;
+  /** Default: the effects. */
+  readonly destination?: AudioNode;
 }
 
 interface NoiseOptions {
@@ -53,10 +76,23 @@ interface NoiseOptions {
   readonly to?: number;
   readonly q?: number;
   readonly gain: number;
+  /** Default: the effects. */
+  readonly destination?: AudioNode;
 }
 
 /** A note of a phrase: `[midi, offset s, length s]`. */
 type Note = readonly [number, number, number];
+
+/** Three midi notes, low to high. */
+type Chord = readonly [number, number, number];
+
+interface Song {
+  readonly bpm: number;
+  /** One chord per bar of 16 steps; the song loops over them. */
+  readonly bars: readonly Chord[];
+  readonly bus: number;
+  play(chord: Chord, step: number, at: number, sixteenth: number): void;
+}
 
 export function createWebAudioSoundBoard(win: (Window & typeof globalThis) | null): SoundBoard {
   const Context = win?.AudioContext;
@@ -75,9 +111,14 @@ export function createWebAudioSoundBoard(win: (Window & typeof globalThis) | nul
   limiter.ratio.value = 8;
   master.connect(limiter);
   limiter.connect(ctx.destination);
-  const sfx = ctx.createGain();
-  sfx.gain.value = SFX_LEVEL;
-  sfx.connect(master);
+  const bus = (level: number) => {
+    const node = ctx.createGain();
+    node.gain.value = level;
+    node.connect(master);
+    return node;
+  };
+  const sfx = bus(BUS.effects);
+  const music = bus(BUS.lobbyMusic);
 
   const noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const samples = noiseBuffer.getChannelData(0);
@@ -100,7 +141,7 @@ export function createWebAudioSoundBoard(win: (Window & typeof globalThis) | nul
       osc.frequency.exponentialRampToValueAtTime(options.to, at + duration);
     const amp = envelope(options.gain ?? 0.3, at, duration);
     osc.connect(amp);
-    amp.connect(sfx);
+    amp.connect(options.destination ?? sfx);
     osc.onended = () => {
       osc.disconnect();
       amp.disconnect();
@@ -122,7 +163,7 @@ export function createWebAudioSoundBoard(win: (Window & typeof globalThis) | nul
     const amp = envelope(options.gain, at, duration);
     source.connect(filter);
     filter.connect(amp);
-    amp.connect(sfx);
+    amp.connect(options.destination ?? sfx);
     source.onended = () => {
       source.disconnect();
       filter.disconnect();
@@ -275,19 +316,127 @@ export function createWebAudioSoundBoard(win: (Window & typeof globalThis) | nul
     },
   };
 
-  let muted = false;
+  const SONGS: Record<Exclude<MusicMode, 'none'>, Song> = {
+    // Lobby: a calm loop in A minor while the players join: a deep pulse, a rippling arpeggio and a drop now and then.
+    lobby: {
+      bpm: 88,
+      bars: [
+        [57, 60, 64],
+        [57, 60, 65],
+        [55, 60, 64],
+        [55, 59, 62],
+      ],
+      bus: BUS.lobbyMusic,
+      play(chord, step, at, sixteenth) {
+        if (step === 0 || step === 8) {
+          tone(midi(chord[0] - 24), at, sixteenth * 7, {
+            type: 'triangle',
+            gain: 0.32,
+            destination: music,
+          });
+        }
+        if (step % 2 === 0) {
+          const note = chord[[0, 1, 2, 1][(step / 2) % 4] ?? 0] ?? chord[0];
+          tone(midi(note + 12), at, sixteenth * 1.8, {
+            type: 'sine',
+            gain: 0.13,
+            destination: music,
+          });
+        }
+        if (step === 6 || step === 14) {
+          tone(midi(chord[2] + 24), at, sixteenth * 2, {
+            type: 'sine',
+            to: midi(chord[2] + 19),
+            gain: 0.04,
+            destination: music,
+          });
+        }
+      },
+    },
+    // Level: an adventurous loop in D minor, under the effects: a soft kick and shaker, a walking bass and a plucked
+    // figure.
+    level: {
+      bpm: 112,
+      bars: [
+        [57, 62, 65],
+        [58, 62, 65],
+        [55, 60, 64],
+        [57, 61, 64],
+      ],
+      bus: BUS.levelMusic,
+      play(chord, step, at, sixteenth) {
+        if (step === 0 || step === 8 || step === 11) {
+          tone(140, at, 0.12, { type: 'sine', to: 45, gain: 0.4, destination: music });
+        }
+        if (step % 4 === 2) {
+          noise(at, 0.035, { filter: 'highpass', from: 6000, gain: 0.08, destination: music });
+        }
+        if (step % 2 === 0) {
+          const octave = step % 4 === 0 ? 24 : 12;
+          tone(midi(chord[0] - octave), at, sixteenth * 1.7, {
+            type: 'triangle',
+            gain: 0.22,
+            destination: music,
+          });
+        }
+        const pluck = [0, 3, 6, 10, 12].indexOf(step);
+        if (pluck >= 0) {
+          tone(midi((chord[pluck % 3] ?? chord[0]) + 12), at, sixteenth * 1.5, {
+            gain: 0.08,
+            destination: music,
+          });
+        }
+      },
+    },
+  };
+
+  let musicMode: MusicMode = 'none';
+  let musicStep = 0;
+  let musicAt = 0;
+  let musicTimer: number | undefined;
+
+  const on: Record<SoundChannel, boolean> = { music: true, effects: true };
+  const level: Record<SoundChannel, () => number> = {
+    music: () => (musicMode === 'none' ? BUS.lobbyMusic : SONGS[musicMode].bus),
+    effects: () => BUS.effects,
+  };
+  const channelBus: Record<SoundChannel, GainNode> = { music, effects: sfx };
   let destroyed = false;
   const listeners = new Set<() => void>();
   const notify = () => {
     for (const listener of listeners) listener();
   };
   ctx.addEventListener('statechange', notify);
-  const running = () => !destroyed && !muted && ctx.state === 'running';
+  const running = (channel: SoundChannel) => !destroyed && on[channel] && ctx.state === 'running';
   const lastPlayed = new Map<Cue, number>();
 
+  function pumpMusic(): void {
+    if (musicMode === 'none' || !running('music')) return;
+    const song = SONGS[musicMode];
+    const sixteenth = 60 / song.bpm / 4;
+    // After a pause (blocked, muted, hidden tab) start again from now, not by catching up.
+    if (musicAt < ctx.currentTime) musicAt = ctx.currentTime + 0.05;
+    while (musicAt < ctx.currentTime + MUSIC_AHEAD_S) {
+      const chord = song.bars[Math.floor(musicStep / 16) % song.bars.length];
+      if (chord) song.play(chord, musicStep % 16, musicAt, sixteenth);
+      musicAt += sixteenth;
+      musicStep += 1;
+    }
+  }
+
+  /** Turning a channel on wakes the browser's audio (from a gesture); turning the last one off lets it rest. */
+  function turn(channel: SoundChannel, value: boolean): void {
+    if (destroyed) return;
+    on[channel] = value;
+    channelBus[channel].gain.setTargetAtTime(value ? level[channel]() : 0, ctx.currentTime, FADE_S);
+    if (value) ctx.resume().then(notify, notify);
+    else if (!on.music && !on.effects) ctx.suspend().then(notify, notify);
+    notify();
+  }
+
   return {
-    status() {
-      if (muted) return 'muted';
+    status(channel) {
+      if (!on[channel]) return 'muted';
       return ctx.state === 'running' ? 'on' : 'blocked';
     },
     onChange(listener) {
@@ -296,29 +445,43 @@ export function createWebAudioSoundBoard(win: (Window & typeof globalThis) | nul
         listeners.delete(listener);
       };
     },
-    enable() {
-      if (destroyed) return;
-      muted = false;
-      ctx.resume().then(notify, notify);
-      notify();
+    enable(channel) {
+      turn(channel, true);
     },
-    mute() {
-      if (destroyed) return;
-      muted = true;
-      ctx.suspend().then(notify, notify);
-      notify();
+    mute(channel) {
+      turn(channel, false);
+    },
+    unlock() {
+      if (destroyed || (!on.music && !on.effects)) return;
+      ctx.resume().then(notify, notify);
     },
     play(cue, delayMs = 0) {
-      if (!running()) return;
+      if (!running('effects')) return;
       const at = ctx.currentTime + LEAD_S + Math.max(0, delayMs) / 1000;
       const last = lastPlayed.get(cue);
       if (last !== undefined && Math.abs(at - last) < CUE_GAP_S) return;
       lastPlayed.set(cue, at);
       RECIPES[cue](at);
     },
+    setMusic(mode) {
+      if (destroyed || mode === musicMode) return;
+      musicMode = mode;
+      musicStep = 0;
+      musicAt = 0;
+      if (mode !== 'none' && on.music) {
+        music.gain.setTargetAtTime(SONGS[mode].bus, ctx.currentTime, 0.1);
+      }
+      if (mode === 'none' && musicTimer !== undefined) {
+        win.clearInterval(musicTimer);
+        musicTimer = undefined;
+      } else if (mode !== 'none' && musicTimer === undefined) {
+        musicTimer = win.setInterval(pumpMusic, MUSIC_TICK_MS);
+      }
+    },
     destroy() {
       if (destroyed) return;
       destroyed = true;
+      if (musicTimer !== undefined) win.clearInterval(musicTimer);
       listeners.clear();
       ctx.removeEventListener('statechange', notify);
       ctx.close().catch(() => undefined);

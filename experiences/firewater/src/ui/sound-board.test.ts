@@ -70,26 +70,56 @@ class FakeAudioContext extends EventTarget {
   };
 }
 
-const windowWith = (audio: unknown) =>
-  ({ AudioContext: audio }) as unknown as Window & typeof globalThis;
+/** A window with `audio` as its AudioContext and a music timer the test runs by hand (`tick`). */
+function windowWith(audio: unknown) {
+  const timers = new Map<number, () => void>();
+  let next = 1;
+  const win = {
+    AudioContext: audio,
+    setInterval: (run: () => void) => {
+      timers.set(next, run);
+      next += 1;
+      return next - 1;
+    },
+    clearInterval: (id: number) => {
+      timers.delete(id);
+    },
+  } as unknown as Window & typeof globalThis;
+  const tick = () => {
+    for (const run of timers.values()) run();
+  };
+  return { win, timers, tick };
+}
 
 const flush = () => Promise.resolve();
 
 async function enabledBoard() {
-  const board = createWebAudioSoundBoard(windowWith(FakeAudioContext));
+  const { win, timers, tick } = windowWith(FakeAudioContext);
+  const board = createWebAudioSoundBoard(win);
   const ctx = FakeAudioContext.last as FakeAudioContext;
-  board.enable();
+  board.enable('effects');
   await flush();
-  return { board, ctx };
+  return { board, ctx, timers, tick };
+}
+
+/** How many sources `act` starts. */
+function startedBy(ctx: FakeAudioContext, act: () => void): number {
+  const before = ctx.started.length;
+  act();
+  return ctx.started.length - before;
 }
 
 describe('sound board', () => {
   it('is silent and unavailable without Web Audio', () => {
-    expect(createWebAudioSoundBoard(null).status()).toBe('unavailable');
-    expect(createWebAudioSoundBoard(windowWith(undefined)).status()).toBe('unavailable');
+    expect(createWebAudioSoundBoard(null).status('music')).toBe('unavailable');
+    expect(createWebAudioSoundBoard(windowWith(undefined).win).status('effects')).toBe(
+      'unavailable',
+    );
     const silent = createSilentSoundBoard();
     expect(() => {
       silent.play('go', 80);
+      silent.setMusic('level');
+      silent.unlock();
       silent.destroy();
     }).not.toThrow();
   });
@@ -98,27 +128,33 @@ describe('sound board', () => {
     const Refusing = function () {
       throw new Error('no audio');
     };
-    expect(createWebAudioSoundBoard(windowWith(Refusing)).status()).toBe('unavailable');
+    expect(createWebAudioSoundBoard(windowWith(Refusing).win).status('music')).toBe('unavailable');
   });
 
   it('waits for a gesture, plays nothing meanwhile, then plays every cue', async () => {
-    const board = createWebAudioSoundBoard(windowWith(FakeAudioContext));
+    const { win } = windowWith(FakeAudioContext);
+    const board = createWebAudioSoundBoard(win);
     const ctx = FakeAudioContext.last as FakeAudioContext;
-    expect(board.status()).toBe('blocked');
+    expect(board.status('music')).toBe('blocked');
+    expect(board.status('effects')).toBe('blocked');
     board.play('go');
     expect(ctx.started).toEqual([]);
 
     const changes = vi.fn();
     board.onChange(changes);
-    board.enable();
+    board.enable('effects');
     await flush();
-    expect(board.status()).toBe('on');
+    expect(board.status('effects')).toBe('on');
+    expect(board.status('music')).toBe('on');
     expect(changes).toHaveBeenCalled();
     for (const cue of CUES) {
-      const before = ctx.started.length;
       ctx.currentTime += 1;
-      board.play(cue);
-      expect(ctx.started.length, cue).toBeGreaterThan(before);
+      expect(
+        startedBy(ctx, () => {
+          board.play(cue);
+        }),
+        cue,
+      ).toBeGreaterThan(0);
     }
   });
 
@@ -132,42 +168,144 @@ describe('sound board', () => {
 
   it('drops the same cue repeated at once', async () => {
     const { board, ctx } = await enabledBoard();
-    board.play('countdown');
-    const once = ctx.started.length;
-    board.play('countdown');
-    expect(ctx.started.length).toBe(once);
-    board.play('go');
-    expect(ctx.started.length).toBeGreaterThan(once);
-    const both = ctx.started.length;
+    const once = startedBy(ctx, () => {
+      board.play('countdown');
+    });
+    expect(
+      startedBy(ctx, () => {
+        board.play('countdown');
+      }),
+    ).toBe(0);
+    expect(
+      startedBy(ctx, () => {
+        board.play('go');
+      }),
+    ).toBeGreaterThan(0);
     ctx.currentTime += 0.5;
-    board.play('countdown');
-    expect(ctx.started.length).toBe(both + once);
+    expect(
+      startedBy(ctx, () => {
+        board.play('countdown');
+      }),
+    ).toBe(once);
   });
 
-  it('mutes and unmutes', async () => {
-    const { board, ctx } = await enabledBoard();
-    board.mute();
+  it('plays the loop of the phase on a timer, starts a new one from its first bar, and stops on none', async () => {
+    const { board, ctx, timers, tick } = await enabledBoard();
+    /** Runs the timer every 25 ms of audio time for `seconds`. */
+    const playFor = (seconds: number) => () => {
+      for (let elapsed = 0; elapsed < seconds; elapsed += 0.025) {
+        ctx.currentTime += 0.025;
+        tick();
+      }
+    };
+    expect(startedBy(ctx, playFor(0.5))).toBe(0);
+    board.setMusic('lobby');
+    expect(timers.size).toBe(1);
+    // The first bar starts at once.
+    expect(startedBy(ctx, tick)).toBeGreaterThan(0);
+    // Scheduled ahead: nothing more until the audio clock moves on.
+    expect(startedBy(ctx, tick)).toBe(0);
+    expect(startedBy(ctx, playFor(0.5))).toBeGreaterThan(0);
+    board.setMusic('lobby');
+    board.setMusic('level');
+    expect(timers.size).toBe(1);
+    expect(startedBy(ctx, tick)).toBeGreaterThan(0);
+    board.setMusic('none');
+    expect(timers.size).toBe(0);
+    expect(startedBy(ctx, playFor(0.5))).toBe(0);
+  });
+
+  it('turns the effects off and on while the music plays on', async () => {
+    const { board, ctx, tick } = await enabledBoard();
+    board.setMusic('level');
+    board.mute('effects');
     await flush();
-    expect(board.status()).toBe('muted');
+    expect(board.status('effects')).toBe('muted');
+    expect(board.status('music')).toBe('on');
+    expect(ctx.state).toBe('running');
+    expect(
+      startedBy(ctx, () => {
+        board.play('go');
+      }),
+    ).toBe(0);
+    ctx.currentTime += 1;
+    expect(startedBy(ctx, tick)).toBeGreaterThan(0);
+    board.enable('effects');
+    await flush();
+    expect(board.status('effects')).toBe('on');
+    expect(
+      startedBy(ctx, () => {
+        board.play('go');
+      }),
+    ).toBeGreaterThan(0);
+  });
+
+  it('turns the music off and on while the effects play on', async () => {
+    const { board, ctx, tick } = await enabledBoard();
+    board.setMusic('lobby');
+    board.mute('music');
+    await flush();
+    expect(board.status('music')).toBe('muted');
+    expect(board.status('effects')).toBe('on');
+    ctx.currentTime += 1;
+    expect(startedBy(ctx, tick)).toBe(0);
+    expect(
+      startedBy(ctx, () => {
+        board.play('go');
+      }),
+    ).toBeGreaterThan(0);
+    board.enable('music');
+    await flush();
+    ctx.currentTime += 1;
+    expect(startedBy(ctx, tick)).toBeGreaterThan(0);
+  });
+
+  it('rests the audio while both are off, and a gesture turns neither back on', async () => {
+    const { board, ctx } = await enabledBoard();
+    board.mute('music');
+    board.mute('effects');
+    await flush();
     expect(ctx.state).toBe('suspended');
-    board.play('go');
-    expect(ctx.started).toEqual([]);
-    board.enable();
+    board.unlock();
     await flush();
-    expect(board.status()).toBe('on');
+    expect(ctx.state).toBe('suspended');
+    expect(board.status('music')).toBe('muted');
+    expect(board.status('effects')).toBe('muted');
+    board.enable('music');
+    await flush();
+    expect(ctx.state).toBe('running');
+    expect(board.status('music')).toBe('on');
+    expect(board.status('effects')).toBe('muted');
   });
 
-  it('closes the audio context on destroy and ignores calls afterwards', async () => {
-    const { board, ctx } = await enabledBoard();
+  it('lifts the browser block from a gesture, leaving a channel turned off off', async () => {
+    const { win } = windowWith(FakeAudioContext);
+    const board = createWebAudioSoundBoard(win);
+    board.mute('music');
+    expect(board.status('music')).toBe('muted');
+    expect(board.status('effects')).toBe('blocked');
+    board.unlock();
+    await flush();
+    expect(board.status('effects')).toBe('on');
+    expect(board.status('music')).toBe('muted');
+  });
+
+  it('closes the audio context and stops the music on destroy, and ignores calls afterwards', async () => {
+    const { board, ctx, timers } = await enabledBoard();
+    board.setMusic('level');
     const changes = vi.fn();
     board.onChange(changes);
     board.destroy();
     await flush();
     expect(ctx.closed).toBe(true);
+    expect(timers.size).toBe(0);
     board.play('go');
-    board.enable();
-    board.mute();
+    board.enable('music');
+    board.mute('effects');
+    board.unlock();
+    board.setMusic('lobby');
     expect(ctx.started).toEqual([]);
+    expect(timers.size).toBe(0);
     expect(changes).not.toHaveBeenCalled();
   });
 });

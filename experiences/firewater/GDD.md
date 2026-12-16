@@ -338,7 +338,17 @@ The exact layouts are drawn during implementation and reviewed in playtests (O2)
 
 Only the big screen makes sound; the phones stay silent and vibrate. Every sound is synthesised with the Web Audio
 API (`ui/sound-board.ts`, adapted from Super Autorama's), so the game ships no audio files. What to play is decided
-apart from playing it (`ui/sound-cues.ts`, pure). There is no music and no sound for landings.
+apart from playing it (`ui/sound-cues.ts`, pure). There are two channels, turned on and off apart: the **music**
+and the **sound effects** (every sound of the characters and the scenery in the table below). There is no sound for
+landings.
+
+| Phase                     | Music                                                                         |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| Lobby                     | A calm loop in A minor while the players join: a deep pulse, a rippling arpeggio and a drop now and then |
+| Playing                   | An adventurous loop in D minor, kept under the effects: a soft kick and shaker, a walking bass and a plucked figure |
+| 3-2-1, paused, a result   | None, so the beeps and fanfares stand alone; a loop starts again from its first bar |
+
+The sound effects:
 
 | Moment                         | Heard from                    | Sound                                                    |
 | ------------------------------ | ----------------------------- | -------------------------------------------------------- |
@@ -361,9 +371,12 @@ apart from playing it (`ui/sound-cues.ts`, pure). There is no music and no sound
   little in pitch so a run never repeats exactly. The first frame only sets the baseline: a big screen that opens
   mid-level does not replay what it already shows. Respawns, movement, devices and ticks count only within one attempt
   at a level, so a restart is silent until its 3-2-1.
-- Browsers start audio only after a gesture. A button on the stone border in the bottom-left corner, which every
-  level keeps solid, says "Click to turn the sound on" until then; any click or key on the page also turns it on.
-  Once on, the button only mutes and unmutes. Without Web Audio the button is hidden.
+- Two buttons on the stone border in the bottom-left corner, which every level keeps solid, turn the music (🎵, struck
+  through when off) and the sound effects (🔊, 🔇 when off) on and off, each without touching the other. The browser
+  keeps which are off (local storage), so a big screen that reloads stays as it was left; both are on at first.
+- Browsers start audio only after a gesture. Until then each button that is on says "Click to turn the music on" or
+  "Click to turn the sound effects on"; any click or key on the page also turns the sound on, but never a channel
+  turned off. Once on, each button only turns its own channel off and on. Without Web Audio the buttons are hidden.
 
 ### Phone (`ui/controller.ts`)
 
@@ -559,12 +572,12 @@ experiences/firewater/src/
 │   └── test-support.ts      # test-only builders and scripted play; never imported by production code
 ├── server/firewater.ts      # thin Experience adapter: injected scheduler and clock, loop, publishing
 ├── ui/
-│   ├── display.ts           # mount(); HUD, QR Code, overlays, interpolation buffer, sound button
+│   ├── display.ts           # mount(); HUD, QR Code, overlays, interpolation buffer, music and effects buttons
 │   ├── scene.ts             # pure: (level, state, time) → Scene
 │   ├── renderer.ts          # Renderer interface
 │   ├── canvas2d-renderer.ts # the only Renderer for now
-│   ├── sound-cues.ts        # pure: events and drawn frames → sound cues (§7, Sound)
-│   ├── sound-board.ts       # Web Audio synthesis of every cue; the big screen's sound button drives it
+│   ├── sound-cues.ts        # pure: events and drawn frames → sound cues, phase → music (§7, Sound)
+│   ├── sound-board.ts       # Web Audio synthesis of every cue and both music loops, in two channels
 │   ├── controller.ts        # mount(); phone screens (§7)
 │   ├── input-sender.ts      # button sending (§4)
 │   ├── text.ts              # level titles and m:ss times shared by both screens
@@ -648,7 +661,8 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
       and "At the level start" at its spawn, from the next respawn on; its list shows the choice in effect.
 - [ ] The big screen shows the level's title beside the timer during play.
 - [ ] The phone shows the role and the four controls in landscape, and vibrates on death.
-- [ ] Once its sound is turned on, the big screen plays the sounds of §7 (Sound); the phones stay silent.
+- [ ] Once its sound is turned on, the big screen plays the music and the sounds of §7 (Sound); the phones stay
+      silent. The music and the effects buttons each turn only their own sound off and on, and a reload keeps them.
 - [ ] A room with custom levels plays them after the ten built-in levels, as levels 11 to 15, under their names;
       a sixth custom level, a level that breaks a rule, or a Start level beyond the levels is refused at room
       creation.

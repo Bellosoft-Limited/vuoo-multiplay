@@ -1,5 +1,6 @@
 // Pure: what the big screen should sound like (GDD §7, "Sound"). Turns the game events and the drawn frames into
-// named cues; `sound-board.ts` plays them. No audio here, so every decision can be tested without a browser.
+// named cues, and the phase into a music loop; `sound-board.ts` plays them. No audio here, so every decision can be
+// tested without a browser.
 import type { ExperienceEvent } from '@vuoo/experience-sdk/client';
 
 import {
@@ -40,6 +41,18 @@ export const CUES = [
   'finished',
 ] as const;
 export type Cue = (typeof CUES)[number];
+
+/** The music loops: one while the players join, one while they play. */
+export type MusicMode = 'lobby' | 'level' | 'none';
+
+/**
+ * The music of a phase: the lobby's loop while the players join, the level's while they play, and none in the 3-2-1, a
+ * pause or a result, so the beeps and fanfares stand alone.
+ */
+export function musicFor(phase: Phase | undefined): MusicMode {
+  if (phase === 'lobby') return 'lobby';
+  return phase === 'playing' ? 'level' : 'none';
+}
 
 /** The clock ticks on each second the timer shows from this many seconds left down to 1. */
 export const TICK_FROM_S = 10;
