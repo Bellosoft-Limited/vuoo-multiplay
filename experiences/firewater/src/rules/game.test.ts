@@ -15,12 +15,12 @@ import {
   createGame,
   dropParticipant,
   leaveParticipant,
-  nextLevel,
   pauseLevel,
   playLevel,
-  previousLevel,
   publicStateOf,
   restartLevel,
+  setHearts,
+  setTimeLimit,
   resumeLevel,
   seatOf,
   startLevel,
@@ -29,7 +29,7 @@ import {
   type GameEvent,
   type GameSetup,
 } from './game.js';
-import { levelTimeLimitMs, validateLevel, type Level } from './level.js';
+import { validateLevel, type Level } from './level.js';
 import { BUILT_IN_LEVELS } from './levels/index.js';
 import { RESPAWN_STEPS } from './physics.js';
 import { spawnTopLeft, toWire } from './state.js';
@@ -119,6 +119,7 @@ describe('lobby and start', () => {
         levelIndex: 1,
         hearts: 4,
         timeLimitMs: 90_000,
+        timeChoice: '90',
       }),
     );
     expect(stepGame(game)).toEqual([]);
@@ -139,8 +140,8 @@ describe('lobby and start', () => {
         attempt: 0,
         tick: 0,
         countdownEndTick: null,
-        clockMs: levelTimeLimitMs(built),
-        timeLimitMs: levelTimeLimitMs(built),
+        clockMs: 180_000,
+        timeLimitMs: 180_000,
         roles: { fire: null, water: null },
         waitingFor: null,
         pausedByHost: false,
@@ -393,10 +394,7 @@ describe('clock and outcome', () => {
     });
   });
 
-  it("uses the level's own limit when the configuration sets none", () => {
-    const own = level({ timeLimitSeconds: 75 });
-    expect(newGame([own]).timeLimitMs).toBe(levelTimeLimitMs(own));
-    expect(newGame([own]).timeLimitMs).toBe(75_000);
+  it('gives every level 180 s until the host sets another limit', () => {
     expect(newGame([level()]).timeLimitMs).toBe(180_000);
   });
 
@@ -456,17 +454,13 @@ describe('clock and outcome', () => {
   });
 });
 
-describe('next level, restart and the clears', () => {
-  it('accepts Next level only after a clear, and finishes after the last level', () => {
+describe('playing on, restart and the clears', () => {
+  it('plays the next level after a clear with Play level, and finishes after the last level', () => {
     const game = newGame([instantClear(), instantClear()]);
-    expect(nextLevel(game)).toMatchObject({ ok: false });
     startLevel(game);
-    expect(nextLevel(game)).toMatchObject({ ok: false });
-    steps(game, COUNTDOWN_STEPS);
-    expect(nextLevel(game)).toMatchObject({ ok: false });
-    steps(game, 1);
+    steps(game, COUNTDOWN_STEPS + 1);
     expect(game.phase).toBe('cleared');
-    expect(nextLevel(game)).toEqual({
+    expect(playLevel(game, 1)).toEqual({
       ok: true,
       events: [
         { type: FIREWATER_EVENTS.levelStarted, payload: { levelIndex: 1, attempt: 1 } },
@@ -483,14 +477,12 @@ describe('next level, restart and the clears', () => {
         { levelIndex: 1, timeMs: 17 },
       ],
     });
-    expect(nextLevel(game)).toMatchObject({ ok: false });
   });
 
-  it('refuses Next level after a failure; only Restart level applies', () => {
+  it('restarts a failed level with Restart level', () => {
     const game = playing([waterPool(), level()], { hearts: 1 });
     walkToDeath(game, 'fire', { fire: BUTTONS.right });
     expect(game.phase).toBe('failed');
-    expect(nextLevel(game)).toMatchObject({ ok: false });
     expect(restartLevel(game)).toMatchObject({ ok: true });
     expect(publicStateOf(game)).toMatchObject({ phase: 'countdown', levelIndex: 0, attempt: 2 });
   });
@@ -556,7 +548,7 @@ describe('next level, restart and the clears', () => {
     steps(game, COUNTDOWN_STEPS);
     clearAfter(180);
     expect(game.clears).toEqual([{ levelIndex: 0, timeMs: 3000 }]);
-    nextLevel(game);
+    playLevel(game, 1);
     steps(game, COUNTDOWN_STEPS);
     clearAfter(60);
     expect(game.clears).toEqual([
@@ -636,22 +628,18 @@ describe('play level', () => {
     expect(game.levelIndex).toBe(0);
   });
 
-  it('plays the level before this one with Previous level, from any phase; the first level has none', () => {
+  it('plays an earlier level after the last one finished', () => {
     const game = playing([instantClear(), instantClear(), instantClear()]);
-    expect(previousLevel(game)).toMatchObject({ ok: false });
     expect(playLevel(game, 2)).toMatchObject({ ok: true });
     steps(game, COUNTDOWN_STEPS + 1);
     expect(game.phase).toBe('finished');
-    expect(previousLevel(game)).toMatchObject({ ok: true });
+    expect(playLevel(game, 1)).toMatchObject({ ok: true });
     expect(publicStateOf(game)).toMatchObject({
       phase: 'countdown',
       levelIndex: 1,
       levelNumber: 2,
       attempt: 1,
     });
-    expect(previousLevel(game)).toMatchObject({ ok: true });
-    expect(publicStateOf(game)).toMatchObject({ levelIndex: 0, levelNumber: 1 });
-    expect(previousLevel(game)).toMatchObject({ ok: false });
   });
 
   it('refuses a level outside the list', () => {
@@ -796,6 +784,50 @@ describe('seats', () => {
     connectParticipant(game, CAI);
     expect(restartLevel(game)).toMatchObject({ ok: true });
     expect(publicStateOf(game).roles.water).toEqual(online(CAI));
+  });
+});
+
+describe('hearts and time', () => {
+  it('sets the hearts of the next level set up; a level under way keeps its own', () => {
+    const game = playing([level(), level()]);
+    expect(setHearts(game, 5)).toEqual({ ok: true, events: [] });
+    expect(game.hearts).toEqual({ fire: 3, water: 3 });
+    expect(publicStateOf(game).heartsChoice).toBe('5');
+    restartLevel(game);
+    expect(game.hearts).toEqual({ fire: 5, water: 5 });
+    playLevel(game, 1);
+    expect(game.hearts).toEqual({ fire: 5, water: 5 });
+  });
+
+  it('sets the time limit of the next level set up; a level under way keeps its clock', () => {
+    const game = playing([level()], { timeLimitSeconds: 90 });
+    expect(publicStateOf(game).timeChoice).toBe('90');
+    expect(setTimeLimit(game, 120)).toEqual({ ok: true, events: [] });
+    expect(game.timeLimitMs).toBe(90_000);
+    expect(publicStateOf(game).timeChoice).toBe('120');
+    restartLevel(game);
+    expect(game.timeLimitMs).toBe(120_000);
+  });
+
+  it('applies both at once to the level waiting in the lobby', () => {
+    const game = newGame([level()]);
+    setHearts(game, 1);
+    setTimeLimit(game, 60);
+    expect(publicStateOf(game)).toMatchObject({
+      phase: 'lobby',
+      timeLimitMs: 60_000,
+      clockMs: 60_000,
+      characters: { fire: { hearts: 1 }, water: { hearts: 1 } },
+    });
+  });
+
+  it('refuses hearts and limits outside the bounds', () => {
+    const game = newGame([level()]);
+    for (const hearts of [0, 6, 2.5]) expect(setHearts(game, hearts)).toMatchObject({ ok: false });
+    for (const seconds of [59, 601, 90.5]) {
+      expect(setTimeLimit(game, seconds)).toMatchObject({ ok: false });
+    }
+    expect(publicStateOf(game)).toMatchObject({ heartsChoice: '3', timeChoice: '180' });
   });
 });
 

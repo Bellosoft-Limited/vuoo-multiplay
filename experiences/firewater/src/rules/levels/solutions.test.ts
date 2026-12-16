@@ -575,8 +575,8 @@ const PLANS: Record<(typeof BUILT_IN_LEVEL_IDS)[number], Plan> = {
 
   // The finale, one floor at a time. The ferry: Water holds the button, Fire's lever on the far bank brings Water over.
   // The airlock: Water holds it for Fire. The counterweight: Fire's lever brings the east lift down for Water and
-  // sends it back up; Water holds the top button while the west lift brings Fire up. The vault: Water holds it open,
-  // Fire's lever inside keeps it open.
+  // sends it back up; Water holds the top button while the west lift brings Fire up. The vault: Water holds it open
+  // for Fire, then runs under the gate before it closes.
   'grand-finale': {
     fire: [
       goTo(6.5), // through the lava (gem [6, 15])
@@ -607,9 +607,7 @@ const PLANS: Record<(typeof BUILT_IN_LEVEL_IDS)[number], Plan> = {
       jumpTo(12.5),
       jumpTo(15.5), // gem [14, 2]
       waitUntil((game) => moverAt(4, 'from')(game) && moverAt(5, 'to')(game)), // Water holds the vault open
-      goTo(25.5), // into the vault, at its lever
-      pull(),
-      goTo(27.5), // Fire's door
+      goTo(27.5), // through the vault to Fire's door
     ],
     water: [
       leap(5.4, 9.6), // over the lava
@@ -637,8 +635,8 @@ const PLANS: Record<(typeof BUILT_IN_LEVEL_IDS)[number], Plan> = {
       goTo(19.5), // off the button: the east lift comes back up
       waitUntil(moverAt(4, 'from')),
       goTo(23.5), // onto the vault button
-      waitUntil(deviceOn(6)), // Fire pulls the vault lever
-      goTo(29.5), // gem [26, 5], Water's door
+      waitUntil((game) => centreX(game, 'fire') > 25), // Fire is through
+      goTo(29.5), // off the button and under the closing gate (gem [26, 5]) to Water's door
     ],
   },
 };

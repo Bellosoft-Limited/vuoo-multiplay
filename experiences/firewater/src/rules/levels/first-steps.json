@@ -63,6 +63,5 @@
     }
   ],
   "devices": [],
-  "movers": [],
-  "timeLimitSeconds": 180
+  "movers": []
 }

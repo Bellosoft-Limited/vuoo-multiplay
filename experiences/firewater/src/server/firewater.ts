@@ -17,13 +17,15 @@ import {
 } from '@vuoo/experience-sdk';
 
 import {
+  DEFAULT_HEARTS,
   FIREWATER_COMMANDS,
   START_LEVELS,
-  startLevelIndex,
   TICKS_PER_SECOND,
   type FirewaterConfiguration,
+  type HeartsSetPayload,
   type InputSetPayload,
   type LevelPlayPayload,
+  type TimeSetPayload,
 } from '../contracts.js';
 import {
   applyInput,
@@ -33,14 +35,14 @@ import {
   isFirewaterEvent,
   isRunning,
   leaveParticipant,
-  nextLevel,
   pauseLevel,
   playLevel,
-  previousLevel,
   publicStateOf,
   restartLevel,
   resumeLevel,
   seatOf,
+  setHearts,
+  setTimeLimit,
   startLevel,
   stepGame,
   type ActionResult,
@@ -253,11 +255,10 @@ export function createFirewater(
       const { configuration } = received;
       game = createGame({
         levels: options.levels ?? levelSetOf(configuration),
-        startLevelIndex: startLevelIndex(configuration),
-        hearts: configuration.hearts,
-        ...(configuration.timeLimitSeconds === undefined
-          ? {}
-          : { timeLimitSeconds: configuration.timeLimitSeconds }),
+        // The room opens on the first level, with the default hearts and time limit; the host changes them
+        // in Game controls (GDD §3).
+        startLevelIndex: 0,
+        hearts: DEFAULT_HEARTS,
       });
       for (const participant of received.participants) connectParticipant(game, participant);
       return Promise.resolve();
@@ -281,19 +282,23 @@ export function createFirewater(
         }
         case FIREWATER_COMMANDS.levelStart:
           return apply(startLevel(currentGame()));
-        case FIREWATER_COMMANDS.levelNext:
-          return apply(nextLevel(currentGame()));
         case FIREWATER_COMMANDS.levelPause:
           return apply(pauseLevel(currentGame()));
         case FIREWATER_COMMANDS.levelResume:
           return apply(resumeLevel(currentGame()));
-        case FIREWATER_COMMANDS.levelPrevious:
-          return apply(previousLevel(currentGame()));
         case FIREWATER_COMMANDS.levelRestart:
           return apply(restartLevel(currentGame()));
         case FIREWATER_COMMANDS.levelPlay: {
           const { choice } = command.payload as LevelPlayPayload;
           return apply(playLevel(currentGame(), START_LEVELS.indexOf(choice)));
+        }
+        case FIREWATER_COMMANDS.heartsSet: {
+          const { choice } = command.payload as HeartsSetPayload;
+          return apply(setHearts(currentGame(), Number(choice)));
+        }
+        case FIREWATER_COMMANDS.timeSet: {
+          const { choice } = command.payload as TimeSetPayload;
+          return apply(setTimeLimit(currentGame(), Number(choice)));
         }
         default:
           throw new ExperienceError('INVALID_COMMAND', `unknown command ${command.type}`);

@@ -30,7 +30,6 @@ import {
   removeDevice,
   setLink,
   setMoverEnd,
-  setTimeLimit,
   toLevelsValue,
   updateMover,
   type Edit,
@@ -409,12 +408,11 @@ describe('platforms and gates', () => {
   });
 });
 
-describe('the time limit', () => {
-  it('sets a whole number of seconds or removes the level’s own limit', () => {
-    const level = setTimeLimit(blank(), 119.6);
-    expect(level.timeLimitSeconds).toBe(120);
-    expect('timeLimitSeconds' in setTimeLimit(level, undefined)).toBe(false);
-    expect('timeLimitSeconds' in setTimeLimit(level, Number.NaN)).toBe(false);
+describe('levels saved or exported with a time limit of their own', () => {
+  it('load without it: every level plays with the room’s limit', () => {
+    const old = { ...blank(), timeLimitSeconds: 120 };
+    expect(parseLevelsValue([old])).toEqual([blank()]);
+    expect(parseImportedLevels(old, () => 'x')).toEqual([blank()]);
   });
 });
 
@@ -464,14 +462,5 @@ describe('issues in words and on the board', () => {
       { x: 5, y: 0, w: 1, h: 1 },
       { x: GRID_W - 1, y: 9, w: 1, h: 1 },
     ]);
-  });
-
-  it('formats numbers in the form’s language', () => {
-    const level = { ...blank(), timeLimitSeconds: 5000 };
-    const issue = issueOf(level, 'TIME_LIMIT');
-    expect(issueText(t, 'en-GB', level, issue)).toBe('The time limit must be 60 to 600 seconds.');
-    const pt = createTestTranslator('pt-BR', catalogs);
-    expect(issueText(pt, 'pt-BR', level, issue)).toContain('600');
-    expect(issueBoxes(level, issue)).toEqual([]);
   });
 });

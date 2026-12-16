@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { SUBTILE, TICKS_PER_SECOND, type FirewaterPublicState } from '../contracts.js';
-import { levelTimeLimitMs } from '../rules/level.js';
 import { builtInLevel, lobbyPublicState } from '../rules/test-support.js';
 import { createStateBuffer, RENDER_DELAY_MS, viewOf } from './interpolation.js';
 
@@ -11,7 +10,7 @@ const base = lobbyPublicState({
   level,
   levelIndex: 1,
   hearts: 3,
-  timeLimitMs: levelTimeLimitMs(level),
+  timeLimitMs: 180_000,
 });
 
 /** A playing state at `tick`, with Fire at `x` tiles (`alive` and other overrides as given). */

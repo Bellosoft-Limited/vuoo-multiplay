@@ -100,11 +100,6 @@
       "id": "button-vault",
       "kind": "button",
       "at": [23, 5]
-    },
-    {
-      "id": "lever-vault",
-      "kind": "lever",
-      "at": [25, 5]
     }
   ],
   "movers": [
@@ -160,8 +155,7 @@
       "from": [24, 4],
       "to": [24, 2],
       "speed": 4,
-      "triggeredBy": ["button-vault", "lever-vault"]
+      "triggeredBy": ["button-vault"]
     }
-  ],
-  "timeLimitSeconds": 300
+  ]
 }

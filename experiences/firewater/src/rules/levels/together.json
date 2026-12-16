@@ -121,6 +121,5 @@
       "speed": 4,
       "triggeredBy": ["lever-vault"]
     }
-  ],
-  "timeLimitSeconds": 240
+  ]
 }

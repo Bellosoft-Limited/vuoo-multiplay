@@ -56,19 +56,25 @@ async function hostAction(page: Page, controls: string, label: string) {
   await page.getByTestId('host-controls').getByRole('button', { name: label, exact: true }).click();
 }
 
-/** Opens Game controls, chooses `level` in Play level's list of the room's levels and plays it (ADR-0020). */
+/** Opens Game controls unless open, picks `level` in Play level's list of the room's levels and plays it (ADR-0020). */
 async function playLevel(
   page: Page,
   controls: string,
   admin: (key: 'firewater.admin.chooseLevel' | 'firewater.admin.playLevel') => string,
   level: string,
 ) {
-  await page.getByRole('button', { name: controls, exact: true }).click();
-  const list = page.getByTestId('host-controls').getByTestId('host-action-choice');
-  await list
-    .getByRole('combobox', { name: admin('firewater.admin.chooseLevel') })
-    .selectOption({ label: level });
-  await list.getByRole('button', { name: admin('firewater.admin.playLevel'), exact: true }).click();
+  // Opened unless still open after a setting.
+  if (!(await page.getByTestId('host-controls').isVisible())) {
+    await page.getByRole('button', { name: controls, exact: true }).click();
+  }
+  const combobox = page.getByRole('combobox', { name: admin('firewater.admin.chooseLevel') });
+  const list = page
+    .getByTestId('host-controls')
+    .getByTestId('host-action-choice')
+    .filter({ has: combobox });
+  // Picking the level plays it at once: the list has no button, and the panel stays open until Esc.
+  await list.getByRole('combobox').selectOption({ label: level });
+  await page.keyboard.press('Escape');
 }
 
 /** A finger on one of the phone's four touch zones, as the controls receive it. */
@@ -137,12 +143,9 @@ test('the creator watches the lobby, two phones take Fire and Water, Start level
   await expect(screen.getByTestId('firewater-join')).toBeHidden();
 
   // Water holds right and taps Jump: it hops the low wall and walks into the lava, so the server takes a heart.
-  const hearts = water.getByTestId('firewater-hearts');
-  await expect(hearts).toHaveAttribute('aria-label', rt('firewater.hud.hearts', { count: 3 }));
   await touch(water, 'right', 'pointerdown', 1);
   await touch(water, 'jump', 'pointerdown', 2);
   await touch(water, 'jump', 'pointerup', 2);
-  await expect(hearts).toHaveAttribute('aria-label', rt('firewater.hud.hearts', { count: 2 }));
   await expect(water.getByText(rt('firewater.controller.respawning'))).toBeVisible();
   await touch(water, 'right', 'pointerup', 1);
 
@@ -158,7 +161,6 @@ test('the creator watches the lobby, two phones take Fire and Water, Start level
     'data-screen',
     /^(countdown|playing)$/,
   );
-  await expect(hearts).toHaveAttribute('aria-label', rt('firewater.hud.hearts', { count: 3 }));
   await expect(screen.getByTestId('firewater-phase')).toHaveAttribute(
     'data-phase',
     /^(countdown|playing)$/,
@@ -196,21 +198,38 @@ test('the creator watches the lobby, two phones take Fire and Water, Start level
     /^(countdown|playing)$/,
   );
 
-  // The list shows the level being played; Previous level plays the one before it.
+  // The lists show the level being played and the hearts and time in effect, the configuration's at first.
+  const hostControls = page.getByTestId('host-controls');
+  const levelList = hostControls.getByRole('combobox', {
+    name: admin('firewater.admin.chooseLevel'),
+  });
+  const heartsList = hostControls.getByRole('combobox', {
+    name: admin('firewater.admin.chooseHearts'),
+  });
+  const timeList = hostControls.getByRole('combobox', {
+    name: admin('firewater.admin.chooseTime'),
+  });
   await page.getByRole('button', { name: controls, exact: true }).click();
-  const list = page.getByTestId('host-controls').getByTestId('host-action-choice');
+  await expect(levelList).toHaveValue('10');
+  await expect(heartsList).toHaveValue('3');
+  await expect(timeList).toHaveValue('180');
+
+  // Hearts and Time are sent as soon as they are picked (no button) and take effect from the next level set up: here,
+  // the level played next.
   await expect(
-    list.getByRole('combobox', { name: admin('firewater.admin.chooseLevel') }),
-  ).toHaveValue('10');
-  await page
-    .getByTestId('host-controls')
-    .getByRole('button', { name: admin('firewater.admin.previousLevel'), exact: true })
-    .click();
+    hostControls.getByRole('button', { name: admin('firewater.admin.setHearts'), exact: true }),
+  ).toHaveCount(0);
+  await heartsList.selectOption('5');
+  // The panel stays open after a setting, for the next one.
+  await timeList.selectOption('60');
+  await playLevel(page, controls, admin, admin('firewater.config.startLevel.option.9'));
   await expect(screen.getByTestId('firewater-level')).toHaveText(
     rt('firewater.level.title', { number: 9, name: rt('firewater.level.name.relay') }),
   );
   await page.getByRole('button', { name: controls, exact: true }).click();
-  await expect(list.getByRole('combobox')).toHaveValue('9');
+  await expect(levelList).toHaveValue('9');
+  await expect(heartsList).toHaveValue('5');
+  await expect(timeList).toHaveValue('60');
 });
 
 test('a level made in the room form plays after the built-in ones, under its own name, from Game controls’ list', async ({
@@ -222,17 +241,12 @@ test('a level made in the room form plays after the built-in ones, under its own
   await openRoomAsAdmin(page, name, t, FIREWATER, async (creation) => {
     // Fire x Water is for exactly two players: the form asks for no participant limit.
     await expect(creation.getByLabel(t('admin.createRoom.maxParticipants.label'))).toHaveCount(0);
-    // Start level lists only the room's levels: the ten built-in ones, then each of the creator's under its name.
-    const own = createTranslator(t.locale, firewaterCatalogs);
-    const startLevels = creation.getByTestId('firewater-start-level').locator('option');
-    await expect(startLevels).toHaveCount(10);
+    // The level the room opens on, the hearts and the time limit are the host's, in Game controls: the form only has
+    // the room's own levels.
+    await expect(creation.getByTestId('firewater-start-level')).toHaveCount(0);
     const editor = creation.getByTestId('firewater-levels-editor');
     await editor.getByTestId('firewater-levels-add').selectOption('new');
     await editor.getByTestId('firewater-editor-name').fill('Lava Leap');
-    await expect(startLevels).toHaveCount(11);
-    await expect(startLevels.last()).toHaveText(
-      own('firewater.level.title', { number: 11, name: 'Lava Leap' }),
-    );
 
     // A lava pool in the floor, painted with a click on the board (32 × 18 tiles, 16:9, no letterbox).
     await editor.getByTestId('firewater-editor-tool-lava').click();

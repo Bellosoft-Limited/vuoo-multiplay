@@ -2,6 +2,7 @@
 // server. A room never refers to them: the editor copies a saved level into the field when it is added. An unreadable
 // or tampered store reads as empty, and entries that do not parse are skipped.
 import { customLevelSchema, levelNameSchema, type CustomLevel } from '../contracts.js';
+import { withoutOwnTime } from './level-editor-model.js';
 
 /** The local storage key: one JSON array for every saved level. */
 export const SAVED_LEVELS_KEY = 'firewater.savedLevels';
@@ -41,7 +42,7 @@ export function parseSavedLevels(raw: string | null): CustomLevel[] {
   if (!Array.isArray(value)) return [];
   const levels: CustomLevel[] = [];
   for (const entry of value.slice(0, MAX_SAVED_LEVELS) as unknown[]) {
-    const parsed = customLevelSchema.safeParse(entry);
+    const parsed = customLevelSchema.safeParse(withoutOwnTime(entry));
     if (!parsed.success || levels.some((level) => level.name === parsed.data.name)) continue;
     levels.push(parsed.data);
   }

@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { catalogs } from '../catalogs.js';
 import type { FirewaterPublicState } from '../contracts.js';
-import { levelTimeLimitMs } from '../rules/level.js';
 import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
 import { builtInLevel, lobbyPublicState } from '../rules/test-support.js';
 import { mount, mountFirewaterDisplay } from './display.js';
@@ -33,7 +32,7 @@ function lobby(levelIndex = 1, roles: FirewaterPublicState['roles'] = ROLES): Fi
     level,
     levelIndex,
     hearts: 3,
-    timeLimitMs: levelTimeLimitMs(level),
+    timeLimitMs: 180_000,
     roles,
   });
 }
@@ -61,7 +60,7 @@ function harness(
     experienceKey: 'vuoo.firewater',
     locale,
     t: createTestTranslator(locale, catalogs),
-    configuration: { startLevel: '2', hearts: 3 },
+    configuration: {},
     viewer: { participantId: null, isHost: false },
     join: options.join === undefined ? JOIN : options.join,
     getSnapshot: () => snapshot,

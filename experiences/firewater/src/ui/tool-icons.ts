@@ -84,7 +84,6 @@ const door = (element: Element): IconSpec => ({
         water: { open: true, collected: 0, openedAt: null },
       },
       0,
-      () => '',
     ).filter((shape) => shape.tag?.startsWith(`door:${element}:`) === true),
 });
 
@@ -338,6 +337,85 @@ export function expandIconScene(expanded: boolean): Scene {
   return sceneOf(
     { frame: frame(X + 1, Y + 1, 2.2), piece: () => corners(expanded) },
     `tool-icon:${name}`,
+  );
+}
+
+/** The buttons of the Edit group that act on the levels rather than the board. */
+export type LevelAction = 'export' | 'save' | 'forget';
+
+/** Export: an arrow down into a tray. Save: a floppy disk. Delete from the browser: a red bin. */
+function actionShapes(action: LevelAction): Shape[] {
+  const [cx, cy] = [X + 1, Y + 1];
+  const white = { color: '#ffffff', width: 0.12, cap: 'round' as const };
+  const red = { ...white, color: '#ff4d3a' };
+  const lines: Shape[] =
+    action === 'export'
+      ? [
+          line([cx, cy - 0.6, cx, cy + 0.2], white),
+          line([cx - 0.3, cy - 0.1, cx, cy + 0.2, cx + 0.3, cy - 0.1], white),
+          line(
+            [cx - 0.6, cy + 0.15, cx - 0.6, cy + 0.55, cx + 0.6, cy + 0.55, cx + 0.6, cy + 0.15],
+            white,
+          ),
+        ]
+      : action === 'save'
+        ? [
+            line(
+              [
+                cx - 0.55,
+                cy - 0.55,
+                cx + 0.35,
+                cy - 0.55,
+                cx + 0.55,
+                cy - 0.35,
+                cx + 0.55,
+                cy + 0.55,
+                cx - 0.55,
+                cy + 0.55,
+                cx - 0.55,
+                cy - 0.55,
+              ],
+              white,
+            ),
+            line(
+              [cx - 0.3, cy - 0.55, cx - 0.3, cy - 0.2, cx + 0.25, cy - 0.2, cx + 0.25, cy - 0.55],
+              white,
+            ),
+            line(
+              [cx - 0.3, cy + 0.55, cx - 0.3, cy + 0.15, cx + 0.3, cy + 0.15, cx + 0.3, cy + 0.55],
+              white,
+            ),
+          ]
+        : [
+            line([cx - 0.6, cy - 0.4, cx + 0.6, cy - 0.4], red),
+            line(
+              [cx - 0.2, cy - 0.4, cx - 0.2, cy - 0.6, cx + 0.2, cy - 0.6, cx + 0.2, cy - 0.4],
+              red,
+            ),
+            line(
+              [
+                cx - 0.45,
+                cy - 0.25,
+                cx - 0.35,
+                cy + 0.6,
+                cx + 0.35,
+                cy + 0.6,
+                cx + 0.45,
+                cy - 0.25,
+              ],
+              red,
+            ),
+            line([cx - 0.12, cy - 0.1, cx - 0.1, cy + 0.4], red),
+            line([cx + 0.12, cy - 0.1, cx + 0.1, cy + 0.4], red),
+          ];
+  return [group(0, 0, lines, { tag: `icon:${action}` })];
+}
+
+/** The icon of a level action of the Edit group (`LevelAction`). */
+export function levelActionIconScene(action: LevelAction): Scene {
+  return sceneOf(
+    { frame: frame(X + 1, Y + 1, 2.2), piece: () => actionShapes(action) },
+    `tool-icon:${action}`,
   );
 }
 

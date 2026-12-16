@@ -97,12 +97,23 @@ export const NEW_MOVER_SPEED = 2;
 // ---------------------------------------------------------------------------------------------------------------
 // The field value.
 
+/**
+ * A stored or imported level as the format has it now: a level's own time limit is dropped, since every level plays
+ * with the room's (Set time).
+ */
+export function withoutOwnTime(entry: unknown): unknown {
+  if (typeof entry !== 'object' || entry === null || !('timeLimitSeconds' in entry)) return entry;
+  const rest: Record<string, unknown> = { ...(entry as Record<string, unknown>) };
+  delete rest.timeLimitSeconds;
+  return rest;
+}
+
 /** The levels in the field value; entries that are not a level (pasted by hand) are left out. */
 export function parseLevelsValue(value: unknown): CustomLevel[] {
   if (!Array.isArray(value)) return [];
   const levels: CustomLevel[] = [];
   for (const entry of value.slice(0, CUSTOM_LEVELS.max) as unknown[]) {
-    const parsed = customLevelSchema.safeParse(entry);
+    const parsed = customLevelSchema.safeParse(withoutOwnTime(entry));
     if (parsed.success) levels.push(parsed.data);
   }
   return levels;
@@ -129,7 +140,7 @@ export function parseImportedLevels(value: unknown, name: (n: number) => string)
   for (const entry of entries.slice(0, 50)) {
     if (typeof entry !== 'object' || entry === null) continue;
     const named = 'name' in entry ? entry : { ...entry, name: name(levels.length + 1) };
-    const parsed = customLevelSchema.safeParse(named);
+    const parsed = customLevelSchema.safeParse(withoutOwnTime(named));
     if (parsed.success) levels.push(parsed.data);
   }
   return levels;
@@ -556,15 +567,6 @@ export function setLink(
   };
 }
 
-/** Sets the level's own time limit; `undefined` removes it (the room's limit, else 180 s, applies). */
-export function setTimeLimit(level: CustomLevel, seconds: number | undefined): CustomLevel {
-  const next: CustomLevel = { ...level };
-  delete next.timeLimitSeconds;
-  return seconds === undefined || !Number.isFinite(seconds)
-    ? next
-    : { ...next, timeLimitSeconds: Math.round(seconds) };
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Words: a piece's label and a broken rule, in the creator's language.
 
@@ -632,7 +634,6 @@ const ISSUE_KEYS: Readonly<Record<LevelIssue['code'], FirewaterKey>> = {
   MOVER_LEAVES_GRID: 'firewater.editor.issue.moverLeavesGrid',
   MOVER_SPEED: 'firewater.editor.issue.moverSpeed',
   MOVER_TRIGGER: 'firewater.editor.issue.moverTrigger',
-  TIME_LIMIT: 'firewater.editor.issue.timeLimit',
 };
 
 /** A broken rule of the level in the creator's language, naming the piece it is about. */

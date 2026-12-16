@@ -163,8 +163,6 @@ describe('GET /api/v1/admin/rooms/:roomId/host-actions (ADR-0020)', () => {
         name: 'Fire x Water A',
         experienceKey: 'vuoo.firewater',
         experienceConfig: {
-          startLevel: '1',
-          hearts: 3,
           customLevels: [{ ...structuredClone(BUILT_IN_LEVELS[0]), id: 'mine', name: 'Lava Leap' }],
         },
       }),
@@ -179,13 +177,17 @@ describe('GET /api/v1/admin/rooms/:roomId/host-actions (ADR-0020)', () => {
       'firewater.level.start',
       'firewater.level.pause',
       'firewater.level.resume',
-      'firewater.level.previous',
-      'firewater.level.next',
       'firewater.level.restart',
       'firewater.level.play',
+      'firewater.hearts.set',
+      'firewater.time.set',
     ]);
-    const play = hostActions.at(-1);
-    expect(play?.choice).toEqual({ label: 'firewater.admin.chooseLevel', current: 'levelNumber' });
+    const play = hostActions.find((action) => action.command === 'firewater.level.play');
+    expect(play?.choice).toEqual({
+      label: 'firewater.admin.chooseLevel',
+      current: 'levelNumber',
+      immediate: true,
+    });
     expect(play?.options?.map((option) => option.value)).toEqual(
       Array.from({ length: 11 }, (_, index) => String(index + 1)),
     );

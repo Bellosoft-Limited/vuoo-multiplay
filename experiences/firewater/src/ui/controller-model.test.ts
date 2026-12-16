@@ -2,7 +2,6 @@ import type { ExperienceUiSnapshot, ExperienceUiViewer } from '@vuoo/experience-
 import { describe, expect, it } from 'vitest';
 
 import { BUTTONS, type FirewaterPrivateState, type FirewaterPublicState } from '../contracts.js';
-import { levelTimeLimitMs } from '../rules/level.js';
 import { privateStateOf } from '../rules/state.js';
 import { builtInLevel, lobbyPublicState } from '../rules/test-support.js';
 import { maskOf, phoneViewOf } from './controller-model.js';
@@ -20,7 +19,7 @@ function state(overrides: Partial<FirewaterPublicState> = {}): FirewaterPublicSt
       level,
       levelIndex: 0,
       hearts: 3,
-      timeLimitMs: levelTimeLimitMs(level),
+      timeLimitMs: 180_000,
       roles: ROLES,
     }),
     ...overrides,
@@ -45,7 +44,7 @@ const view = (
   shared: FirewaterPublicState | null,
   own?: FirewaterPrivateState | null,
   viewer: ExperienceUiViewer = ANA,
-) => phoneViewOf(snapshot(shared, own), viewer, { startLevel: '1', hearts: 3 });
+) => phoneViewOf(snapshot(shared, own), viewer);
 
 describe('phone model', () => {
   it('waits for the state, and for the player’s own state', () => {
@@ -88,14 +87,14 @@ describe('phone model', () => {
     expect(view(state({ phase: 'paused' })).controlsLive).toBe(true);
     expect(view(state({ phase: 'cleared' })).controlsLive).toBe(false);
     const shared = state({ phase: 'playing' });
-    const reconnecting = phoneViewOf(snapshot(shared, undefined, 'reconnecting'), ANA, undefined);
+    const reconnecting = phoneViewOf(snapshot(shared, undefined, 'reconnecting'), ANA);
     expect(reconnecting).toMatchObject({ controlsLive: false, reconnecting: true });
   });
 
   it('keeps the controls off while the experience is not running: every send would be refused', () => {
     const shared = state({ phase: 'playing' });
     for (const instanceStatus of ['NOT_STARTED', 'STOPPED'] as const) {
-      const stopped = phoneViewOf({ ...snapshot(shared), instanceStatus }, ANA, undefined);
+      const stopped = phoneViewOf({ ...snapshot(shared), instanceStatus }, ANA);
       expect(stopped, instanceStatus).toMatchObject({ screen: 'playing', controlsLive: false });
     }
   });

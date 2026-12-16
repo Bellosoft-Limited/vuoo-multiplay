@@ -48,6 +48,8 @@ export interface ViewState {
   readonly goTick: number | null;
   readonly clockMs: number;
   readonly timeLimitMs: number;
+  /** Heart slots each character has in this level. */
+  readonly maxHearts: number;
   readonly roles: FirewaterPublicState['roles'];
   readonly characters: Readonly<Record<Element, ViewCharacter>>;
   readonly devices: readonly boolean[];
@@ -92,6 +94,7 @@ export function viewOf(
     goTick,
     clockMs: state.clockMs,
     timeLimitMs: state.timeLimitMs,
+    maxHearts: state.maxHearts,
     roles: state.roles,
     characters: {
       fire: characterOf(state.characters.fire),

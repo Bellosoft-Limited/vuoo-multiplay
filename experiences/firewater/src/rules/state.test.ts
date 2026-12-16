@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { firewaterPrivateStateSchema, SUBTILE, type FirewaterPublicState } from '../contracts.js';
-import { gemTotals, levelTimeLimitMs } from './level.js';
+import { gemTotals } from './level.js';
 import { privateStateOf, spawnTopLeft, stepsToMs, toWire, totalClearTimeMs } from './state.js';
 import { builtInLevel, lobbyPublicState } from './test-support.js';
 
@@ -11,7 +11,7 @@ const lobbyOf = (levelIndex: number): FirewaterPublicState => {
     level,
     levelIndex,
     hearts: 3,
-    timeLimitMs: levelTimeLimitMs(level),
+    timeLimitMs: 180_000,
   });
 };
 

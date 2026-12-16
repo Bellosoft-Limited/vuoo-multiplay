@@ -7,7 +7,6 @@ import {
   LEVEL_ISSUE_CODES,
   GRID_W,
   levelSchema,
-  levelTimeLimitMs,
   moverPathBox,
   openBorderCells,
   poolAt,
@@ -58,7 +57,6 @@ function baseLevel(): Level {
         triggeredBy: ['lever1', 'button1'],
       },
     ],
-    timeLimitSeconds: 120,
   };
 }
 
@@ -543,27 +541,6 @@ describe('validateLevel', () => {
       expect(validateLevel(withMover({ speed: 8 }))).toEqual([]);
     });
   });
-
-  describe('time limit: 60–600 s when present', () => {
-    it('accepts no limit and both ends of the range', () => {
-      const noLimit = baseLevel();
-      delete noLimit.timeLimitSeconds;
-      expect(validateLevel(noLimit)).toEqual([]);
-      expect(validateLevel({ ...baseLevel(), timeLimitSeconds: 60 })).toEqual([]);
-      expect(validateLevel({ ...baseLevel(), timeLimitSeconds: 600 })).toEqual([]);
-    });
-
-    it('refuses a limit outside the range', () => {
-      for (const timeLimitSeconds of [59, 601]) {
-        expect(validateLevel({ ...baseLevel(), timeLimitSeconds })).toEqual([
-          expect.objectContaining({
-            path: ['timeLimitSeconds'],
-            message: 'time limit must be 60 to 600 seconds',
-          }),
-        ]);
-      }
-    });
-  });
 });
 
 describe('levelSchema', () => {
@@ -572,19 +549,9 @@ describe('levelSchema', () => {
     expect(refused({ ...baseLevel(), name: 'Level one' })).toBe(true);
     expect(refused({ ...baseLevel(), gems: [{ element: 'earth', at: [6, 14] }] })).toBe(true);
     expect(refused({ ...baseLevel(), id: 'Has Spaces' })).toBe(true);
+    // A level has no time limit of its own: the room's applies (Set time).
+    expect(refused({ ...baseLevel(), timeLimitSeconds: 120 })).toBe(true);
     expect(refused(null)).toBe(true);
-  });
-
-  it('leaves the ranges to validateLevel, which reports them in words', () => {
-    const level = levelSchema.parse({ ...baseLevel(), timeLimitSeconds: 30 });
-    expect(validateLevel(level)).toEqual([
-      {
-        path: ['timeLimitSeconds'],
-        code: 'TIME_LIMIT',
-        params: { min: 60, max: 600 },
-        message: 'time limit must be 60 to 600 seconds',
-      },
-    ]);
   });
 });
 
@@ -637,11 +604,5 @@ describe('level helpers', () => {
       w: 8,
       h: 2,
     });
-  });
-
-  it('take the time limit from the configuration, then the level, then 180 s', () => {
-    expect(levelTimeLimitMs({ timeLimitSeconds: 120 }, 90)).toBe(90_000);
-    expect(levelTimeLimitMs({ timeLimitSeconds: 120 })).toBe(120_000);
-    expect(levelTimeLimitMs({})).toBe(180_000);
   });
 });

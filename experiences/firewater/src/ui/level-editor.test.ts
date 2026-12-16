@@ -17,7 +17,7 @@ const t = createTestTranslator('en-GB', catalogs);
 
 function harness(options: { value?: unknown; values?: ConfigEditorValues; locale?: Locale } = {}) {
   const locale = options.locale ?? 'en-GB';
-  let values: ConfigEditorValues = options.values ?? { startLevel: '1' };
+  let values: ConfigEditorValues = options.values ?? {};
   const listeners = new Set<() => void>();
   const changes: unknown[] = [];
   const context: ConfigEditorContext = {
@@ -150,29 +150,17 @@ describe('level editor', () => {
     expect(h.changes).toEqual([]);
   });
 
-  it('explains that the room’s own levels play after the built-in ones, and checks Start level against them', () => {
-    const h = harness({ values: { startLevel: '12' } });
+  it('explains that the room’s own levels play after the built-in ones, numbering them from 11', () => {
+    const h = harness();
     mount(h);
     expect(text('firewater-levels-intro')).toBe(t('firewater.editor.intro'));
     expect(q('firewater-editor-board').hidden).toBe(true);
-    expect(text('firewater-levels-summary')).toContain(
-      t('firewater.editor.startBeyond', { start: 12, count: 10 }),
-    );
     add('new');
     expect(h.last()?.map((level) => level.name)).toEqual(['My level 1']);
     expect(text('firewater-levels-row-0')).toContain(t('firewater.level.number', { number: 11 }));
-    expect(text('firewater-levels-summary')).toContain(
-      t('firewater.editor.startBeyond', { start: 12, count: 11 }),
-    );
-    add('new');
-    expect(q('firewater-levels-summary').dataset.valid).toBe('true');
-    h.setValues({ startLevel: '13' });
-    expect(text('firewater-levels-summary')).toContain(
-      t('firewater.editor.startBeyond', { start: 13, count: 12 }),
-    );
   });
 
-  it('shows no checks while the room has only the built-in levels and starts on one of them', () => {
+  it('shows no checks while the room has only the built-in levels', () => {
     const h = harness();
     mount(h);
     expect(q('firewater-levels-summary').hidden).toBe(true);
@@ -192,10 +180,10 @@ describe('level editor', () => {
       const h = harness({ value: [blankLevel('custom-1', 'One'), blankLevel('custom-2', 'Two')] });
       mount(h, fake.renderer);
       const icons = () => fake.scenes.filter((scene) => scene.width < GRID_W);
-      // One per tool, and Enlarge's.
-      expect(icons()).toHaveLength(TOOLS.length + 1);
+      // One per tool, Enlarge's, and Export's, Save's and Delete's.
+      expect(icons()).toHaveLength(TOOLS.length + 4);
       q('firewater-levels-select-1').click();
-      expect(icons()).toHaveLength(TOOLS.length + 1);
+      expect(icons()).toHaveLength(TOOLS.length + 4);
       // The panel's links show each piece in its colours.
       tool('lever');
       clickCell([6, 15]);
@@ -388,7 +376,17 @@ describe('level editor', () => {
       'firewater-editor-tool-select',
       'firewater-editor-tool-remove',
       'firewater-editor-expand',
+      'firewater-levels-export',
+      'firewater-levels-save',
+      'firewater-levels-forget',
     ]);
+    // Export, Save and Delete show their icon above their name, as the tools do.
+    for (const action of ['export', 'save', 'forget']) {
+      expect(
+        q(`firewater-levels-${action}`).querySelector(`[data-icon="${action}"]`),
+      ).not.toBeNull();
+    }
+    expect(q('firewater-levels-forget').textContent).toBe(t('firewater.editor.forgetShort'));
     expect(expand.querySelector('[data-icon="expand"]')?.getAttribute('aria-hidden')).toBe('true');
     expect(expand.textContent).toBe(t('firewater.editor.enlarge'));
     expect(expand.getAttribute('aria-pressed')).toBe('false');
@@ -484,7 +482,6 @@ describe('level editor', () => {
     for (let n = 0; n < CUSTOM_LEVELS.max; n += 1) add('new');
     expect(h.last()).toHaveLength(CUSTOM_LEVELS.max);
     expect((q('firewater-levels-add') as HTMLSelectElement).disabled).toBe(true);
-    expect((q('firewater-levels-import') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('saves a level in the browser, adds it again from there and deletes it', () => {
@@ -515,7 +512,19 @@ describe('level editor', () => {
     expect(exported?.[0]).toBe('fire-x-water-levels.json');
     expect(JSON.parse(exported?.[1] ?? '')).toEqual(h.context.value);
 
+    // Importing is an entry of the add list: picking it opens the file picker, and the list goes back to its prompt.
     const input = q('firewater-levels-file') as HTMLInputElement;
+    let opened = 0;
+    input.addEventListener('click', () => {
+      opened += 1;
+    });
+    const addList = q('firewater-levels-add') as HTMLSelectElement;
+    expect([...addList.options].map((option) => option.value)).toContain('import');
+    add('import');
+    expect(opened).toBe(1);
+    expect(addList.value).toBe('');
+    expect(h.last()).toBeUndefined();
+
     const choose = async (body: string) => {
       Object.defineProperty(input, 'files', {
         configurable: true,

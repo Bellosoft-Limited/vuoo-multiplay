@@ -89,7 +89,10 @@ const host = (type: string) => command(type, { role: 'host' });
 /** Play level with `level` chosen in its list, as the room settings and Game controls send it. */
 const play = (level: string) =>
   command(FIREWATER_COMMANDS.levelPlay, { role: 'host' }, { choice: level });
-const previous = () => command(FIREWATER_COMMANDS.levelPrevious, { role: 'host' }, {});
+/** Hearts or Time with `choice` picked in its list. */
+const hearts = (choice: string) =>
+  command(FIREWATER_COMMANDS.heartsSet, { role: 'host' }, { choice });
+const time = (choice: string) => command(FIREWATER_COMMANDS.timeSet, { role: 'host' }, { choice });
 const input = (participantId: string, buttons: number, seq: number) =>
   command(FIREWATER_COMMANDS.inputSet, { role: 'participant', participantId }, { buttons, seq });
 
@@ -126,11 +129,7 @@ async function running(
       },
     },
   });
-  const configuration: FirewaterConfiguration = {
-    startLevel: '1',
-    hearts: 3,
-    ...options.configuration,
-  };
+  const configuration: FirewaterConfiguration = { ...options.configuration };
   const { context, recorded } = createTestContext({
     configuration,
     participants: options.participants ?? [],
@@ -210,16 +209,17 @@ describe('Fire x Water server: seats', () => {
     expect(privateOf(cai.participantId)?.role).toBe('water');
   });
 
-  it('opens on the configured level with its hearts and time limit', async () => {
-    const { state } = await running({
-      configuration: { startLevel: '3', hearts: 5, timeLimitSeconds: 60 },
-    });
+  it("opens on the first level with 3 hearts and the level's own time limit", async () => {
+    const { state } = await running({ levels: 'configuration' });
     expect(state()).toMatchObject({
       phase: 'lobby',
-      levelIndex: 2,
-      clockMs: 60_000,
-      timeLimitMs: 60_000,
-      characters: { fire: { hearts: 5 }, water: { hearts: 5 } },
+      levelIndex: 0,
+      clockMs: 180_000,
+      timeLimitMs: 180_000,
+      maxHearts: 3,
+      heartsChoice: '3',
+      timeChoice: '180',
+      characters: { fire: { hearts: 3 }, water: { hearts: 3 } },
     });
   });
 });
@@ -229,9 +229,6 @@ describe('Fire x Water server: commands', () => {
     const { game } = await running({ participants: [ana, bia, cai] });
     const refused = { code: 'COMMAND_NOT_ALLOWED' };
     await expect(game.handleCommand(input(ana.participantId, 1, 1))).rejects.toMatchObject(refused);
-    await expect(game.handleCommand(host(FIREWATER_COMMANDS.levelNext))).rejects.toMatchObject(
-      refused,
-    );
     await expect(game.handleCommand(host(FIREWATER_COMMANDS.levelRestart))).rejects.toMatchObject(
       refused,
     );
@@ -239,9 +236,6 @@ describe('Fire x Water server: commands', () => {
     await expect(game.handleCommand(input(ana.participantId, 1, 2))).resolves.toBeUndefined();
     await expect(game.handleCommand(input(ana.participantId, 0, 2))).resolves.toBeUndefined();
     await expect(game.handleCommand(input(cai.participantId, 1, 1))).rejects.toMatchObject(refused);
-    await expect(game.handleCommand(host(FIREWATER_COMMANDS.levelNext))).rejects.toMatchObject(
-      refused,
-    );
   });
 
   it('starts a level only from the lobby with both roles seated and online', async () => {
@@ -296,11 +290,12 @@ describe('Fire x Water server: commands', () => {
     const { game, state, advance, events } = await running({
       participants: [ana, bia],
       levels: 'configuration',
-      configuration: { customLevels, startLevel: '12' },
+      configuration: { customLevels },
     });
     // Levels 11 and 12 are the room's own; the playground has one lever and one gem.
+    await game.handleCommand(play('12'));
     expect(state()).toMatchObject({
-      phase: 'lobby',
+      phase: 'countdown',
       levelIndex: 11,
       devices: [false],
       gems: [false],
@@ -322,14 +317,18 @@ describe('Fire x Water server: commands', () => {
     });
   });
 
-  it('plays the level before this one with Previous level, and refuses it on the first level', async () => {
-    const { game, state } = await running({ participants: [ana, bia], levels: 'configuration' });
-    await expect(game.handleCommand(previous())).rejects.toMatchObject({
-      code: 'COMMAND_NOT_ALLOWED',
-    });
-    await game.handleCommand(play('5'));
-    await game.handleCommand(previous());
-    expect(state()).toMatchObject({ phase: 'countdown', levelIndex: 3, levelNumber: 4 });
+  it('sets hearts and time from the lists for the next level set up, showing them in the public state', async () => {
+    const { game, state, advance, start } = await running({ participants: [ana, bia] });
+    expect(state()).toMatchObject({ heartsChoice: '3', timeChoice: '180' });
+    await game.handleCommand(hearts('5'));
+    await game.handleCommand(time('60'));
+    expect(state()).toMatchObject({ heartsChoice: '5', timeChoice: '60', timeLimitMs: 60_000 });
+    await start();
+    await advance(COUNTDOWN_STEPS);
+    await game.handleCommand(time('300'));
+    expect(state()).toMatchObject({ phase: 'playing', timeChoice: '300', timeLimitMs: 60_000 });
+    await game.handleCommand(host(FIREWATER_COMMANDS.levelRestart));
+    expect(state()).toMatchObject({ timeLimitMs: 300_000, characters: { fire: { hearts: 5 } } });
   });
 
   it('restarts the level from its countdown as a new attempt', async () => {
@@ -350,13 +349,12 @@ describe('Fire x Water server: commands', () => {
     });
   });
 
-  it('moves on with Next level after a clear, finishes after the last level and replays it on Restart', async () => {
+  it('moves on with Play level after a clear, finishes after the last level and replays it on Restart', async () => {
     const { game, state, advance, events, loop } = await running({
       participants: [ana, bia],
-      configuration: { startLevel: '2' },
       levels: [instant(), instant(), instant()],
     });
-    await game.handleCommand(host(FIREWATER_COMMANDS.levelStart));
+    await game.handleCommand(play('2'));
     await advance(COUNTDOWN_STEPS + 1);
     expect(state()).toMatchObject({
       phase: 'cleared',
@@ -370,7 +368,7 @@ describe('Fire x Water server: commands', () => {
         payload: { levelIndex: 1, timeMs: 17, hearts: { fire: 3, water: 3 } },
       },
     ]);
-    await game.handleCommand(host(FIREWATER_COMMANDS.levelNext));
+    await game.handleCommand(play('3'));
     expect(state()).toMatchObject({ phase: 'countdown', levelIndex: 2, attempt: 1 });
     await advance(COUNTDOWN_STEPS + 1);
     expect(state()).toMatchObject({
@@ -380,9 +378,6 @@ describe('Fire x Water server: commands', () => {
         { levelIndex: 1, timeMs: 17 },
         { levelIndex: 2, timeMs: 17 },
       ],
-    });
-    await expect(game.handleCommand(host(FIREWATER_COMMANDS.levelNext))).rejects.toMatchObject({
-      code: 'COMMAND_NOT_ALLOWED',
     });
     await game.handleCommand(host(FIREWATER_COMMANDS.levelRestart));
     expect(state()).toMatchObject({ phase: 'countdown', levelIndex: 2, attempt: 2, outcome: null });
@@ -481,8 +476,8 @@ describe('Fire x Water server: simulation and publishing', () => {
     const { game, recorded, advance, start } = await running({
       participants: [ana, bia],
       levels: [playground()],
-      configuration: { hearts: 1 },
     });
+    await game.handleCommand(hearts('1'));
     await start();
     await game.handleCommand(input(ana.participantId, BUTTONS.right | BUTTONS.action, 1));
     await advance(240);
@@ -513,8 +508,8 @@ describe('Fire x Water server: phases and presence', () => {
   it('counts down 3 s, then runs the clock to "Time\'s up"', async () => {
     const { game, state, advance, events, loop } = await running({
       participants: [ana, bia],
-      configuration: { timeLimitSeconds: 60 },
     });
+    await game.handleCommand(time('60'));
     await game.handleCommand(host(FIREWATER_COMMANDS.levelStart));
     await advance(COUNTDOWN_STEPS - 1);
     expect(state().phase).toBe('countdown');

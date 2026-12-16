@@ -1,7 +1,7 @@
 // Fire x Water contracts under the `firewater.*` namespace (GDD §6, §9, §10): the level format, configuration, commands,
 // events and the public/private state on the wire, plus the space and time units the wire uses. Schemas, types and
 // constants only, no game rules: UIs import from here without pulling in server code.
-import { CONFIG_EDITOR_META_KEY, CONFIG_OPTION_LABELS_META_KEY } from '@vuoo/experience-sdk';
+import { CONFIG_EDITOR_META_KEY } from '@vuoo/experience-sdk';
 import { z } from 'zod';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -68,7 +68,7 @@ export const MAX_HEARTS = 5;
 export const DEFAULT_HEARTS = 3;
 export const MIN_TIME_LIMIT_SECONDS = 60;
 export const MAX_TIME_LIMIT_SECONDS = 600;
-/** Limit of a level that sets none, when the configuration sets none either (GDD §5.6). */
+/** The time limit of every level until the host sets another (Set time, GDD §5.6). */
 export const DEFAULT_TIME_LIMIT_SECONDS = 180;
 export const MAX_GEMS_PER_ELEMENT = 20;
 export const MAX_GEMS = MAX_GEMS_PER_ELEMENT * ELEMENTS.length;
@@ -140,8 +140,6 @@ export const levelSchema = z.strictObject({
   gems: z.array(gemSchema).max(64),
   devices: z.array(deviceSchema).max(32),
   movers: z.array(moverSchema).max(32),
-  /** Own time limit; the configuration's `timeLimitSeconds` overrides it (GDD §5.6). */
-  timeLimitSeconds: z.int().min(0).max(100_000).optional(),
 });
 export type Level = z.infer<typeof levelSchema>;
 
@@ -171,8 +169,8 @@ export const BUILT_IN_LEVEL_COUNT = 10;
 export const CUSTOM_LEVELS = { max: 5 } as const;
 
 /**
- * `startLevel` values, one per level a room can have, in play order (the form renders only string enums): the
- * built-in levels, then up to `CUSTOM_LEVELS.max` custom ones. Also the values of Play level's list (GDD §10).
+ * The values of Play level's list (GDD §10), one per level a room can have, in play order: the built-in levels, then
+ * up to `CUSTOM_LEVELS.max` custom ones.
  */
 export const START_LEVELS = [
   '1',
@@ -193,63 +191,23 @@ export const START_LEVELS = [
 ] as const;
 export type StartLevel = (typeof START_LEVELS)[number];
 
-/** The catalog keys of a field's label and help in the room-creation form. */
-const formText = (field: string) => ({
-  title: `firewater.config.${field}.title`,
-  description: `firewater.config.${field}.description`,
+/**
+ * The room's configuration: only its own levels. The level it opens on, the hearts and the time limit are the host's,
+ * in Game controls (Play level, Set hearts, Set time).
+ */
+export const firewaterConfigurationSchema = z.strictObject({
+  customLevels: z
+    .array(customLevelSchema)
+    .max(CUSTOM_LEVELS.max)
+    .optional()
+    // A title and no help text: the levels editor explains itself.
+    .meta({ title: 'firewater.config.customLevels.title', [CONFIG_EDITOR_META_KEY]: 'levels' }),
 });
-
-export const firewaterConfigurationSchema = z
-  .strictObject({
-    customLevels: z
-      .array(customLevelSchema)
-      .max(CUSTOM_LEVELS.max)
-      .optional()
-      .meta({ ...formText('customLevels'), [CONFIG_EDITOR_META_KEY]: 'levels' }),
-    startLevel: z
-      .enum(START_LEVELS)
-      .default('1')
-      .meta({
-        ...formText('startLevel'),
-        // Lists only the levels the room has, following the levels editor (ADR-0021).
-        [CONFIG_EDITOR_META_KEY]: 'startLevel',
-        [CONFIG_OPTION_LABELS_META_KEY]: Object.fromEntries(
-          START_LEVELS.map((level) => [level, `firewater.config.startLevel.option.${level}`]),
-        ),
-      }),
-    hearts: z
-      .int()
-      .min(MIN_HEARTS)
-      .max(MAX_HEARTS)
-      .default(DEFAULT_HEARTS)
-      .meta(formText('hearts')),
-    timeLimitSeconds: z
-      .int()
-      .min(MIN_TIME_LIMIT_SECONDS)
-      .max(MAX_TIME_LIMIT_SECONDS)
-      .optional()
-      .meta(formText('timeLimitSeconds')),
-  })
-  .superRefine((config, ctx) => {
-    const count = levelCountOf(config);
-    if (startLevelIndex(config) >= count) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['startLevel'],
-        message: `Start level ${config.startLevel}, but the room has ${String(count)} levels.`,
-      });
-    }
-  });
 export type FirewaterConfiguration = z.infer<typeof firewaterConfigurationSchema>;
 
 /** How many levels a room plays: the built-in ones and its own. */
 export function levelCountOf(configuration: Pick<FirewaterConfiguration, 'customLevels'>): number {
   return BUILT_IN_LEVEL_COUNT + (configuration.customLevels?.length ?? 0);
-}
-
-/** 0-based index of the level the room opens on. */
-export function startLevelIndex(configuration: Pick<FirewaterConfiguration, 'startLevel'>): number {
-  return START_LEVELS.indexOf(configuration.startLevel);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -260,10 +218,6 @@ export const FIREWATER_COMMANDS = {
   inputSet: 'firewater.input.set',
   /** Host action: start the lobby's level (both roles seated and online). */
   levelStart: 'firewater.level.start',
-  /** Host action: after a clear, the next level. */
-  levelNext: 'firewater.level.next',
-  /** Host action: the level before this one, from any phase, like Play level; refused on the first level. */
-  levelPrevious: 'firewater.level.previous',
   /** Host action: freeze the level in its countdown or in play until the host resumes it. */
   levelPause: 'firewater.level.pause',
   /** Host action: carry on the level the host paused, with a 3-2-1 (or keep waiting for an offline player). */
@@ -272,6 +226,10 @@ export const FIREWATER_COMMANDS = {
   levelRestart: 'firewater.level.restart',
   /** Host action with a list of the room's levels (ADR-0020): play the chosen level from any phase. */
   levelPlay: 'firewater.level.play',
+  /** Host action with a list (ADR-0020): hearts each player has from the next level set up on, in any phase. */
+  heartsSet: 'firewater.hearts.set',
+  /** Host action with a list (ADR-0020): the time limit from the next level set up on. */
+  timeSet: 'firewater.time.set',
 } as const;
 
 export const FIREWATER_EVENTS = {
@@ -296,11 +254,31 @@ export const BUTTONS_MASK = BUTTONS.left | BUTTONS.right | BUTTONS.jump | BUTTON
 export const emptyPayloadSchema = z.strictObject({});
 
 /**
- * `firewater.level.play`: the level chosen in Play level's list (ADR-0020), its number as `startLevel` writes it. The
+ * `firewater.level.play`: the level chosen in Play level's list (ADR-0020), its number as a string. The
  * game refuses a level the room does not have.
  */
 export const levelPlayPayloadSchema = z.strictObject({ choice: z.enum(START_LEVELS) });
 export type LevelPlayPayload = z.infer<typeof levelPlayPayloadSchema>;
+
+/** Hearts as the lists and the public state write them: `'1'` to `'5'`. */
+export const HEARTS_CHOICES = ['1', '2', '3', '4', '5'] as const;
+
+/** `firewater.hearts.set`: hearts each player starts a level with, chosen in the Hearts list. */
+export const heartsSetPayloadSchema = z.strictObject({ choice: z.enum(HEARTS_CHOICES) });
+export type HeartsSetPayload = z.infer<typeof heartsSetPayloadSchema>;
+
+/** A time limit as the Time list and the public state write it: whole seconds within the limits. */
+export const timeChoiceSchema = z
+  .string()
+  .regex(/^[1-9]\d{1,2}$/)
+  .refine((text) => {
+    const seconds = Number(text);
+    return seconds >= MIN_TIME_LIMIT_SECONDS && seconds <= MAX_TIME_LIMIT_SECONDS;
+  });
+
+/** `firewater.time.set`: the time limit chosen in the Time list. */
+export const timeSetPayloadSchema = z.strictObject({ choice: timeChoiceSchema });
+export type TimeSetPayload = z.infer<typeof timeSetPayloadSchema>;
 
 /**
  * `firewater.input.set`: the full button state after a change, and a per-phone sequence number that restarts at 1 on
@@ -442,13 +420,19 @@ export type ClearWire = z.infer<typeof clearWireSchema>;
 /** Public state (`updateState`): every screen receives it, the big screen and both phones. */
 export const firewaterPublicStateSchema = z.strictObject({
   phase: z.enum(PHASES),
-  /** 0-based index into the room's levels (`levelSetOf`: built-in or custom), not relative to `startLevel`. */
+  /** 0-based index into the room's levels (`levelSetOf`: built-in or custom),  */
   levelIndex: levelIndexSchema,
   /**
    * The level's number as screens title it, `levelIndex + 1`: the value of its option in Play level's list, which the
    * platform selects (`choice.current`, ADR-0020).
    */
   levelNumber: z.int().min(1).max(MAX_LEVELS),
+  /** Hearts each player had when this level was set up: the heart slots the screens draw. */
+  maxHearts: z.int().min(MIN_HEARTS).max(MAX_HEARTS),
+  /** Hearts a level is set up with, as the Hearts list writes it (`choice.current`); 3 at first. */
+  heartsChoice: z.enum(HEARTS_CHOICES),
+  /** Time limit a level is set up with, as the Time list writes it (`choice.current`); 180 s at first. */
+  timeChoice: timeChoiceSchema,
   /** Attempt at this level: 0 in the lobby, 1 on its first countdown, +1 on every restart; 1 again on the next level. */
   attempt: z.int().min(0).max(MAX_INT32),
   /**

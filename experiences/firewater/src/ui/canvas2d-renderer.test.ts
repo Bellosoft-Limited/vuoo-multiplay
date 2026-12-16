@@ -3,7 +3,6 @@ import { createTestTranslator } from '@vuoo/experience-sdk/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { catalogs } from '../catalogs.js';
-import { levelTimeLimitMs } from '../rules/level.js';
 import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
 import { builtInLevel, lobbyPublicState } from '../rules/test-support.js';
 import { createCanvas2dRenderer } from './canvas2d-renderer.js';
@@ -39,9 +38,7 @@ const statics = staticLayers(level);
 const t = createTestTranslator('en-GB', catalogs);
 const scene = () =>
   buildScene(statics, {
-    view: viewOf(
-      lobbyPublicState({ level, levelIndex: 0, hearts: 3, timeLimitMs: levelTimeLimitMs(level) }),
-    ),
+    view: viewOf(lobbyPublicState({ level, levelIndex: 0, hearts: 3, timeLimitMs: 180_000 })),
     timeMs: 1000,
     effects: [],
     kit: { t: (key, params) => t(key, params), locale: 'en-GB', levels: BUILT_IN_LEVELS },
