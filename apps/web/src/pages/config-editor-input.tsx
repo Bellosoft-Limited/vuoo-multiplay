@@ -1,6 +1,5 @@
 import type { Locale } from '@vuoo/contracts';
 import { mountConfigEditor, type ConfigEditorRegistry } from '@vuoo/experience-sdk/client';
-import { Button } from '@vuoo/ui';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import {
@@ -25,7 +24,7 @@ export interface ConfigEditorInputProps {
   t: AdminTranslator;
   /** Stores the field's text: the JSON of the editor's value, or the string or number it gives; empty for `undefined`. */
   onChange: (text: string) => void;
-  /** The generic input, shown when editing the raw JSON or when the editor is unavailable. */
+  /** The generic input, shown when the editor is unavailable. */
   children: ReactNode;
 }
 
@@ -43,7 +42,7 @@ const plainText = (value: unknown): string =>
 /**
  * A configuration field filled by the experience's editor (docs/experience-sdk.md §11.1, ADR-0017, ADR-0021). The form
  * keeps the field as text; the editor sees it parsed, JSON for a JSON field and as the form parses the others. For a
- * JSON field a toggle switches to the raw JSON and back. If the editor cannot be loaded or mounted, the generic input
+ * If the editor cannot be loaded or mounted, the generic input
  * stays. The editor only helps to fill the field: the server validates it.
  */
 export function ConfigEditorInput({
@@ -59,11 +58,9 @@ export function ConfigEditorInput({
   children,
 }: ConfigEditorInputProps) {
   const host = useRef<HTMLDivElement>(null);
-  const [rawJson, setRawJson] = useState(false);
   const [failed, setFailed] = useState(false);
-  const showEditor = !rawJson && !failed;
+  const showEditor = !failed;
   const name = field.name;
-  const json = field.kind === 'json';
 
   // The editor's context reads the form as it is now, not as it was when the editor was mounted.
   const latest = useRef({ field, fields, values, t, onChange });
@@ -158,18 +155,6 @@ export function ConfigEditorInput({
         />
       ) : (
         children
-      )}
-      {json && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="justify-self-start"
-          onClick={() => {
-            setRawJson((current) => !current);
-          }}
-        >
-          {rawJson ? t('admin.createRoom.config.useEditor') : t('admin.createRoom.config.editJson')}
-        </Button>
       )}
     </>
   );
