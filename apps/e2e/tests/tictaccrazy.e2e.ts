@@ -989,3 +989,48 @@ test('arena: six people, the losing team leaves for the queue and the first two 
     await expect(inPanel(nickname, winner)).toBeVisible();
   }
 });
+
+test('admin in control: the room form fixes the rules, the players only pick sides and the admin starts', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const name = `Tic-Tac-Crazy E2E admin ${t.locale}`;
+  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY, async (form) => {
+    await form
+      .getByLabel(t('tictaccrazy.config.control.title'))
+      .selectOption({ label: t('tictaccrazy.config.control.option.admin') });
+    await form
+      .getByLabel(t('tictaccrazy.config.size.title'))
+      .selectOption({ label: t('tictaccrazy.config.size.option.3') });
+  });
+  const joinUrl = `${WEB_URL}/?code=${code}`;
+  const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
+  const ana = await page.context().newPage();
+  await joinAs(ana, joinUrl, 'Ana', copy);
+  const bia = await (await newContext()).newPage();
+  await joinAs(bia, joinUrl, 'Bia', copy);
+  await ana
+    .getByRole('button', { name: rt('tictaccrazy.lobby.join') })
+    .first()
+    .click();
+  await bia
+    .getByRole('button', { name: rt('tictaccrazy.lobby.join') })
+    .nth(1)
+    .click();
+
+  // Even the first seat is only a player here: nothing to start or to change, only the wait for the admin.
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByText(rt('tictaccrazy.lobby.waitingAdmin'))).toBeVisible();
+    await expect(screen.getByRole('button', { name: rt('tictaccrazy.lobby.start') })).toHaveCount(
+      0,
+    );
+  }
+
+  await hostStart(page, name, t);
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell="8"]')).toBeAttached();
+    await expect(screen.locator('[data-cell="9"]')).toHaveCount(0);
+  }
+});

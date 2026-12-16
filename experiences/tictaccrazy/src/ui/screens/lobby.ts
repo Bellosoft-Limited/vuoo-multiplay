@@ -695,7 +695,18 @@ export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
     start.prepend(icon(doc, 'play'));
     cta.append(start);
   } else {
-    cta.append(el(doc, 'p', 'vm-muted', t('tictaccrazy.lobby.waitingHost')));
+    cta.append(
+      el(
+        doc,
+        'p',
+        'vm-muted',
+        t(
+          state.control === 'admin'
+            ? 'tictaccrazy.lobby.waitingAdmin'
+            : 'tictaccrazy.lobby.waitingHost',
+        ),
+      ),
+    );
   }
   footer.append(cta);
   panels.append(footer);

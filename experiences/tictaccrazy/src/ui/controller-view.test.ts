@@ -19,6 +19,7 @@ const EMPTY_BOARD = Array.from({ length: 16 }, () => null);
 
 const lobby = (overrides: Partial<GamePublicState> = {}): GamePublicState => ({
   phase: 'lobby',
+  control: 'players',
   size: 4,
   players: [
     { nickname: 'Ana', side: 'X', online: true, bot: false, level: null },
@@ -1206,6 +1207,17 @@ describe('lobby layout', () => {
     const other = harness(guest, lobby({ startRefusal: null }), guestPrivate);
     mountGameController(document.body, other.context);
     expect(document.body.textContent).toContain('Waiting for the host to start');
+    expect(button('Start match')).toBeUndefined();
+  });
+
+  it('with the room admin in control, tells everyone to wait for the admin and offers no controls', () => {
+    const first = harness(player, lobby({ startRefusal: null, control: 'admin' }), {
+      ...guestPrivate,
+      index: 0,
+    });
+    mountGameController(document.body, first.context);
+    expect(document.body.textContent).toContain('Waiting for the room admin to start');
+    expect(document.body.textContent).not.toContain('Waiting for the host to start');
     expect(button('Start match')).toBeUndefined();
   });
 });

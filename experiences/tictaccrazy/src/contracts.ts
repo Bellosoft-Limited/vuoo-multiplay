@@ -1,5 +1,6 @@
 // Tic-Tac-Crazy contracts under the `tictaccrazy.*` namespace: configuration, commands, events and states.
 // Schemas and types only, no game rules: UIs import from here without pulling in server code.
+import { CONFIG_OPTION_LABELS_META_KEY } from '@vuoo/experience-sdk';
 import { z } from 'zod';
 
 import { type Cell, type Edge, type PushStyle, type Team } from './rules/board.js';
@@ -12,13 +13,92 @@ import {
   type StartRefusal,
 } from './rules/match.js';
 import { BOT_LEVELS, type BotLevel } from './rules/bot.js';
-import type { GameKind } from './rules/ghost.js';
+import { GAME_KINDS, type GameKind } from './rules/ghost.js';
 import { POWERS, type Power, type TeamPowers } from './rules/powers.js';
 import type { SeriesMode } from './rules/series.js';
 
-/** Experience configuration, flat so the room form can render it. The MVP has no options (4 x 4 board). */
-export const gameConfigurationSchema = z.strictObject({});
+/** Who runs the lobby: the players (the first seat picks the rules and starts) or the room admin alone. */
+export const CONTROLS = ['players', 'admin'] as const;
+export type Control = (typeof CONTROLS)[number];
+
+const SERIES_MODE_VALUES = ['single', 'bestOf3', 'arena'] as const;
+const SIZE_VALUES = ['3', '4', '5'] as const;
+const PUSH_STYLE_VALUES = ['classic', 'sliding'] as const;
+/** The turn time of the room form: a word for normal turns, then the seconds of the fast mode. */
+const TURN_TIME_VALUES = ['normal', '3', '5', '8'] as const;
+
+/** The form texts of a configuration field: catalog keys (ADR-0018). */
+const formText = (field: string) => ({
+  title: `tictaccrazy.config.${field}.title`,
+  description: `tictaccrazy.config.${field}.description`,
+});
+
+/** The catalog key of the label of each option of an enum field. */
+const optionLabels = (field: string, options: readonly string[]) => ({
+  [CONFIG_OPTION_LABELS_META_KEY]: Object.fromEntries(
+    options.map((option) => [option, `tictaccrazy.config.${field}.option.${option}`]),
+  ),
+});
+
+/**
+ * Experience configuration, flat so the room form can render it. Every field starts as the lobby does by default, so
+ * an empty configuration is the game as it always was. With `control: 'admin'` the rules below are fixed by the admin
+ * and the players cannot change them or start; with `players` they are only where the lobby starts.
+ */
+export const gameConfigurationSchema = z.strictObject({
+  control: z
+    .enum(CONTROLS)
+    .default('players')
+    .meta({ ...formText('control'), ...optionLabels('control', CONTROLS) }),
+  game: z
+    .enum(GAME_KINDS)
+    .default('push')
+    .meta({ ...formText('game'), ...optionLabels('game', GAME_KINDS) }),
+  mode: z
+    .enum(SERIES_MODE_VALUES)
+    .default('single')
+    .meta({ ...formText('mode'), ...optionLabels('mode', SERIES_MODE_VALUES) }),
+  size: z
+    .enum(SIZE_VALUES)
+    .default('4')
+    .meta({ ...formText('size'), ...optionLabels('size', SIZE_VALUES) }),
+  pushStyle: z
+    .enum(PUSH_STYLE_VALUES)
+    .default('classic')
+    .meta({ ...formText('pushStyle'), ...optionLabels('pushStyle', PUSH_STYLE_VALUES) }),
+  turnTime: z
+    .enum(TURN_TIME_VALUES)
+    .default('normal')
+    .meta({ ...formText('turnTime'), ...optionLabels('turnTime', TURN_TIME_VALUES) }),
+  /** Moves per team: 0 for no limit, otherwise an even number (6 to 30 when pushing, 2 to 100 in the Ghost game). */
+  moveLimit: z
+    .int()
+    .min(0)
+    .max(GHOST_MOVE_LIMIT_MAX)
+    .refine((value) => value === 0 || value % MOVE_LIMIT_STEP === 0)
+    .default(0)
+    .meta(formText('moveLimit')),
+});
 export type GameConfiguration = z.infer<typeof gameConfigurationSchema>;
+
+/** The lobby settings a configuration starts the room with, in the shape the game keeps them. */
+export function initialSettings(config: GameConfiguration): {
+  game: GameKind;
+  mode: SeriesMode;
+  size: BoardSize;
+  pushStyle: PushStyle;
+  turnSeconds: number | null;
+  moveLimit: number | null;
+} {
+  return {
+    game: config.game,
+    mode: config.mode,
+    size: Number(config.size) as BoardSize,
+    pushStyle: config.pushStyle,
+    turnSeconds: config.turnTime === 'normal' ? null : Number(config.turnTime),
+    moveLimit: config.moveLimit === 0 ? null : config.moveLimit,
+  };
+}
 
 export const GAME_COMMANDS = {
   /** A participant picks a side in the lobby. */
@@ -284,6 +364,8 @@ export interface GamePublicState {
   movesLeft: Record<Team, number> | null;
   /** The match ended with no winner (limit reached with the same marks on both sides, or a position repeated three times). */
   draw: boolean;
+  /** Who runs the lobby: `admin` leaves the rules and the start to the room admin (room configuration). */
+  control: Control;
   /** How the match ended; `null` while it runs and in the lobby. */
   endedBy: 'line' | 'limit' | 'repetition' | null;
   /** The game picked in the lobby: pushing the line or the Ghost game. */
