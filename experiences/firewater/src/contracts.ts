@@ -115,7 +115,8 @@ export type Device = z.infer<typeof deviceSchema>;
 
 /**
  * A solid box of `size` tiles moving in a straight line between `from` and `to` (top-left cells of the box) at
- * `speed` tiles/s: toward `to` while any of its `triggeredBy` devices is active, back toward `from` when none is.
+ * `speed` tiles/s. Each change of one of its `triggeredBy` devices turns it around: it heads for `to` while an odd
+ * number of them is active, and back toward `from` while an even number is (none included).
  */
 const moverSchema = z.strictObject({
   id: idSchema,

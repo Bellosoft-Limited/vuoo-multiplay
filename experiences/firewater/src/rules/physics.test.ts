@@ -365,7 +365,7 @@ describe('movers', () => {
     triggeredBy: ['lever'],
   };
 
-  it('moves toward `to` while any of its devices is active and back otherwise', () => {
+  it('turns around at every change of one of its devices: toward `to` while an odd number is active', () => {
     const target = level({
       devices: [lever, { id: 'other', kind: 'lever', at: [22, 15] }],
       movers: [{ ...lift, triggeredBy: ['lever', 'other'] }],
@@ -376,9 +376,59 @@ describe('movers', () => {
     expect(world.movers[0]?.y).toBeCloseTo(12, 9);
     run(target, world, 120);
     expect(world.movers[0]).toEqual({ x: 12, y: 9 });
-    world.devices[1] = false;
+    // Both on: back to `from`.
+    world.devices[0] = true;
     run(target, world, 150);
     expect(world.movers[0]).toEqual({ x: 12, y: 13 });
+    // One of them off again: toward `to`.
+    world.devices[1] = false;
+    run(target, world, 150);
+    expect(world.movers[0]).toEqual({ x: 12, y: 9 });
+    world.devices[0] = false;
+    run(target, world, 150);
+    expect(world.movers[0]).toEqual({ x: 12, y: 13 });
+  });
+
+  it('sends a gate back when a second button is pressed while the first is still held', () => {
+    const gate: Mover = {
+      id: 'gate',
+      kind: 'gate',
+      size: [1, 3],
+      from: [14, 13],
+      to: [18, 13],
+      speed: 4,
+      triggeredBy: ['button-1', 'button-2'],
+    };
+    const target = level({
+      devices: [
+        { id: 'button-1', kind: 'button', at: [6, 15] },
+        { id: 'button-2', kind: 'button', at: [9, 15] },
+      ],
+      movers: [gate],
+    });
+    const world = createWorld(target);
+    place(world, 'fire', 6.1, ON_FLOOR);
+    run(target, world, 90);
+    expect(world.movers[0]).toEqual({ x: 18, y: 13 });
+    place(world, 'water', 9.1, ON_FLOOR);
+    run(target, world, 90);
+    expect(world.devices).toEqual([true, true]);
+    expect(world.movers[0]).toEqual({ x: 14, y: 13 });
+    // Fire steps off button 1: over to `to` again.
+    run(target, world, 90, { fire: LEFT });
+    expect(world.devices).toEqual([false, true]);
+    expect(world.movers[0]).toEqual({ x: 18, y: 13 });
+  });
+
+  it('counts a device it names twice once', () => {
+    const target = level({
+      devices: [lever],
+      movers: [{ ...lift, triggeredBy: ['lever', 'lever'] }],
+    });
+    const world = createWorld(target);
+    world.devices[0] = true;
+    run(target, world, 150);
+    expect(world.movers[0]).toEqual({ x: 12, y: 9 });
   });
 
   it('is solid: a character stands on it', () => {

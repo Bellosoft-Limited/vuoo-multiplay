@@ -25,6 +25,7 @@ import {
   TILES,
   type Box,
   type Cell,
+  moverSent,
   type Level,
 } from './level.js';
 import { spawnTopLeft } from './state.js';
@@ -598,16 +599,12 @@ function moveMover(
   return allowed;
 }
 
-/** Each mover heads for `to` while any of its devices is active and for `from` when none is, at its speed. */
+/** Each mover heads for `to` or `from` as its devices send it (`moverSent`), at its speed. */
 function stepMovers(level: Level, world: World): void {
   level.movers.forEach((mover, index) => {
     const position = world.movers[index];
     if (!position) return;
-    const active = mover.triggeredBy.some((id) => {
-      const device = level.devices.findIndex((candidate) => candidate.id === id);
-      return world.devices[device] === true;
-    });
-    const [targetX, targetY] = active ? mover.to : mover.from;
+    const [targetX, targetY] = moverSent(level, mover, world.devices) ? mover.to : mover.from;
     let budget = mover.speed * STEP_DT;
     // A straight path changes one coordinate only; x first keeps the order fixed for any level.
     for (const [axis, target] of [

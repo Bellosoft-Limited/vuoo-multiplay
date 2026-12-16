@@ -6,6 +6,7 @@ import { ELEMENTS, GRID_H, GRID_W, type Element, type Pool } from '../contracts.
 import {
   gemTotals,
   isPoolTile,
+  moverSent,
   poolAt,
   tileAt,
   TILES,
@@ -593,8 +594,8 @@ const SIGN_PLATE = 'rgba(12,15,32,0.8)';
 /**
  * The signs a mover carries, in box coordinates, with an arrow for each way it travels along its line from `from` to
  * `to`. A box longer than tall carries them at its ends, either side of its lights; a taller one below its lights. The
- * arrow of the way it is going is lit: toward `to` while a device that drives it is on, back toward `from` when none
- * is. A mover that is still lights none.
+ * arrow of the way it is going is lit: toward `to` while its devices send it there (`moverSent`), back toward `from`
+ * otherwise. A mover that is still lights none.
  */
 function moverSigns(
   mover: Level['movers'][number],
@@ -672,16 +673,20 @@ export function moverShapes(
               });
             }),
           ];
-    const signs = moverSigns(
-      mover,
-      [mx, my],
-      links.some((device) => active[device] === true),
-    ).flatMap(({ plate, arrows }) => [
-      rect(plate.x, plate.y, plate.w, plate.h, { r: 0.14, fill: SIGN_PLATE }),
-      ...arrows.map(({ x, y, name, lit }) =>
-        moverArrow(x, y, name, lit, `mover-arrow:${String(index)}:${name}:${lit ? 'lit' : 'dim'}`),
-      ),
-    ]);
+    const signs = moverSigns(mover, [mx, my], moverSent(level, mover, active)).flatMap(
+      ({ plate, arrows }) => [
+        rect(plate.x, plate.y, plate.w, plate.h, { r: 0.14, fill: SIGN_PLATE }),
+        ...arrows.map(({ x, y, name, lit }) =>
+          moverArrow(
+            x,
+            y,
+            name,
+            lit,
+            `mover-arrow:${String(index)}:${name}:${lit ? 'lit' : 'dim'}`,
+          ),
+        ),
+      ],
+    );
     // Platforms and gates look alike: a steel block striped in the colours of the levers and buttons that drive it.
     const clip = { x: 0, y: 0, w, h, r: 0.12 };
     const body: Shape[] = [

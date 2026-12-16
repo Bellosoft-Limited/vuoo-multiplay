@@ -498,6 +498,33 @@ describe('scene', () => {
       expect(tags).toEqual(['mover-arrow:0:left:dim', 'mover-arrow:0:right:lit']);
     });
 
+    it('lights the arrow back toward `from` while two of its devices are on', () => {
+      const level = testLevel({
+        devices: [
+          { id: 'button-1', kind: 'button', at: [5, 15] },
+          { id: 'button-2', kind: 'button', at: [7, 15] },
+        ],
+        movers: [
+          {
+            id: 'gate',
+            kind: 'gate',
+            size: [1, 3],
+            from: [10, 13],
+            to: [20, 13],
+            speed: 2,
+            triggeredBy: ['button-1', 'button-2'],
+          },
+        ],
+      });
+      const lit = (devices: boolean[]) =>
+        flatten(moverShapes(level, [[15, 13]], devices)).flatMap((shape) =>
+          shape.tag?.startsWith('mover-arrow:') && shape.tag.endsWith(':lit') ? [shape.tag] : [],
+        );
+      expect(lit([true, false])).toEqual(['mover-arrow:0:right:lit']);
+      expect(lit([true, true])).toEqual(['mover-arrow:0:left:lit']);
+      expect(lit([false, true])).toEqual(['mover-arrow:0:right:lit']);
+    });
+
     it('draws a gate exactly like a platform of the same size', () => {
       const mover = (id: string, kind: Level['movers'][number]['kind']) => ({
         id,

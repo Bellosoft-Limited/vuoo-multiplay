@@ -172,8 +172,11 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests, O1):
 - **Hold button**: active while at least one character stands on it.
 - Either character can use any lever or button.
 - **Movers** (platforms and gates; the kind only names its role in the level, and both are drawn alike) are solid
-  boxes that move along a straight horizontal or vertical line from `from` to `to`. A mover moves toward `to` while
-  **any** of its `triggeredBy` devices is active, and back toward `from` when none is.
+  boxes that move along a straight horizontal or vertical line from `from` to `to`. **Every change of one of its
+  `triggeredBy` devices turns it around**: it moves toward `to` while an odd number of them is active, and back toward
+  `from` while an even number is (none included); a device named twice counts once. With two hold buttons on one
+  gate, one player on the first sends the gate to `to`; the other stepping on the second while the first is still
+  held sends it back to `from`; either stepping off sends it to `to` again.
 
 ### 5.4 Gems and doors
 
@@ -293,8 +296,8 @@ catalogs; the JSON holds no text.
 | 4   | `up-and-over` | Climbing one-way steps; each lever opens the partner's gate; the top gate held open in turns     |
 | 5   | `together`    | A ferry and a lift each sent by one player and fetched by the other; a gate to the doors |
 | 6   | `airlock`     | One hold button opens the outer gate and closes the inner one, so one player waits inside the airlock; a lever sends the partner up a lift; a held bridge |
-| 7   | `counterweight` | One lever sends two lifts the opposite ways; a hold button keeps them there while the lever goes back; a held gate into the vault, whose lever opens the partner's gate |
-| 8   | `ferries`     | A river crossing on two ferries, each called from both of its ends, in a set order; a lid over acid held by one player and kept down by the other |
+| 7   | `counterweight` | One lever sends two lifts the opposite ways; a hold button at the top turns them around while held; a held gate into the vault, whose lever opens the partner's gate |
+| 8   | `ferries`     | A river crossing on two ferries, each called from both of its ends, in a set order; a lid over acid held by one player, turned back by the other's lever and sent over again as the first steps off |
 | 9   | `relay`       | The players start apart, one corridor each, and clear each other's way with buttons and levers; then back together, a button and a lever on the last gate |
 | 10  | `grand-finale` | Finale: a ferry, an airlock, a counterweight and a vault, one floor at a time; every tile |
 
@@ -625,6 +628,9 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
       unchanged; losing the last heart fails the level ("Out of hearts").
 - [ ] Levers toggle with Action, hold buttons work only while stood on, and movers follow their devices without
       crushing anyone.
+- [ ] Every change of a lever or button turns its platforms and gates around: with two hold buttons on one gate, the
+      second pressed while the first is held sends it back, and either let go sends it over again; its lit arrow
+      follows.
 - [ ] Each character collects only their own gems; a door opens only when all its gems are collected; both
       characters at their open doors clear the level.
 - [ ] The clock stops the level at zero ("Time's up") and does not run during the countdown or a pause.
