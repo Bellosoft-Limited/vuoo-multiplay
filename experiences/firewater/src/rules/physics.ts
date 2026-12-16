@@ -14,6 +14,7 @@ import {
   type DeathCause,
   type Element,
   type Pool,
+  type RespawnChoice,
 } from '../contracts.js';
 import type { StepInput } from './input.js';
 import {
@@ -50,7 +51,7 @@ export const MAX_FALL = 20;
 export const COYOTE_STEPS = 5;
 /** Steps a jump press waits for the ground (100 ms). */
 export const JUMP_BUFFER_STEPS = 6;
-/** Steps a dead character stays away before it reappears at its spawn (1.5 s). */
+/** Steps a dead character stays away before it reappears (1.5 s). */
 export const RESPAWN_STEPS = 90;
 /** A pool tile is floor sunk this deep: solid in its lower part, liquid above it up to the top of the cell. */
 export const POOL_DEPTH = 0.5;
@@ -58,6 +59,12 @@ export const POOL_DEPTH = 0.5;
 export const STEP_UP = POOL_DEPTH;
 /** Side of a gem's pickup box, centred in its cell. */
 export const GEM_SIZE = 0.6;
+/** A respawn at the safe spot comes back at least this far from where the character fell, in tiles (GDD §5.5). */
+export const SAFE_SPOT_DISTANCE = 3;
+/** Spots of a ground trail are at least this far apart, in tiles. */
+const TRAIL_SPACING = 0.5;
+/** The most spots a ground trail keeps, the oldest dropped first: about 16 tiles of path. */
+const TRAIL_LENGTH = 32;
 
 /** Tolerance for comparing positions that come out of the same sums. */
 const EPS = 1e-7;
@@ -107,6 +114,12 @@ export interface World {
   gems: boolean[];
   /** Each door is open once its element has collected all its gems (at once when it has none). */
   doorsOpen: Record<Element, boolean>;
+  /**
+   * Each character's ground trail, oldest first: spots where it stood alive on the level's own ground (tiles, a pool's
+   * floor that does not kill it included, never a mover), `TRAIL_SPACING` apart at least. A respawn at the safe spot
+   * picks from it (GDD §5.5). It starts with the spawn, or with the spot of the last respawn.
+   */
+  groundTrail: Record<Element, MoverPosition[]>;
 }
 
 export type WorldEvent =
@@ -243,6 +256,12 @@ function standsOnSomething(level: Level, world: World, character: Character): bo
   return sweep(level, world, bodyBox(character), 'y', 1, CONTACT) < CONTACT - EPS;
 }
 
+/** Whether a body rests on the level's own ground: tiles, a pool's floor or the grid's edge, a mover not counted. */
+function standsOnGround(level: Level, world: World, character: Character): boolean {
+  const withoutMovers: World = { ...world, movers: [] };
+  return sweep(level, withoutMovers, bodyBox(character), 'y', 1, CONTACT) < CONTACT - EPS;
+}
+
 /** A character standing at its own spawn, alive and at rest, facing right. */
 function spawnCharacter(level: Level, element: Element): Character {
   const [x, y] = spawnTopLeft(level.spawns[element]);
@@ -269,18 +288,86 @@ export function createWorld(level: Level): World {
     movers: level.movers.map((mover) => ({ x: mover.from[0], y: mover.from[1] })),
     gems: level.gems.map(() => false),
     doorsOpen: { fire: totals.fire === 0, water: totals.water === 0 },
+    groundTrail: { fire: [], water: [] },
   };
   for (const element of ELEMENTS) {
     const character = world.characters[element];
     character.grounded = standsOnSomething(level, world, character);
+    world.groundTrail[element] = [{ x: character.x, y: character.y }];
   }
   return world;
 }
 
-/** Puts a character back at its own spawn, alive and at rest. Nothing else in the world changes. */
-export function respawn(level: Level, world: World, element: Element): void {
+/** Straight-line distance between two top-left corners, in tiles. */
+function distance(a: MoverPosition, b: MoverPosition): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+/** Adds where a character stands to its ground trail, unless it is still next to the newest spot. */
+function markGround(world: World, element: Element, character: Character): void {
+  const trail = world.groundTrail[element];
+  const newest = trail.at(-1);
+  if (newest !== undefined && distance(newest, character) < TRAIL_SPACING) return;
+  trail.push({ x: character.x, y: character.y });
+  if (trail.length > TRAIL_LENGTH) trail.shift();
+}
+
+/**
+ * The spot of `trail` where a respawn at the safe spot puts a character that fell at `fell`: the newest one at least
+ * `SAFE_SPOT_DISTANCE` away, or the farthest when none is. A spot a mover covers never counts; -1 when they all are.
+ */
+function safeSpotIndex(
+  level: Level,
+  world: World,
+  trail: readonly MoverPosition[],
+  fell: MoverPosition,
+): number {
+  let farthest = -1;
+  let farthestAway = 0;
+  for (let index = trail.length - 1; index >= 0; index -= 1) {
+    const spot = trail[index];
+    if (spot === undefined) continue;
+    const covered = world.movers.some((_, mover) =>
+      overlaps(bodyBox(spot), moverBox(level, world, mover)),
+    );
+    if (covered) continue;
+    const away = distance(spot, fell);
+    if (away >= SAFE_SPOT_DISTANCE - EPS) return index;
+    if (farthest < 0 || away > farthestAway) {
+      farthest = index;
+      farthestAway = away;
+    }
+  }
+  return farthest;
+}
+
+/**
+ * Puts a dead character back, alive and at rest (GDD §5.5): at its own spawn, or with `safe-spot` on its ground trail,
+ * a few tiles back from where it fell and still facing the way it did. Movers covering every spot of the trail send it
+ * to its spawn instead, so it never comes back inside a platform or gate. The trail then ends where it came back.
+ * Nothing else in the world changes.
+ */
+export function respawn(
+  level: Level,
+  world: World,
+  element: Element,
+  at: RespawnChoice = 'start',
+): void {
   const character = world.characters[element];
+  const fell = { x: character.x, y: character.y };
+  const facing = character.facing;
   Object.assign(character, spawnCharacter(level, element));
+  const trail = world.groundTrail[element];
+  const index = at === 'safe-spot' ? safeSpotIndex(level, world, trail, fell) : -1;
+  const spot = trail[index];
+  if (spot !== undefined) {
+    character.x = spot.x;
+    character.y = spot.y;
+    character.facing = facing;
+    trail.splice(index + 1);
+  } else {
+    world.groundTrail[element] = [{ x: character.x, y: character.y }];
+  }
   character.grounded = standsOnSomething(level, world, character);
 }
 
@@ -547,8 +634,9 @@ function stepMovers(level: Level, world: World): void {
 
 /**
  * Advances the world one fixed step (1/60 s), in this order: each live character moves (Fire, then Water; the dead
- * ignore their input); a character touching a liquid that kills it dies; live characters collect their own gems and
- * doors open; levers and buttons update; movers move. Returns what happened, in that order.
+ * ignore their input); a character touching a liquid that kills it dies, and one standing safe on the level's ground
+ * adds the spot to its ground trail; live characters collect their own gems and doors open; levers and buttons update;
+ * movers move. Returns what happened, in that order.
  */
 export function stepWorld(
   level: Level,
@@ -564,7 +652,11 @@ export function stepWorld(
     const character = world.characters[element];
     if (!character.alive) continue;
     const cause = deadlyLiquidTouched(level, element, bodyBox(character));
-    if (cause === null) continue;
+    if (cause === null) {
+      // Alive and out of any liquid that kills it: the ground trail a respawn at the safe spot picks from.
+      if (standsOnGround(level, world, character)) markGround(world, element, character);
+      continue;
+    }
     kill(character);
     events.push({ type: 'died', element, cause });
   }

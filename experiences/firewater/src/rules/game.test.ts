@@ -20,6 +20,7 @@ import {
   publicStateOf,
   restartLevel,
   setHearts,
+  setRespawn,
   setTimeLimit,
   resumeLevel,
   seatOf,
@@ -31,7 +32,7 @@ import {
 } from './game.js';
 import { validateLevel, type Level } from './level.js';
 import { BUILT_IN_LEVELS } from './levels/index.js';
-import { RESPAWN_STEPS } from './physics.js';
+import { RESPAWN_STEPS, SAFE_SPOT_DISTANCE } from './physics.js';
 import { spawnTopLeft, toWire } from './state.js';
 import {
   FLOOR_Y,
@@ -784,6 +785,50 @@ describe('seats', () => {
     connectParticipant(game, CAI);
     expect(restartLevel(game)).toMatchObject({ ok: true });
     expect(publicStateOf(game).roles.water).toEqual(online(CAI));
+  });
+});
+
+describe('respawn at the last safe spot', () => {
+  it('brings the character back a few tiles before the pool, alive and out of it', () => {
+    const game = playing([waterPool()]);
+    expect(publicStateOf(game).respawnChoice).toBe('start');
+    expect(setRespawn(game, 'safe-spot')).toEqual({ ok: true, events: [] });
+    expect(publicStateOf(game).respawnChoice).toBe('safe-spot');
+
+    walkToDeath(game, 'fire', { fire: BUTTONS.right });
+    const fell = game.world.characters.fire.x;
+    steps(game, RESPAWN_STEPS);
+    expect(game.world.characters.fire).toMatchObject({ alive: true, facing: 1 });
+    expect(game.world.characters.fire.x).toBeGreaterThan(2.1);
+    expect(game.world.characters.fire.x).toBeLessThanOrEqual(fell - SAFE_SPOT_DISTANCE);
+    // Standing there costs nothing more.
+    steps(game, 60);
+    expect(game.hearts.fire).toBe(2);
+    expect(game.world.characters.fire.alive).toBe(true);
+  });
+
+  it('applies to a character already waiting to respawn, and back to the start the same way', () => {
+    const game = playing([waterPool()]);
+    walkToDeath(game, 'fire', { fire: BUTTONS.right });
+    setRespawn(game, 'safe-spot');
+    steps(game, RESPAWN_STEPS);
+    expect(game.world.characters.fire.x).toBeGreaterThan(2.1);
+
+    walkToDeath(game, 'fire', { fire: BUTTONS.right });
+    setRespawn(game, 'start');
+    steps(game, RESPAWN_STEPS);
+    expect(game.world.characters.fire).toMatchObject({ x: 2.1, alive: true });
+  });
+
+  it('keeps the choice for the rest of the room session and refuses anything else', () => {
+    const game = playing([level(), level()]);
+    setRespawn(game, 'safe-spot');
+    restartLevel(game);
+    playLevel(game, 1);
+    expect(publicStateOf(game).respawnChoice).toBe('safe-spot');
+    // Only the two values of the list: the payload schema refuses others before the game sees them.
+    expect(setRespawn(game, 'checkpoint' as never)).toMatchObject({ ok: false });
+    expect(publicStateOf(game).respawnChoice).toBe('safe-spot');
   });
 });
 

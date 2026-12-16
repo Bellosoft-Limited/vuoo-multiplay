@@ -18,6 +18,8 @@ import {
   levelPlayPayloadSchema,
   levelStartedPayloadSchema,
   playerDiedPayloadSchema,
+  RESPAWN_CHOICES,
+  respawnSetPayloadSchema,
   timeSetPayloadSchema,
   type FirewaterConfiguration,
 } from './contracts.js';
@@ -54,6 +56,12 @@ const TIME_OPTIONS = Array.from({ length: 10 }, (_, index) => ({
   label: 'firewater.admin.timeOption',
   params: { count: index + 1 },
 }));
+
+/** The Respawn list's options (GDD §5.5), by value. */
+const RESPAWN_OPTION_LABELS = {
+  start: 'firewater.admin.respawnOption.start',
+  'safe-spot': 'firewater.admin.respawnOption.safeSpot',
+} as const satisfies Record<(typeof RESPAWN_CHOICES)[number], string>;
 
 /**
  * One entry of Play level's list (GDD §10): "Level 2: Hold On" for a built-in level, in the creator's language, and
@@ -124,6 +132,16 @@ export function defineFirewater(options: FirewaterOptions = {}) {
           label: 'firewater.admin.setTime',
           choice: { label: 'firewater.admin.chooseTime', current: 'timeChoice', immediate: true },
         },
+        // Where a character comes back after a death, from the next respawn on: a setting too, no button.
+        {
+          command: FIREWATER_COMMANDS.respawnSet,
+          label: 'firewater.admin.setRespawn',
+          choice: {
+            label: 'firewater.admin.chooseRespawn',
+            current: 'respawnChoice',
+            immediate: true,
+          },
+        },
       ],
       // No `pause` capability: the game freezes in its own `paused` phase, for an offline player or the host's Pause
       // (GDD §3).
@@ -141,6 +159,7 @@ export function defineFirewater(options: FirewaterOptions = {}) {
       [FIREWATER_COMMANDS.levelPlay]: { actors: ['host'], payload: levelPlayPayloadSchema },
       [FIREWATER_COMMANDS.heartsSet]: { actors: ['host'], payload: heartsSetPayloadSchema },
       [FIREWATER_COMMANDS.timeSet]: { actors: ['host'], payload: timeSetPayloadSchema },
+      [FIREWATER_COMMANDS.respawnSet]: { actors: ['host'], payload: respawnSetPayloadSchema },
     },
     hostActionOptions: (configuration) => ({
       [FIREWATER_COMMANDS.levelPlay]: levelSetOf(configuration).map(playOption),
@@ -150,6 +169,10 @@ export function defineFirewater(options: FirewaterOptions = {}) {
         params: { count: Number(value) },
       })),
       [FIREWATER_COMMANDS.timeSet]: TIME_OPTIONS,
+      [FIREWATER_COMMANDS.respawnSet]: RESPAWN_CHOICES.map((value) => ({
+        value,
+        label: RESPAWN_OPTION_LABELS[value],
+      })),
     }),
     events: {
       [FIREWATER_EVENTS.levelStarted]: { payload: levelStartedPayloadSchema },

@@ -22,6 +22,10 @@
     "one": "{count} minute",
     "other": "{count} minutes"
   },
+  "firewater.admin.setRespawn": "Set respawn",
+  "firewater.admin.chooseRespawn": "Respawn",
+  "firewater.admin.respawnOption.start": "At the level start",
+  "firewater.admin.respawnOption.safeSpot": "Last safe spot",
   "firewater.config.customLevels.title": "My levels",
   "firewater.config.startLevel.option.1": "Level 1: First Steps",
   "firewater.config.startLevel.option.2": "Level 2: Hold On",

@@ -93,6 +93,8 @@ const play = (level: string) =>
 const hearts = (choice: string) =>
   command(FIREWATER_COMMANDS.heartsSet, { role: 'host' }, { choice });
 const time = (choice: string) => command(FIREWATER_COMMANDS.timeSet, { role: 'host' }, { choice });
+const respawnAt = (choice: string) =>
+  command(FIREWATER_COMMANDS.respawnSet, { role: 'host' }, { choice });
 const input = (participantId: string, buttons: number, seq: number) =>
   command(FIREWATER_COMMANDS.inputSet, { role: 'participant', participantId }, { buttons, seq });
 
@@ -329,6 +331,17 @@ describe('Fire x Water server: commands', () => {
     expect(state()).toMatchObject({ phase: 'playing', timeChoice: '300', timeLimitMs: 60_000 });
     await game.handleCommand(host(FIREWATER_COMMANDS.levelRestart));
     expect(state()).toMatchObject({ timeLimitMs: 300_000, characters: { fire: { hearts: 5 } } });
+  });
+
+  it('sets the respawn from its list at once, in any phase, showing it in the public state', async () => {
+    const { game, state, advance, start } = await running({ participants: [ana, bia] });
+    expect(state()).toMatchObject({ respawnChoice: 'start' });
+    await game.handleCommand(respawnAt('safe-spot'));
+    expect(state()).toMatchObject({ phase: 'lobby', respawnChoice: 'safe-spot' });
+    await start();
+    await advance(COUNTDOWN_STEPS);
+    await game.handleCommand(respawnAt('start'));
+    expect(state()).toMatchObject({ phase: 'playing', respawnChoice: 'start' });
   });
 
   it('restarts the level from its countdown as a new attempt', async () => {

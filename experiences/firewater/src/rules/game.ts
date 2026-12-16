@@ -14,6 +14,7 @@ import {
   MIN_HEARTS,
   MIN_TIME_LIMIT_SECONDS,
   DEFAULT_TIME_LIMIT_SECONDS,
+  RESPAWN_CHOICES,
   SUBTILE,
   TICKS_PER_SECOND,
   type CharacterWire,
@@ -30,6 +31,7 @@ import {
   type OutcomeWire,
   type Phase,
   type PlayerDiedPayload,
+  type RespawnChoice,
   type RoleWire,
 } from '../contracts.js';
 import {
@@ -66,10 +68,14 @@ export interface GameSetup {
   timeLimitSeconds?: number;
 }
 
-/** What each level is set up with: the configuration's at first, then the host's Hearts and Time lists. */
+/**
+ * The host's settings: hearts and time limit, which each level is set up with (the configuration's at first, then the
+ * host's Hearts and Time lists), and where the next respawn puts a character (the Respawn list, at once).
+ */
 export interface LevelSettings {
   hearts: number;
   timeLimitSeconds: number;
+  respawn: RespawnChoice;
 }
 
 /** A participant in the room, seated or waiting without a role. */
@@ -80,7 +86,7 @@ export interface Presence {
 
 export interface Game {
   readonly setup: GameSetup;
-  /** Hearts and time limit the next level set up takes (`setHearts`, `setTimeLimit`). */
+  /** Hearts and time limit the next level set up takes, and where the next respawn puts a character (`setRespawn`). */
   settings: LevelSettings;
   /** Hearts each player had when this level was set up. */
   maxHearts: number;
@@ -180,7 +186,7 @@ export function createGame(setup: GameSetup): Game {
   const timeLimitSeconds = setup.timeLimitSeconds ?? DEFAULT_TIME_LIMIT_SECONDS;
   return {
     setup,
-    settings: { hearts: setup.hearts, timeLimitSeconds },
+    settings: { hearts: setup.hearts, timeLimitSeconds, respawn: 'start' },
     maxHearts: setup.hearts,
     present: new Map(),
     seats: { fire: null, water: null },
@@ -350,6 +356,17 @@ export function setTimeLimit(game: Game, seconds: number): ActionResult {
   }
   game.settings.timeLimitSeconds = seconds;
   if (game.phase === 'lobby') game.timeLimitMs = seconds * 1000;
+  return { ok: true, events: [] };
+}
+
+/**
+ * Respawn (any phase): where a character comes back after a death, from the next respawn on, a character already
+ * waiting to respawn included (GDD §5.5): `start`, its spawn, or `safe-spot`, its ground trail a few tiles back from
+ * where it fell.
+ */
+export function setRespawn(game: Game, choice: RespawnChoice): ActionResult {
+  if (!(RESPAWN_CHOICES as readonly string[]).includes(choice)) return refuse('no such respawn');
+  game.settings.respawn = choice;
   return { ok: true, events: [] };
 }
 
@@ -587,13 +604,14 @@ export function stepGame(game: Game): GameEvent[] {
     }
   }
 
-  // Respawns: a character dead before this step counts down and reappears at its spawn; nothing else changes.
+  // Respawns: a character dead before this step counts down and reappears at its spawn, or at its last safe spot as the
+  // host set it; nothing else changes.
   for (const element of deadBefore) {
     const character = world.characters[element];
     if (game.hearts[element] === 0 || character.respawnSteps <= 0) continue;
     character.respawnSteps -= 1;
     if (character.respawnSteps > 0) continue;
-    respawn(level, world, element);
+    respawn(level, world, element, game.settings.respawn);
     events.push({ type: 'respawned', element });
   }
 
@@ -639,6 +657,7 @@ export function publicStateOf(game: Game): FirewaterPublicState {
     maxHearts: game.maxHearts,
     heartsChoice: String(game.settings.hearts) as FirewaterPublicState['heartsChoice'],
     timeChoice: String(game.settings.timeLimitSeconds),
+    respawnChoice: game.settings.respawn,
     attempt: game.attempt,
     tick: game.tick,
     countdownEndTick: game.countdownEndTick,

@@ -22,6 +22,10 @@
     "one": "{count} minuto",
     "other": "{count} minutos"
   },
+  "firewater.admin.setRespawn": "Definir renascimento",
+  "firewater.admin.chooseRespawn": "Renascer",
+  "firewater.admin.respawnOption.start": "No início da fase",
+  "firewater.admin.respawnOption.safeSpot": "Último ponto seguro",
   "firewater.config.customLevels.title": "Minhas fases",
   "firewater.config.startLevel.option.1": "Fase 1: Primeiros passos",
   "firewater.config.startLevel.option.2": "Fase 2: Segura firme",
