@@ -39,8 +39,14 @@ export const LOBBY_CSS = `
 .vm-lobby-logo .vm-team-mark-O { stroke: var(--vm-stripe-o); }
 .vm-lobby-pick { display: none; margin: 0; font-size: 1.5rem; font-weight: 900; text-align: center; }
 .vm-lobby-panels { display: grid; gap: 1.25rem; width: 100%; }
-@media (min-width: 52rem) { .vm-lobby-panels { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); align-items: start; } }
-.vm-sides { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+@media (min-width: 52rem) {
+  .vm-lobby-panels { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); grid-template-rows: auto 1fr; align-items: start;
+    grid-template-areas: "teams settings" "footer settings"; }
+  .vm-lobby-area-teams { grid-area: teams; }
+  .vm-lobby-area-settings { grid-area: settings; }
+  .vm-lobby-panels > .vm-lobby-footer { grid-area: footer; }
+}
+.vm-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .75rem; }
 .vm-side { display: grid; gap: .75rem; align-content: start; justify-items: stretch; text-align: left;
   padding: 0 0 .75rem; border-radius: 1rem; overflow: hidden; background: var(--vm-cell);
   box-shadow: inset 0 0 0 2px var(--vm-border); }
@@ -62,19 +68,27 @@ export const LOBBY_CSS = `
 .vm-tag { padding: .0625rem .5rem; border-radius: 999px; background: var(--vm-press); color: var(--vm-text-muted);
   font-size: .7rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
 .vm-offline { opacity: .5; }
-.vm-side-actions { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
+.vm-side-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.vm-side-actions > .vm-side-join { flex: 1 1 5.5rem; white-space: nowrap; }
+.vm-side-actions > :not(.vm-side-join) { flex: 0 0 auto; }
 .vm-side-actions .vm-icon-only { min-width: 3.5rem; }
 .vm-side-actions .vm-btn { padding: .5rem; font-size: .8rem; }
 /* The label stays in the DOM for screen readers; the button shows only its drawing. */
 .vm-icon-only { display: inline-flex; align-items: center; justify-content: center; gap: .25rem; }
 .vm-icon-only > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .vm-icon-only .vm-icon { width: 1.25rem; height: 1.25rem; }
+.vm-bot-stepper { display: inline-flex; align-items: stretch; overflow: hidden; border-radius: .875rem; background: var(--vm-raised);
+  box-shadow: inset 0 0 0 2px var(--vm-border), 0 .25rem 0 var(--vm-edge); }
+.vm-bot-stepper .vm-btn { width: 2.5rem; min-width: 0; padding: .5rem 0; border-radius: 0; background: none; box-shadow: none; }
+.vm-bot-stepper .vm-btn + .vm-btn { box-shadow: inset 2px 0 0 var(--vm-border); }
+.vm-bot-stepper .vm-btn:disabled { background: none; opacity: .4; }
+.vm-bot-stepper .vm-btn .vm-icon { width: 1.25rem; height: 1.25rem; }
 .vm-side-join[data-short]::after { content: attr(data-short); }
 .vm-side-join .vm-icon { width: 1.1rem; height: 1.1rem; margin-right: .375rem; }
 .vm-side-join { display: inline-flex; align-items: center; justify-content: center; }
 .vm-side-join > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .vm-side-join:not([data-short]) > span { position: static; width: auto; height: auto; clip-path: none; }
-.vm-side-actions .vm-side-join { grid-column: auto; font-size: .95rem; padding: .5rem; }
+.vm-side-actions .vm-side-join { font-size: .95rem; padding: .5rem; }
 .vm-side-actions > [hidden] { display: none; }
 .vm-side-join { background: var(--vm-text); color: var(--vm-bg); border-color: var(--vm-text); }
 .vm-side-join:disabled { opacity: .75; }
@@ -95,8 +109,8 @@ export const LOBBY_CSS = `
 .vm-how li { display: flex; align-items: center; gap: .75rem; font-weight: 700; font-size: 1.1rem; }
 .vm-how li small { margin-left: auto; color: var(--vm-text-muted); font-weight: 600; font-size: .85rem; text-align: right; }
 .vm-how .vm-icon { color: var(--vm-highlight); width: 1.5rem; height: 1.5rem; }
-.vm-lobby-footer { position: static; z-index: 2; display: flex; flex-wrap: wrap; align-items: center;
-  justify-content: space-between; gap: .75rem 1.5rem; width: 100%; padding: .75rem .75rem .75rem 1.25rem;
+.vm-lobby-footer { position: static; z-index: 2; display: flex; flex-direction: column; align-items: stretch;
+  gap: .75rem; width: 100%; padding: 1rem 1rem 1rem 1.25rem;
   border-radius: 1.5rem; background: var(--vm-surface);
   box-shadow: 0 0 0 2px var(--vm-border), 0 -.75rem 1.5rem var(--vm-bg), 0 .5rem 1.5rem var(--vm-shadow); }
 .vm-summary { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; flex: 0 1 auto; min-width: 0; }
@@ -106,12 +120,17 @@ export const LOBBY_CSS = `
   background: var(--vm-cell); font-weight: 700; font-size: .875rem; color: var(--vm-text-muted); white-space: nowrap; }
 .vm-chip .vm-icon { color: var(--vm-text); width: 1.1em; height: 1.1em; }
 .vm-sep { display: none; }
-.vm-lobby-cta { display: flex; align-items: center; gap: 1rem; margin-left: auto; }
+.vm-lobby-cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1rem; }
 .vm-lobby-status { display: flex; align-items: center; gap: .375rem; margin: 0; padding: .375rem .875rem; border-radius: 999px;
   font-size: .95rem; font-weight: 800; color: var(--vm-success);
   background: color-mix(in srgb, var(--vm-success) 14%, transparent); }
 .vm-lobby-status-blocked { color: var(--vm-highlight); background: var(--vm-highlight-soft); }
-@media (min-width: 52rem) { .vm-lobby-footer { position: sticky; bottom: 1rem; } }
+@media (min-width: 52rem) {
+  /* Under the teams, and in view while the host scrolls the settings. */
+  .vm-lobby-footer { position: sticky; top: 1rem; }
+  .vm-lobby-cta { flex-direction: column; align-items: stretch; }
+  .vm-lobby-cta .vm-btn-go { justify-content: center; }
+}
 @media (max-width: 51.99rem) {
   .vm-lobby-footer { position: sticky; bottom: .75rem; padding: .75rem; border-radius: 1.25rem; }
   .vm-summary { display: none; }
@@ -123,18 +142,17 @@ export const LOBBY_CSS = `
   .vm-lobby-head .vm-headline { font-size: 1.35rem; }
   .vm-side-X { background: var(--vm-banner-x); color: var(--vm-on-banner); box-shadow: 0 .375rem 0 var(--vm-banner-x-edge); }
   .vm-side-O { background: var(--vm-banner-o); color: var(--vm-on-banner); box-shadow: 0 .375rem 0 var(--vm-banner-o-edge); }
-  .vm-side-head { flex-direction: column; padding: 1rem .5rem .25rem; text-align: center; }
-  .vm-side-head .vm-team-mark { width: 3.5rem; height: 3.5rem; padding: .5rem; border-radius: .875rem; }
-  .vm-side-count { display: none; }
-  .vm-players { text-align: center; min-height: 3rem; }
-  .vm-players li { justify-content: center; }
+  /* The blue team, then the orange one: a block each, full width. */
+  .vm-sides { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+  .vm-side-head { flex-direction: row; align-items: center; padding: .75rem .75rem .25rem; gap: .75rem; text-align: left; }
+  .vm-side-head .vm-team-mark { width: 2.75rem; height: 2.75rem; padding: .375rem; border-radius: .75rem; }
+  .vm-side-head h3 { font-size: 1.35rem; white-space: nowrap; }
+  .vm-side-count { display: block; margin-left: auto; font-size: 1rem; }
+  .vm-players { min-height: 3rem; text-align: left; }
+  .vm-players li { justify-content: flex-start; }
   .vm-players li::before { color: #fff !important; }
   .vm-players .vm-icon { color: var(--vm-gold); }
   .vm-tag { background: rgb(255 255 255 / .2); color: #fff; }
-  .vm-side-head h3 { font-size: .95rem; white-space: nowrap; }
-  .vm-side-head { padding: .625rem; gap: .375rem; }
-  .vm-side-count { font-size: .8rem; }
-  .vm-side-head .vm-team-mark { width: 1.75rem; height: 1.75rem; }
   .vm-lobby-cta { width: 100%; flex-direction: column; align-items: stretch; margin-left: 0; text-align: center; }
   .vm-lobby-cta .vm-lobby-status { justify-content: center; }
 }
@@ -236,24 +254,28 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
       node.replaceChildren(icon(doc, 'robot'), icon(doc, sign), el(doc, 'span', '', label));
       return node;
     };
-    // One bot button at a time: remove once the team has a bot, add before. Both stay in the DOM.
+    // No bot yet: one "bot +" button. With a bot: a "- / +" stepper to remove or add more. Labels stay in the DOM.
     const hasBot = onSide.some((player) => player.bot);
-    const [addBot, removeBot] = [
-      botButton(t('tictaccrazy.lobby.bot.add'), 'plus', onSide.length >= MAX_PER_SIDE, () => {
+    const addBot = botButton(
+      t('tictaccrazy.lobby.bot.add'),
+      'plus',
+      onSide.length >= MAX_PER_SIDE,
+      () => {
         options.actions.addBot(team);
-      }),
-      botButton(
-        t('tictaccrazy.lobby.bot.remove'),
-        'minus',
-        !onSide.some((player) => player.bot),
-        () => {
-          options.actions.removeBot(team);
-        },
-      ),
-    ];
-    addBot.hidden = hasBot;
-    removeBot.hidden = !hasBot;
-    actions.append(addBot, removeBot);
+      },
+    );
+    const removeBot = botButton(t('tictaccrazy.lobby.bot.remove'), 'minus', !hasBot, () => {
+      options.actions.removeBot(team);
+    });
+    if (hasBot) {
+      const stepper = el(doc, 'div', 'vm-bot-stepper');
+      for (const node of [removeBot, addBot]) node.querySelector('.vm-icon')?.remove();
+      stepper.append(removeBot, addBot);
+      actions.append(stepper);
+    } else {
+      removeBot.hidden = true;
+      actions.append(addBot, removeBot);
+    }
   }
   if (actions.childElementCount > 0) card.append(actions);
   return card;
@@ -633,14 +655,15 @@ export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
   const { state, t } = options;
   const block = el(doc, 'div', 'vm-lobby');
   const panels = el(doc, 'div', 'vm-lobby-panels');
-  panels.append(
-    teams(doc, options),
-    createPanel(
-      doc,
-      options.isHost ? t('tictaccrazy.lobby.panel.settings') : t('tictaccrazy.lobby.howItWillBe'),
-      settings(doc, options),
-    ),
+  const teamsNode = teams(doc, options);
+  teamsNode.classList.add('vm-lobby-area-teams');
+  const settingsNode = createPanel(
+    doc,
+    options.isHost ? t('tictaccrazy.lobby.panel.settings') : t('tictaccrazy.lobby.howItWillBe'),
+    settings(doc, options),
   );
+  settingsNode.classList.add('vm-lobby-area-settings');
+  panels.append(teamsNode, settingsNode);
   const head = el(doc, 'div', 'vm-lobby-head');
   const title = el(doc, 'div', 'vm-lobby-title');
   const logo = el(doc, 'span', 'vm-lobby-logo');
@@ -675,7 +698,7 @@ export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
     cta.append(el(doc, 'p', 'vm-muted', t('tictaccrazy.lobby.waitingHost')));
   }
   footer.append(cta);
-  block.append(footer);
+  panels.append(footer);
   if (state.notice) {
     block.append(el(doc, 'p', 'vm-notice', t(`tictaccrazy.lobby.notice.${state.notice}`)));
   }
