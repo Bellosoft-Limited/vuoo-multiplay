@@ -5,15 +5,7 @@
 import type { Locale } from '@vuoo/i18n';
 
 import type { FirewaterKey } from '../catalogs.js';
-import {
-  GRID_H,
-  GRID_W,
-  LEVEL_NAME_LENGTH,
-  MAX_TIME_LIMIT_SECONDS,
-  MIN_TIME_LIMIT_SECONDS,
-  type Cell,
-  type CustomLevel,
-} from '../contracts.js';
+import { GRID_H, GRID_W, LEVEL_NAME_LENGTH, type Cell, type CustomLevel } from '../contracts.js';
 import { createGame, publicStateOf } from '../rules/game.js';
 import {
   MOVER_SIZE_MAX,
@@ -39,7 +31,6 @@ import {
   placement,
   setLink,
   setMoverEnd,
-  setTimeLimit,
   TILE_TOOLS,
   updateMover,
   type Selection,
@@ -48,7 +39,14 @@ import {
 } from './level-editor-model.js';
 import { fitSpace, type Renderer } from './renderer.js';
 import { buildScene, staticLayers, type Layer, type Scene, type StaticLayers } from './scene.js';
-import { deviceIconScene, expandIconScene, moverIconScene, toolIconScene } from './tool-icons.js';
+import {
+  deviceIconScene,
+  expandIconScene,
+  levelActionIconScene,
+  moverIconScene,
+  toolIconScene,
+  type LevelAction,
+} from './tool-icons.js';
 
 export const BOARD_CSS = `
 .fw-editor { display: flex; flex-direction: column; gap: 10px; font: inherit; color: inherit; }
@@ -62,7 +60,7 @@ export const BOARD_CSS = `
 .fw-ed-board { display: flex; flex-direction: column; gap: 10px; }
 .fw-ed-board > * { flex: none; }
 .fw-ed-board[data-expanded='true'] { position: fixed; inset: 0; z-index: 1000; overflow: auto; padding: 16px 24px;
-  background: Canvas; color: CanvasText; }
+  background: var(--color-card, Canvas); color: var(--color-card-foreground, CanvasText); }
 .fw-ed-board[data-expanded='true'] .fw-ed-stage { width: min(100%, calc((100vh - 240px) * 16 / 9));
   align-self: center; }
 .fw-ed-props { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; }
@@ -149,6 +147,15 @@ export interface LevelBoard {
   readonly root: HTMLElement;
   /** Shows a level to edit; another level than the one shown starts with nothing selected. */
   show(level: CustomLevel, index: number): void;
+  /**
+   * Adds a button with its icon to the Edit group, after Enlarge, for an action on the levels (export, save, delete);
+   * the caller wires it. `setLabel` changes its visible text.
+   */
+  addLevelAction(
+    action: LevelAction,
+    testId: string,
+    text: string,
+  ): { readonly button: HTMLButtonElement; setLabel(text: string): void };
   destroy(): void;
 }
 
@@ -221,27 +228,13 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
   const root = el(doc, 'div', 'fw-ed-board');
   root.dataset.testid = 'firewater-editor-board';
 
-  // Name and own time limit.
+  // Name.
   const props = el(doc, 'div', 'fw-ed-props');
   const nameInput = el(doc, 'input');
   nameInput.type = 'text';
   nameInput.maxLength = LEVEL_NAME_LENGTH.max;
   nameInput.dataset.testid = 'firewater-editor-name';
-  const limitInput = numberInput(doc, undefined, {
-    min: MIN_TIME_LIMIT_SECONDS,
-    max: MAX_TIME_LIMIT_SECONDS,
-    step: 10,
-  });
-  limitInput.dataset.testid = 'firewater-editor-time-limit';
-  limitInput.placeholder = t('firewater.editor.timeLimitPlaceholder');
-  props.append(
-    labelled(doc, t('firewater.editor.name'), nameInput),
-    labelled(
-      doc,
-      t('firewater.editor.timeLimit', { min: MIN_TIME_LIMIT_SECONDS, max: MAX_TIME_LIMIT_SECONDS }),
-      limitInput,
-    ),
-  );
+  props.append(labelled(doc, t('firewater.editor.name'), nameInput));
 
   // Tools.
   const tools = el(doc, 'div', 'fw-ed-tools');
@@ -271,6 +264,8 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
   expand.append(expandIcon.host, expandLabel);
   toolIcons.push(expandIcon);
 
+  /** The Edit group's row: Select, Remove, Enlarge, then the level actions (`addLevelAction`). */
+  let editRow: HTMLElement | null = null;
   for (const group of TOOL_GROUPS) {
     const box = el(doc, 'div', 'fw-ed-group');
     box.dataset.group = group.id;
@@ -288,7 +283,10 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
       toolButtons.set(name, node);
       row.append(node);
     }
-    if (group.id === 'edit') row.append(expand);
+    if (group.id === 'edit') {
+      row.append(expand);
+      editRow = row;
+    }
     tools.append(box);
   }
 
@@ -441,9 +439,6 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
   function renderProps(): void {
     if (!level) return;
     if (doc.activeElement !== nameInput) nameInput.value = level.name;
-    if (doc.activeElement !== limitInput) {
-      limitInput.value = level.timeLimitSeconds === undefined ? '' : String(level.timeLimitSeconds);
-    }
   }
 
   /**
@@ -589,8 +584,10 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
       problems.unshift(item);
     }
     status.dataset.valid = String(problems.length === 0);
+    // Shown only when there are problems: edits are checked as they are made, so a level without any needs no note.
+    status.hidden = problems.length === 0;
     if (problems.length === 0) {
-      status.replaceChildren(el(doc, 'p', 'fw-ed-valid', t('firewater.editor.levelValid')));
+      status.replaceChildren();
       return;
     }
     const list = el(doc, 'ul', 'fw-ed-issues');
@@ -765,16 +762,6 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
     { signal },
   );
 
-  limitInput.addEventListener(
-    'change',
-    () => {
-      if (!level) return;
-      const raw = limitInput.value.trim();
-      commit(setTimeLimit(level, raw === '' ? undefined : Number(raw)));
-    },
-    { signal },
-  );
-
   panel.addEventListener(
     'change',
     (event) => {
@@ -860,6 +847,23 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
       issues = validateLevel(next);
       drawIcons();
       render();
+    },
+    addLevelAction(action, testId, text) {
+      const node = button(doc, '', testId);
+      node.className = 'fw-ed-tool';
+      node.dataset.action = action;
+      const icon = iconOf(levelActionIconScene(action), action);
+      toolIcons.push(icon);
+      const label = el(doc, 'span', '', text);
+      node.append(icon.host, label);
+      editRow?.append(node);
+      drawIcons();
+      return {
+        button: node,
+        setLabel(next) {
+          label.textContent = next;
+        },
+      };
     },
     destroy() {
       observer?.disconnect();

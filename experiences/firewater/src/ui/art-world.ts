@@ -31,7 +31,6 @@ import {
   rect,
   seededRandom,
   sparkle,
-  text,
   unit,
   withAlpha,
   type Shape,
@@ -552,8 +551,8 @@ function moverArrow(x: number, y: number, name: ArrowName, lit: boolean, tag: st
   );
 }
 
-/** Stripes wide enough for their colours to read at a glance: 3 across a new platform (3 × 1), 2 or 3 on a gate. */
-const STRIPE_PERIOD = 4 / 3;
+/** Narrow stripes, still wide enough for their colours to read at a glance: one every three quarters of a tile. */
+const STRIPE_PERIOD = 0.75;
 
 /**
  * Diagonal stripes across a `w` × `h` box, centred on it, taking `colors` in turn; narrower when the box has more
@@ -805,6 +804,44 @@ export interface DoorInput {
   readonly openedAt: number | null;
 }
 
+/**
+ * `count` gems evenly spread along a door's outline, `radius` from its middle: up the left side from the floor
+ * (`bottom`), over the arch centred on (0.5, `spring`) and down the right side. The first `lit` are in their colours,
+ * the others dark.
+ */
+function ringGems(
+  element: Element,
+  count: number,
+  lit: number,
+  radius: number,
+  spring: number,
+  bottom: number,
+  timeMs: number,
+): Shape[] {
+  const side = bottom - spring;
+  const arch = Math.PI * radius;
+  const length = side * 2 + arch;
+  const at = (distance: number): [number, number] => {
+    if (distance < side) return [0.5 - radius, bottom - distance];
+    if (distance < side + arch) {
+      const angle = Math.PI + ((distance - side) / arch) * Math.PI;
+      return [0.5 + Math.cos(angle) * radius, spring + Math.sin(angle) * radius];
+    }
+    return [0.5 + radius, spring + (distance - side - arch)];
+  };
+  return Array.from({ length: count }, (_, index) => {
+    const [x, y] = at(((index + 0.5) * length) / count);
+    const on = index < lit;
+    // Two thirds the size of the gems in the level.
+    return group(
+      x,
+      y,
+      on ? gemFigure(element, 2 / 3, timeMs) : gemFigure(element, 2 / 3),
+      on ? { tag: 'door-gem:on' } : { alpha: 0.3, tag: 'door-gem:off' },
+    );
+  });
+}
+
 /** A small emblem: a flame or a droplet, centred on (0, 0), `size` tiles tall. */
 export function emblem(element: Element, size: number, fill: string): Shape {
   const k = size / 1;
@@ -834,16 +871,13 @@ export function doorShapes(
   level: Level,
   doors: Readonly<Record<Element, DoorInput>>,
   timeMs: number,
-  countText: (collected: number, total: number) => string,
 ): Shape[] {
   const totals = gemTotals(level);
   const s = timeMs / 1000;
   const shapes: Shape[] = [];
-  // Doors side by side would overlap their counts: Water's count then sits a step higher. Doors in neighbouring
-  // columns are drawn narrower, so their frames do not overlap.
+  // Doors in neighbouring columns are drawn narrower, so their frames do not overlap.
   const [fireX, fireY] = level.doors.fire;
   const [waterX, waterY] = level.doors.water;
-  const crowded = Math.abs(fireX - waterX) < 1.5 && Math.abs(fireY - waterY) < 1;
   const halfW =
     Math.abs(fireX - waterX) < 1.5 && Math.abs(fireY - waterY) < 2
       ? NARROW_DOOR_HALF_W
@@ -852,7 +886,6 @@ export function doorShapes(
     const [x, y] = level.doors[element];
     const door = doors[element];
     const colors = PALETTE[element];
-    const raise = crowded && element === 'water' ? 0.55 : 0;
     const openness = door.open
       ? door.openedAt === null
         ? 1
@@ -908,32 +941,20 @@ export function doorShapes(
           alpha: 1 - openness * 0.6,
         },
       ),
-      // Keystone: the owner's gem shape.
-      group(0.5, top + 0.08, gemFigure(element, 0.5, timeMs)),
+      // The door's gems spread along its outline, from the left foot to the right one: lit once collected, dark until then. Without gems, one
+      // lit keystone in the owner's gem shape.
+      ...(totals[element] === 0
+        ? [group(0.5, top + 0.08, gemFigure(element, 0.5, timeMs))]
+        : ringGems(
+            element,
+            totals[element],
+            door.collected,
+            halfW - inner / 2,
+            spring,
+            bottom,
+            timeMs,
+          )),
     ];
-    if (totals[element] > 0) {
-      // Above the keystone.
-      const cy = Math.max(y + top - 0.51 - raise, 1.3 + raise);
-      children.push(
-        group(0.5, cy - y, [
-          rect(-0.62, -0.22, 1.24, 0.44, {
-            r: 0.22,
-            fill: PALETTE.ui.panel,
-            stroke: {
-              color: withAlpha(door.open ? colors.light : '#ffffff', door.open ? 0.9 : 0.18),
-              width: 0.03,
-            },
-          }),
-          group(-0.34, 0, gemFigure(element, 0.55, timeMs)),
-          text(0.14, 0, countText(door.collected, totals[element]), {
-            size: 0.3,
-            fill: door.open ? colors.light : PALETTE.ui.text,
-            maxWidth: 0.7,
-            tag: `door-count:${element}`,
-          }),
-        ]),
-      );
-    }
     shapes.push(group(x, y, children, { tag: `door:${element}:${door.open ? 'open' : 'closed'}` }));
   }
   return shapes;

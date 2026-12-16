@@ -116,6 +116,5 @@
       "speed": 4,
       "triggeredBy": ["button-bridge"]
     }
-  ],
-  "timeLimitSeconds": 180
+  ]
 }

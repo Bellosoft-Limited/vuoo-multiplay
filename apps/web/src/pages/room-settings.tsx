@@ -105,6 +105,15 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
       onChanged();
     });
 
+  const runAction = (action: RoomHostAction, choice?: string) => {
+    const option = action.options?.find((entry) => entry.value === choice);
+    void run(async () => {
+      if (!host) throw new ApiError(0, 'NETWORK_ERROR');
+      await runHostAction(host.client, action.command, choice);
+      setNotice(option ? gameLabel(option.label, option.params) : gameLabel(action.label));
+    });
+  };
+
   const confirm = () => {
     if (!confirming) return;
     if (confirming.kind === 'restart') {
@@ -120,13 +129,7 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
         onClose();
       });
     } else {
-      const { action, choice } = confirming;
-      const option = action.options?.find((entry) => entry.value === choice);
-      void run(async () => {
-        if (!host) throw new ApiError(0, 'NETWORK_ERROR');
-        await runHostAction(host.client, action.command, choice);
-        setNotice(option ? gameLabel(option.label, option.params) : gameLabel(action.label));
-      });
+      runAction(confirming.action, confirming.choice);
     }
   };
 
@@ -220,7 +223,9 @@ export function RoomSettings({ room, experience, onClose, onChanged }: RoomSetti
                 disabled={busy || host === null}
                 variant="outline"
                 onRun={(choice) => {
-                  setConfirming({ kind: 'action', action, choice });
+                  // A setting picked in an immediate list applies at once, unless the game asks to confirm it.
+                  if (action.choice?.immediate && !action.confirm) runAction(action, choice);
+                  else setConfirming({ kind: 'action', action, choice });
                 }}
               />
             ) : (

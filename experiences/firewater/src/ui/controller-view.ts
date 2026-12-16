@@ -1,5 +1,5 @@
 // Fire x Water phone (GDD §4, §7, §8): held in landscape, the background in the player's element colour with the
-// character's shape. Four touch zones (◀ on the left edge and ▶ on the right, Action and Jump between them) send only
+// character's shape. Four touch zones (◀ and ▶ on the left, Action and Jump on the right) send only
 // the button mask; everything shown comes from the published state. Every text goes through `t()` and is set with
 // `textContent`. Pointer handling follows Stackles: pointer capture, `touch-action: none`, and pointerup,
 // pointercancel and lostpointercapture release; a finger that slides onto another zone presses that one instead,
@@ -28,15 +28,7 @@ import {
   type FirewaterPrivateState,
   type FirewaterPublicState,
 } from '../contracts.js';
-import {
-  actionArt,
-  arrowArt,
-  characterArt,
-  gemArt,
-  heartArt,
-  jumpArt,
-  rotateArt,
-} from './controller-art.js';
+import { actionArt, arrowArt, characterArt, jumpArt, rotateArt } from './controller-art.js';
 import { totalClearTimeMs } from '../rules/state.js';
 import { maskOf, phoneViewOf, type PhoneView } from './controller-model.js';
 import { createInputSender } from './input-sender.js';
@@ -81,16 +73,12 @@ const CSS = `
 .fw-ph-chip { display: flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
   background: rgba(0, 0, 0, 0.24); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fw-ph-chip svg { height: 1.25em; width: 1.25em; }
-.fw-ph-hearts { gap: 3px; }
-.fw-ph-heart[data-lost-now='true'] { animation: fw-ph-pop 0.6s ease-out; }
 .fw-ph-door { background: rgba(255, 255, 255, 0.92); color: var(--fw-deep); }
 .fw-ph-pad { position: relative; z-index: 1; display: flex; flex: 1; gap: clamp(12px, 5vw, 56px); min-height: 0;
   padding-top: 10px; }
 .fw-ph-pad[data-live='false'] { opacity: 0.45; }
 .fw-phone[data-screen='paused'] .fw-ph-pad { opacity: 0.55; }
 .fw-ph-cluster { display: flex; flex: 1; gap: 12px; min-width: 0; }
-/* Action and Jump between the arrows: as wide as their two buttons (1 + 1.25) beside one arrow each side. */
-.fw-ph-cluster[data-group='middle'] { flex: 2.25; }
 .fw-ph-btn { position: relative; display: flex; flex: 1; flex-direction: column; align-items: center;
   justify-content: center; gap: 4px; min-width: 0; margin: 0 0 6px; padding: 0; border: 0; border-radius: 26px;
   font: inherit; color: #fff; background: rgba(255, 255, 255, 0.14);
@@ -148,11 +136,10 @@ const CSS = `
   .fw-ph-portrait { display: block; }
 }
 @keyframes fw-ph-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-@keyframes fw-ph-pop { 0% { transform: scale(1.6); } 100% { transform: scale(1); } }
 @keyframes fw-ph-turn { 0%, 30% { transform: rotate(0deg); } 60%, 100% { transform: rotate(-90deg); } }
 @media (prefers-reduced-motion: reduce) {
   .fw-ph-btn { transition: none; }
-  .fw-ph-heart, .fw-ph-rotate-art { animation: none !important; }
+  .fw-ph-rotate-art { animation: none !important; }
 }
 `;
 
@@ -190,14 +177,8 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
 
   const hud = el(doc, 'header', 'fw-ph-hud');
   const who = el(doc, 'div', 'fw-ph-who');
-  const hearts = el(doc, 'div', 'fw-ph-chip fw-ph-hearts');
-  hearts.setAttribute('role', 'img');
-  hearts.dataset.testid = 'firewater-hearts';
-  const gems = el(doc, 'div', 'fw-ph-chip');
-  gems.dataset.testid = 'firewater-gems';
-  const gemsText = el(doc, 'span');
   const door = el(doc, 'div', 'fw-ph-chip fw-ph-door', t('firewater.hud.doorOpen'));
-  hud.append(who, hearts, gems, door);
+  hud.append(who, door);
 
   const pad = el(doc, 'div', 'fw-ph-pad');
   pad.setAttribute('role', 'group');
@@ -214,18 +195,20 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
     zones.set(name, button);
     return button;
   }
-  // ◀ on the left edge, ▶ on the right, Action and Jump between them: each thumb runs from its own edge and reaches
-  // the middle to jump or act.
-  const group = (name: 'left' | 'middle' | 'right', ...buttons: HTMLButtonElement[]) => {
+  // ◀ and ▶ under the left thumb, Action and Jump under the right one.
+  const group = (name: 'move' | 'act', ...buttons: HTMLButtonElement[]) => {
     const cluster = el(doc, 'div', 'fw-ph-cluster');
     cluster.dataset.group = name;
     cluster.append(...buttons);
     return cluster;
   };
   pad.append(
-    group('left', zone('left', arrowArt(doc, 'left'), false)),
-    group('middle', zone('action', actionArt(doc), true), zone('jump', jumpArt(doc), true)),
-    group('right', zone('right', arrowArt(doc, 'right'), false)),
+    group(
+      'move',
+      zone('left', arrowArt(doc, 'left'), false),
+      zone('right', arrowArt(doc, 'right'), false),
+    ),
+    group('act', zone('action', actionArt(doc), true), zone('jump', jumpArt(doc), true)),
   );
 
   const banner = el(doc, 'div', 'fw-ph-banner');
@@ -371,7 +354,6 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
 
   let role: Element | null = null;
   let shownRole: Element | null | undefined;
-  let shownHearts: { count: number; max: number } | null = null;
   let shownMessage = '';
   let wasDead = false;
   let death: { cause: DeathCause; heartsLeft: number } | null = null;
@@ -383,7 +365,6 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
       delete root.dataset.element;
       watermark.replaceChildren();
       who.replaceChildren();
-      gems.replaceChildren(gemsText);
       return;
     }
     root.dataset.element = view.role;
@@ -394,26 +375,9 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
       characterArt(doc, view.role, { face: true }),
       el(doc, 'span', '', t(ROLE_NAME_KEYS[view.role])),
     );
-    gems.replaceChildren(gemArt(doc, view.role), gemsText);
   }
 
   function renderHud(view: PhoneView): void {
-    if (shownHearts?.count !== view.hearts || shownHearts.max !== view.maxHearts) {
-      const lost = shownHearts !== null && view.hearts < shownHearts.count;
-      shownHearts = { count: view.hearts, max: view.maxHearts };
-      hearts.setAttribute('aria-label', t('firewater.hud.hearts', { count: view.hearts }));
-      hearts.replaceChildren(
-        ...Array.from({ length: view.maxHearts }, (_, index) => {
-          const heart = heartArt(doc, index < view.hearts);
-          if (lost && index === view.hearts) heart.dataset.lostNow = 'true';
-          return heart;
-        }),
-      );
-    }
-    gemsText.textContent = t('firewater.hud.gems', {
-      collected: view.gems.collected,
-      total: view.gems.total,
-    });
     door.hidden = !view.doorOpen;
   }
 
@@ -516,16 +480,6 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
           ...hero(),
           el(doc, 'h1', '', t(YOU_ARE_KEYS[view.role])),
           el(doc, 'p', 'fw-ph-tip', t(ROLE_TIP_KEYS[view.role])),
-          rows(
-            view.slots.map((slot) => ({
-              name: t(ROLE_NAME_KEYS[slot.element]),
-              value: slot.nickname ?? t('firewater.lobby.waitingForPlayer'),
-              ...(slot.nickname !== null && !slot.online
-                ? { tag: t('firewater.lobby.offline') }
-                : {}),
-            })),
-          ),
-          el(doc, 'p', '', levelTitle(t, levels, view.levelIndex)),
           status(
             view.bothReady ? 'firewater.lobby.waitingForHost' : 'firewater.lobby.waitingForPartner',
           ),
@@ -629,7 +583,7 @@ export function mountFirewaterController(element: HTMLElement, context: Context)
   }
 
   function render(): void {
-    const view = phoneViewOf(context.getSnapshot(), context.viewer, context.configuration);
+    const view = phoneViewOf(context.getSnapshot(), context.viewer);
     role = view.role;
     const controls = view.role !== null && INPUT_PHASES.has(view.screen);
     root.dataset.screen = view.screen;

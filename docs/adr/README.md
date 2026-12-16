@@ -28,6 +28,7 @@ The other docs describe how the system **is**; ADRs explain **why** it is that w
 | [0019](0019-host-actions-on-the-creators-big-screen.md) | Host actions also on the creator's big screen | Proposed |
 | [0020](0020-host-actions-with-a-list-of-the-rooms-options.md) | Host actions with a list of the room's options | Proposed |
 | [0021](0021-configuration-editors-for-any-field.md) | Configuration editors for any field of the form | Proposed |
+| [0022](0022-host-action-lists-that-apply-on-pick.md) | Host action lists that apply as soon as an option is picked | Proposed |
 
 ## When to write an ADR
 

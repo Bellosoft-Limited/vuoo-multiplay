@@ -18,7 +18,6 @@ import {
   doorOpenedPayloadSchema,
   ELEMENTS,
   FIREWATER_EVENTS,
-  firewaterConfigurationSchema,
   firewaterPublicStateSchema,
   gemCollectedPayloadSchema,
   playerDiedPayloadSchema,
@@ -175,8 +174,6 @@ export function mountFirewaterDisplay(
     levels,
   };
   const { t } = kit;
-  const configuration = firewaterConfigurationSchema.safeParse(context.configuration ?? {});
-  const configuredHearts = configuration.success ? configuration.data.hearts : DEFAULT_HEARTS;
   const join = context.join ?? null;
 
   const style = el(doc, 'style');
@@ -396,7 +393,7 @@ export function mountFirewaterDisplay(
       statics = level ? staticLayers(level, SCREEN_FRAME) : null;
     }
     const maxHearts = Math.max(
-      configuredHearts,
+      view?.maxHearts ?? DEFAULT_HEARTS,
       view?.characters.fire.hearts ?? 0,
       view?.characters.water.hearts ?? 0,
     );

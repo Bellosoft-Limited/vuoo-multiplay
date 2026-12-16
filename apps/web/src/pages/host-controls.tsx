@@ -57,8 +57,8 @@ export function HostControls({ client, experienceKey, actions, awake = false }: 
     setError(null);
     try {
       await runHostAction(client, action.command, choice);
-      // Done: the panel gets out of the way of the game.
-      setOpen(false);
+      // Done: the panel gets out of the way of the game, except after a setting, so the host can set the next one.
+      if (!action.choice?.immediate) setOpen(false);
     } catch (caught) {
       setError(describeApiError(caught, t));
     } finally {
@@ -110,7 +110,7 @@ export function HostControls({ client, experienceKey, actions, awake = false }: 
           role="group"
           aria-label={controls}
           data-testid="host-controls"
-          className="absolute top-full left-0 mt-2 grid w-max max-w-[calc(100vw-1rem)] gap-2 rounded-lg border border-border bg-card p-2 text-card-foreground shadow-lg"
+          className="absolute top-full left-0 mt-2 grid w-max max-w-[calc(100vw-1rem)] grid-cols-[auto_minmax(0,1fr)] gap-2 rounded-lg border border-border bg-card p-2 text-card-foreground shadow-lg"
         >
           {actions.map((action) => {
             const start = (choice?: string) => {
@@ -126,6 +126,7 @@ export function HostControls({ client, experienceKey, actions, awake = false }: 
                 disabled={busy}
                 variant="secondary"
                 size="sm"
+                layout="row"
                 onRun={start}
               />
             ) : (
@@ -133,7 +134,7 @@ export function HostControls({ client, experienceKey, actions, awake = false }: 
                 key={action.command}
                 variant="secondary"
                 size="sm"
-                className="justify-start"
+                className="col-span-2 justify-center"
                 disabled={busy}
                 onClick={() => {
                   start();
@@ -144,7 +145,7 @@ export function HostControls({ client, experienceKey, actions, awake = false }: 
             );
           })}
           {error && (
-            <Alert variant="destructive" role="alert" className="max-w-72">
+            <Alert variant="destructive" role="alert" className="col-span-2 max-w-72">
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}

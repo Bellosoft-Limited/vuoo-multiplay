@@ -33,8 +33,7 @@ produces, the server validates the configuration (`validateExperienceConfig`, `I
 - The editor runs in the creator's browser and is untrusted, like every interface: plain DOM with
   `createElement`/`textContent`, no React and no HTML strings (the rules of ADR-0009). It only helps fill the field;
   the form sends the value with the others and the server alone validates it.
-- If the module is missing or fails to load or mount, the form keeps its JSON input. The form also offers a toggle
-  between the editor and the raw JSON, so a value can be pasted.
+- If the module is missing or fails to load or mount, the form keeps its JSON input.
 - SDK version 1.6.
 
 ## Alternatives considered

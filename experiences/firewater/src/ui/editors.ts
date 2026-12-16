@@ -4,11 +4,9 @@
 import type { ConfigEditorModule } from '@vuoo/experience-sdk/client';
 
 import { mountLevelsEditor } from './level-editor.js';
-import { mountStartLevelEditor } from './start-level-editor.js';
 
 export const editors: ConfigEditorModule['editors'] = {
   levels: (element, context) => mountLevelsEditor(element, context),
-  startLevel: mountStartLevelEditor,
 };
 
 export { catalogs } from '../catalogs.js';

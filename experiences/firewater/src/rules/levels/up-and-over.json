@@ -107,6 +107,5 @@
       "speed": 4,
       "triggeredBy": ["button"]
     }
-  ],
-  "timeLimitSeconds": 180
+  ]
 }

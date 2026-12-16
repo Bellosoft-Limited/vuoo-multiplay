@@ -34,9 +34,9 @@ describe('saved levels', () => {
   it('replaces a level of the same name instead of adding another', () => {
     const store = createSavedLevelStore(window, 'en-GB');
     store.save(level('Mine'));
-    store.save({ ...level('Mine'), timeLimitSeconds: 120 });
+    store.save({ ...level('Mine'), gems: [{ element: 'fire', at: [9, 15] }] });
     expect(store.list()).toHaveLength(1);
-    expect(store.find('Mine')?.timeLimitSeconds).toBe(120);
+    expect(store.find('Mine')?.gems).toHaveLength(1);
   });
 
   it('saves a level still being made, refuses one that does not parse, and a new one when the store is full', () => {

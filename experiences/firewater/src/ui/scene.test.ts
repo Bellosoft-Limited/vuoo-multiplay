@@ -11,7 +11,7 @@ import {
   SUBTILE,
   type FirewaterPublicState,
 } from '../contracts.js';
-import { levelSchema, levelTimeLimitMs, type Level } from '../rules/level.js';
+import { levelSchema, type Level } from '../rules/level.js';
 import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
 import { lobbyPublicState, testLevel } from '../rules/test-support.js';
 import { fitLine } from './art-hud.js';
@@ -73,7 +73,6 @@ const LEVEL: Level = levelSchema.parse({
       triggeredBy: ['button1'],
     },
   ],
-  timeLimitSeconds: 180,
 });
 const STATICS = staticLayers(LEVEL);
 const SCREEN_STATICS = staticLayers(LEVEL, SCREEN_FRAME);
@@ -89,7 +88,7 @@ function state(overrides: Partial<FirewaterPublicState> = {}): FirewaterPublicSt
       level: LEVEL,
       levelIndex: 1,
       hearts: 3,
-      timeLimitMs: levelTimeLimitMs(LEVEL),
+      timeLimitMs: 180_000,
       roles: ROLES,
     }),
     ...overrides,
@@ -376,7 +375,7 @@ describe('scene', () => {
       expect(tagsOf(built, 'characters')).not.toContain('character:water');
     });
 
-    it('opens a door and shows each door its gem count', () => {
+    it('opens a door and lights the gems around it as they are collected', () => {
       const built = scene(
         playing({
           characters: { ...state().characters, fire: { ...state().characters.fire, gems: 2 } },
@@ -387,11 +386,14 @@ describe('scene', () => {
       const tags = tagsOf(built, 'doors');
       expect(tags).toContain('door:fire:open');
       expect(tags).toContain('door:water:closed');
-      const counts = layer(built, 'doors').filter((shape) => shape.tag?.startsWith('door-count:'));
-      expect(counts.map((shape) => (shape.kind === 'text' ? shape.text : ''))).toEqual([
-        '2/2',
-        '0/1',
-      ]);
+      expect(textsOf(built, 'doors')).toEqual([]);
+      // The door's gems around it: Fire's two, both collected, lit; Water's one, not yet, dark.
+      const ring = (element: string) =>
+        flatten(
+          layer(built, 'doors').filter((shape) => shape.tag?.startsWith(`door:${element}:`)),
+        ).flatMap((shape) => (shape.tag?.startsWith('door-gem:') ? [shape.tag] : []));
+      expect(ring('fire')).toEqual(['door-gem:on', 'door-gem:on']);
+      expect(ring('water')).toEqual(['door-gem:off']);
     });
 
     it('draws each pool as a run of its liquid', () => {
@@ -586,7 +588,7 @@ describe('scene', () => {
         moverShapes(level, [[10, 10]], [false, false, false, false]).forEach(collect);
         return stripes;
       };
-      expect(stripesOf([3, 1], ['lever-0'])).toHaveLength(3);
+      expect(stripesOf([3, 1], ['lever-0'])).toHaveLength(5);
       const crowded = stripesOf([1, 1], ['lever-0', 'lever-1', 'lever-2', 'lever-3']);
       expect(new Set(crowded.map((stripe) => stripe.kind === 'path' && stripe.fill))).toEqual(
         new Set([0, 1, 2, 3].map(linkColor)),

@@ -25,37 +25,22 @@ const custom = (index: number, name = `Level ${String(index + 1)}`) => ({
 runExperienceConformance(firewaterExperience, {
   validConfigurations: [
     {},
-    { startLevel: '2', hearts: 1 },
-    { startLevel: '3', hearts: 5, timeLimitSeconds: 60 },
-    { startLevel: '5' },
-    { timeLimitSeconds: 600 },
-    // The room's own levels play after the built-in ones: the start level can be one of them.
     { customLevels: [] },
     { customLevels: [custom(0)] },
-    { customLevels: [custom(4), custom(1), custom(2)], startLevel: '13' },
-    { customLevels: [0, 1, 2, 3, 4].map((index) => custom(index)), startLevel: '15' },
+    { customLevels: [custom(4), custom(1), custom(2)] },
+    { customLevels: [0, 1, 2, 3, 4].map((index) => custom(index)) },
   ],
   invalidConfigurations: [
-    { startLevel: '0' },
-    { startLevel: '16' },
-    // Without levels of its own, a room has the 10 built-in ones.
-    { startLevel: '11' },
-    // The form renders only string enums: the level is a string.
-    { startLevel: 2 },
-    { hearts: 0 },
-    { hearts: 6 },
-    { hearts: 2.5 },
-    { timeLimitSeconds: 59 },
-    { timeLimitSeconds: 601 },
-    { timeLimitSeconds: 90.5 },
+    // The level the room opens on, the hearts and the time limit are the host's, in Game controls.
+    { startLevel: '2' },
+    { hearts: 3 },
+    { timeLimitSeconds: 60 },
     // The room sets the locale (ADR-0011): the configuration does not carry one.
     { locale: 'en-GB' },
     { levels: [] },
     // There is no choice of level set: every room has the built-in levels.
     { levelSet: 'custom' },
     { customLevels: [0, 1, 2, 3, 4, 0].map((index) => custom(index)) },
-    // The start level must be one of the room's levels.
-    { customLevels: [custom(0), custom(1)], startLevel: '13' },
     // Every custom level has a name of 1 to 40 characters and passes the level rules.
     { customLevels: [{ ...custom(0), name: '  ' }] },
     { customLevels: [custom(0, 'x'.repeat(41))] },
@@ -66,13 +51,15 @@ runExperienceConformance(firewaterExperience, {
   validCommands: [
     { type: 'firewater.input.set', actor: 'participant', payload: { buttons: 5, seq: 1 } },
     { type: 'firewater.level.start', actor: 'host', payload: {} },
-    { type: 'firewater.level.next', actor: 'host', payload: {} },
-    { type: 'firewater.level.previous', actor: 'host', payload: {} },
     { type: 'firewater.level.pause', actor: 'host', payload: {} },
     { type: 'firewater.level.resume', actor: 'host', payload: {} },
     { type: 'firewater.level.restart', actor: 'host', payload: {} },
     { type: 'firewater.level.play', actor: 'host', payload: { choice: '1' } },
     { type: 'firewater.level.play', actor: 'host', payload: { choice: '15' } },
+    { type: 'firewater.hearts.set', actor: 'host', payload: { choice: '1' } },
+    { type: 'firewater.hearts.set', actor: 'host', payload: { choice: '5' } },
+    { type: 'firewater.time.set', actor: 'host', payload: { choice: '60' } },
+    { type: 'firewater.time.set', actor: 'host', payload: { choice: '600' } },
   ],
   invalidCommands: [
     { type: 'firewater.input.set', actor: 'participant', payload: {} },
@@ -93,8 +80,14 @@ runExperienceConformance(firewaterExperience, {
       payload: { buttons: 1, seq: 2, element: 'water' },
     },
     { type: 'firewater.level.start', actor: 'host', payload: { levelIndex: 2 } },
-    { type: 'firewater.level.next', actor: 'host', payload: { levelIndex: 1 } },
-    { type: 'firewater.level.previous', actor: 'host', payload: { levelIndex: 0 } },
+    { type: 'firewater.hearts.set', actor: 'host', payload: { choice: '0' } },
+    { type: 'firewater.hearts.set', actor: 'host', payload: { choice: 3 } },
+    // Every level plays with the room's limit: there is no "each level's own".
+    { type: 'firewater.time.set', actor: 'host', payload: { choice: 'level' } },
+    { type: 'firewater.time.set', actor: 'host', payload: { choice: '59' } },
+    { type: 'firewater.time.set', actor: 'host', payload: { choice: '601' } },
+    { type: 'firewater.time.set', actor: 'host', payload: { choice: '090' } },
+    { type: 'firewater.time.set', actor: 'host', payload: { choice: 90 } },
     { type: 'firewater.level.pause', actor: 'host', payload: { seconds: 30 } },
     { type: 'firewater.level.resume', actor: 'host', payload: { now: true } },
     { type: 'firewater.level.restart', actor: 'host', payload: null },
@@ -149,6 +142,7 @@ describe('Fire x Water configuration', () => {
     expect(withOwn?.choice).toEqual({
       label: 'firewater.admin.chooseLevel',
       current: 'levelNumber',
+      immediate: true,
     });
     expect(withOwn?.options).toHaveLength(11);
     expect(withOwn?.options?.[10]).toEqual({
@@ -158,10 +152,7 @@ describe('Fire x Water configuration', () => {
     });
   });
 
-  it('fills every field with its default; the time limit stays empty', () => {
-    expect(validateExperienceConfig(firewaterExperience, {})).toEqual({
-      ok: true,
-      config: { startLevel: '1', hearts: 3 },
-    });
+  it('needs no field: a room without levels of its own plays the built-in ones', () => {
+    expect(validateExperienceConfig(firewaterExperience, {})).toEqual({ ok: true, config: {} });
   });
 });

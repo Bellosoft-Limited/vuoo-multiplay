@@ -7,7 +7,6 @@ import {
   BUTTONS,
   DEFAULT_HEARTS,
   ELEMENTS,
-  firewaterConfigurationSchema,
   INPUT_PHASES,
   TICKS_PER_SECOND,
   type ButtonName,
@@ -47,7 +46,7 @@ export interface PhoneView {
   /** Attempt at the level (public `attempt`): a new one means the server released every button. */
   readonly attempt: number;
   readonly hearts: number;
-  /** Hearts at the start of a level (configuration), for the empty slots. */
+  /** Hearts at the start of the level, for the empty slots. */
   readonly maxHearts: number;
   readonly gems: { readonly collected: number; readonly total: number };
   readonly doorOpen: boolean;
@@ -71,11 +70,6 @@ export interface PhoneView {
 
 type Snapshot = ExperienceUiSnapshot<FirewaterPublicState, FirewaterPrivateState>;
 
-function maxHeartsOf(configuration: unknown): number {
-  const parsed = firewaterConfigurationSchema.safeParse(configuration ?? {});
-  return parsed.success ? parsed.data.hearts : DEFAULT_HEARTS;
-}
-
 function screenOf(
   shared: FirewaterPublicState | null,
   own: FirewaterPrivateState | null,
@@ -94,11 +88,7 @@ function screenOf(
   return shared.phase;
 }
 
-export function phoneViewOf(
-  snapshot: Snapshot,
-  viewer: ExperienceUiViewer,
-  configuration: unknown,
-): PhoneView {
+export function phoneViewOf(snapshot: Snapshot, viewer: ExperienceUiViewer): PhoneView {
   const shared = snapshot.publicState;
   const own = snapshot.privateState;
   const screen = screenOf(shared, own, viewer);
@@ -126,7 +116,7 @@ export function phoneViewOf(
     levelIndex: shared?.levelIndex ?? 0,
     attempt: shared?.attempt ?? 0,
     hearts,
-    maxHearts: Math.max(maxHeartsOf(configuration), hearts),
+    maxHearts: Math.max(shared?.maxHearts ?? DEFAULT_HEARTS, hearts),
     gems: own?.gems ?? { collected: 0, total: 0 },
     doorOpen: role !== null && shared !== null && shared.doorsOpen[role],
     dead: screen === 'playing' && own?.alive === false,

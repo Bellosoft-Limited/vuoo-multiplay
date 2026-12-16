@@ -76,9 +76,6 @@ export function testLevel(options: TestLevelOptions = {}): Level {
     gems: options.gems ?? [],
     devices: options.devices ?? [],
     movers: options.movers ?? [],
-    ...(options.timeLimitSeconds === undefined
-      ? {}
-      : { timeLimitSeconds: options.timeLimitSeconds }),
   };
 }
 
@@ -158,6 +155,8 @@ export interface LobbyStateInput {
   hearts: number;
   /** The level's time limit (`levelTimeLimitMs`). */
   timeLimitMs: number;
+  /** The Time list's value in effect; default `'180'`. */
+  timeChoice?: string;
   /** Seated players; default both seats free. */
   roles?: FirewaterPublicState['roles'];
   /** Clears of the room session so far; default none. */
@@ -177,6 +176,9 @@ export function lobbyPublicState(input: LobbyStateInput): FirewaterPublicState {
     phase: 'lobby',
     levelIndex: input.levelIndex,
     levelNumber: input.levelIndex + 1,
+    maxHearts: hearts,
+    heartsChoice: String(hearts) as FirewaterPublicState['heartsChoice'],
+    timeChoice: input.timeChoice ?? String(timeLimitMs / 1000),
     attempt: 0,
     tick: input.tick ?? 0,
     countdownEndTick: null,

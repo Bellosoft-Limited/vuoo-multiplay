@@ -6,7 +6,6 @@ import {
   type Element,
   type FirewaterPublicState,
 } from '../contracts.js';
-import { levelTimeLimitMs } from '../rules/level.js';
 import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
 import { JUMP_SPEED, MAX_SPEED } from '../rules/physics.js';
 import { builtInLevel, lobbyPublicState } from '../rules/test-support.js';
@@ -25,7 +24,7 @@ function lobby(): FirewaterPublicState {
     level,
     levelIndex: LEVEL,
     hearts: 3,
-    timeLimitMs: levelTimeLimitMs(level),
+    timeLimitMs: 180_000,
   });
 }
 

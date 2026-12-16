@@ -17,7 +17,6 @@ import {
   type FirewaterPrivateState,
   type FirewaterPublicState,
 } from '../contracts.js';
-import { levelTimeLimitMs } from '../rules/level.js';
 import { privateStateOf } from '../rules/state.js';
 import { builtInLevel, lobbyPublicState } from '../rules/test-support.js';
 import { DEATH_VIBRATION } from './controller-view.js';
@@ -40,7 +39,7 @@ function state(overrides: Partial<FirewaterPublicState> = {}): FirewaterPublicSt
       level,
       levelIndex: 0,
       hearts: 3,
-      timeLimitMs: levelTimeLimitMs(level),
+      timeLimitMs: 180_000,
       roles: ROLES,
     }),
     ...overrides,
@@ -79,7 +78,7 @@ function harness(
     experienceKey: 'vuoo.firewater',
     locale,
     t: createTestTranslator(locale, catalogs),
-    configuration: { startLevel: '1', hearts: 3 },
+    configuration: {},
     ...(seat ? { me: ANA } : {}),
     viewer: { participantId: seat ? ANA.participantId : null, isHost: options.isHost ?? false },
     getSnapshot: () => snapshot,
@@ -171,7 +170,7 @@ describe('Fire x Water phone', () => {
       expect(text()).toContain('You are Fire');
       expect(text()).toContain('Lava is safe for you');
       expect(text()).toContain('Waiting for your partner to join…');
-      expect(text()).toContain('Level 1: First Steps');
+      expect(text()).not.toContain('Level 1: First Steps');
       expect(visible(zone('jump'))).toBe(false);
     });
 
@@ -201,7 +200,7 @@ describe('Fire x Water phone', () => {
       });
     });
 
-    it('playing: four labelled zones, hearts and gems, and no banner', () => {
+    it('playing: four labelled zones, no hearts or gems, and no banner', () => {
       const shared = PLAYING();
       const game = harness(shared, {
         own: { ...privateStateOf(shared, level, 'fire'), gems: { collected: 1, total: 4 } },
@@ -213,14 +212,13 @@ describe('Fire x Water phone', () => {
       expect(zone('right').getAttribute('aria-label')).toBe('Move right');
       expect(zone('jump').getAttribute('aria-label')).toBe('Jump');
       expect(zone('action').getAttribute('aria-label')).toBe('Action');
-      expect(q('firewater-hearts')?.getAttribute('aria-label')).toBe('3 hearts');
-      expect(document.querySelectorAll('.fw-ph-heart[data-filled="true"]')).toHaveLength(3);
-      expect(text(q('firewater-gems'))).toBe('Gems: 1/4');
+      expect(q('firewater-hearts')).toBeNull();
+      expect(q('firewater-gems')).toBeNull();
       expect(visible(q('firewater-banner'))).toBe(false);
       expect(visible(q('firewater-message'))).toBe(false);
     });
 
-    it('dead: "Respawning…", one heart fewer, and a vibration on the player’s own death only', () => {
+    it('dead: "Respawning…" and a vibration on the player’s own death only', () => {
       const shared = PLAYING();
       const game = harness(shared);
       mount(document.body, game.context);
@@ -242,9 +240,6 @@ describe('Fire x Water phone', () => {
       expect(vibrate).toHaveBeenCalledWith(DEATH_VIBRATION);
       expect(text(q('firewater-banner'))).toContain('Respawning…');
       expect(text(q('firewater-banner'))).toContain('Water! Only Water can cross it.');
-      expect(q('firewater-hearts')?.getAttribute('aria-label')).toBe('2 hearts');
-      expect(document.querySelectorAll('.fw-ph-heart[data-filled="true"]')).toHaveLength(2);
-      expect(document.querySelector('.fw-ph-heart[data-lost-now="true"]')).not.toBeNull();
       // The controls stay live: holding a direction through the respawn is up to the player.
       expect(visible(zone('right'))).toBe(true);
 

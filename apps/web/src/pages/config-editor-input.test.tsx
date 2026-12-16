@@ -116,9 +116,6 @@ async function render(
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 }
 
-const button = (name: string) =>
-  [...container.querySelectorAll('button')].find((b) => b.textContent === name);
-
 describe('ConfigEditorInput', () => {
   it('mounts the editor with the parsed value, the UI locale and the game catalogs', async () => {
     const { registry, track, contexts } = probeEditor();
@@ -171,22 +168,6 @@ describe('ConfigEditorInput', () => {
     expect(context?.getValues()).toEqual({});
   });
 
-  it('switches to the raw JSON and back, remounting the editor', async () => {
-    const { registry, track, unmount } = probeEditor();
-    await render(registry);
-    act(() => {
-      button('Edit as JSON')?.click();
-    });
-    expect(unmount).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[data-testid="json"]')).not.toBeNull();
-    await act(async () => {
-      button('Use the editor')?.click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(track).toHaveBeenCalledTimes(2);
-    expect(container.querySelector('[data-testid="json"]')).toBeNull();
-  });
-
   it('falls back to the JSON input when the editor cannot be loaded', async () => {
     for (const registry of [
       { 'vuoo.probe': () => Promise.reject(new Error('chunk')) },
@@ -195,7 +176,6 @@ describe('ConfigEditorInput', () => {
       await render(registry);
       expect(container.querySelector('[data-testid="json"]')).not.toBeNull();
       expect(container.textContent).toContain('The editor could not be loaded.');
-      expect(button('Use the editor')).toBeUndefined();
       act(() => {
         root.unmount();
       });
@@ -203,13 +183,12 @@ describe('ConfigEditorInput', () => {
     }
   });
 
-  it('gives an editor of a list of options its value as text and stores the text it sets, with no JSON toggle', async () => {
+  it('gives an editor of a list of options its value as text and stores the text it sets', async () => {
     const { registry, contexts } = probeEditor();
     await render(registry, { laps: '3', start: '2' }, false, 'start');
     const [context] = contexts;
     expect(context?.value).toBe('2');
     expect(container.textContent).toContain('Desenhe a pista');
-    expect(button('Edit as JSON')).toBeUndefined();
     act(() => {
       context?.onChange('3');
     });
@@ -253,7 +232,6 @@ describe('ConfigEditorInput', () => {
     );
     expect(container.querySelector('[data-testid="json"]')).not.toBeNull();
     expect(container.textContent).toContain('The editor could not be loaded.');
-    expect(button('Use the editor')).toBeUndefined();
   });
 
   it('under StrictMode mounts one editor and unmounts it with the form', async () => {

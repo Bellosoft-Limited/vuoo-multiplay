@@ -9,6 +9,11 @@ import {
   GRID_H,
   GRID_W,
   INPUT_PHASES,
+  MAX_HEARTS,
+  MAX_TIME_LIMIT_SECONDS,
+  MIN_HEARTS,
+  MIN_TIME_LIMIT_SECONDS,
+  DEFAULT_TIME_LIMIT_SECONDS,
   SUBTILE,
   TICKS_PER_SECOND,
   type CharacterWire,
@@ -36,7 +41,7 @@ import {
   type InputLatch,
   type StepInput,
 } from './input.js';
-import { levelTimeLimitMs, type Level } from './level.js';
+import type { Level } from './level.js';
 import {
   createWorld,
   gemsCollected,
@@ -57,8 +62,14 @@ export interface GameSetup {
   startLevelIndex: number;
   /** Hearts each player starts every level with (configuration `hearts`). */
   hearts: number;
-  /** Configured time limit; empty uses each level's own (GDD §5.6). */
+  /** Time limit of every level until the host sets another; default 180 s (GDD §5.6). */
   timeLimitSeconds?: number;
+}
+
+/** What each level is set up with: the configuration's at first, then the host's Hearts and Time lists. */
+export interface LevelSettings {
+  hearts: number;
+  timeLimitSeconds: number;
 }
 
 /** A participant in the room, seated or waiting without a role. */
@@ -69,6 +80,10 @@ export interface Presence {
 
 export interface Game {
   readonly setup: GameSetup;
+  /** Hearts and time limit the next level set up takes (`setHearts`, `setTimeLimit`). */
+  settings: LevelSettings;
+  /** Hearts each player had when this level was set up. */
+  maxHearts: number;
   /** Everyone in the room, seated or waiting, in arrival order (a `Map` keeps insertion order). */
   present: Map<string, Presence>;
   /** The participant holding each role; `null` while the seat is free (GDD §2). */
@@ -149,9 +164,10 @@ function resetLevel(game: Game, levelIndex: number): void {
   game.levelIndex = levelIndex;
   game.level = level;
   game.playedSteps = 0;
-  game.timeLimitMs = levelTimeLimitMs(level, game.setup.timeLimitSeconds);
+  game.timeLimitMs = game.settings.timeLimitSeconds * 1000;
   game.world = createWorld(level);
-  game.hearts = { fire: game.setup.hearts, water: game.setup.hearts };
+  game.hearts = { fire: game.settings.hearts, water: game.settings.hearts };
+  game.maxHearts = game.settings.hearts;
   for (const element of ELEMENTS) forgetInput(game, element);
   game.outcome = null;
   game.countdownEndTick = null;
@@ -161,8 +177,11 @@ function resetLevel(game: Game, levelIndex: number): void {
 /** A game in the lobby of `setup.startLevelIndex`, with nobody in the room. */
 export function createGame(setup: GameSetup): Game {
   const level = levelAt(setup, setup.startLevelIndex);
+  const timeLimitSeconds = setup.timeLimitSeconds ?? DEFAULT_TIME_LIMIT_SECONDS;
   return {
     setup,
+    settings: { hearts: setup.hearts, timeLimitSeconds },
+    maxHearts: setup.hearts,
     present: new Map(),
     seats: { fire: null, water: null },
     lastSeq: { fire: 0, water: 0 },
@@ -174,7 +193,7 @@ export function createGame(setup: GameSetup): Game {
     countdownEndTick: null,
     pausedByHost: false,
     playedSteps: 0,
-    timeLimitMs: levelTimeLimitMs(level, setup.timeLimitSeconds),
+    timeLimitMs: timeLimitSeconds * 1000,
     world: createWorld(level),
     hearts: { fire: setup.hearts, water: setup.hearts },
     latches: { fire: createLatch(), water: createLatch() },
@@ -289,12 +308,6 @@ export function startLevel(game: Game): ActionResult {
   return { ok: true, events: setUpLevel(game, game.levelIndex, 1) };
 }
 
-/** Next level: only after a clear (clearing the last level goes straight to `finished`). */
-export function nextLevel(game: Game): ActionResult {
-  if (game.phase !== 'cleared') return refuse('next level only after a clear');
-  return { ok: true, events: setUpLevel(game, game.levelIndex + 1, 1) };
-}
-
 /**
  * Play level (any level of the list, from any phase; no level waits for another to be cleared): with both roles
  * seated and online it starts from its countdown, like Start level; otherwise its lobby opens and waits for them.
@@ -308,10 +321,36 @@ export function playLevel(game: Game, levelIndex: number): ActionResult {
   return { ok: true, events: setUpLevel(game, levelIndex, again ? game.attempt + 1 : 1) };
 }
 
-/** Previous level: the level before this one, as Play level plays it; the first level has none. */
-export function previousLevel(game: Game): ActionResult {
-  if (game.levelIndex === 0) return refuse('no level before the first');
-  return playLevel(game, game.levelIndex - 1);
+/**
+ * Hearts (any phase): each player has `hearts` from the next level set up on (Start, Restart, Play level). A level
+ * under way keeps its hearts; the level waiting in the lobby takes them at once.
+ */
+export function setHearts(game: Game, hearts: number): ActionResult {
+  if (!Number.isInteger(hearts) || hearts < MIN_HEARTS || hearts > MAX_HEARTS) {
+    return refuse('hearts out of range');
+  }
+  game.settings.hearts = hearts;
+  if (game.phase === 'lobby') {
+    game.hearts = { fire: hearts, water: hearts };
+    game.maxHearts = hearts;
+  }
+  return { ok: true, events: [] };
+}
+
+/**
+ * Time (any phase): the limit from the next level set up on, in whole seconds (GDD §5.6). A level under way keeps its clock; the level waiting in the lobby takes it at once.
+ */
+export function setTimeLimit(game: Game, seconds: number): ActionResult {
+  if (
+    !Number.isInteger(seconds) ||
+    seconds < MIN_TIME_LIMIT_SECONDS ||
+    seconds > MAX_TIME_LIMIT_SECONDS
+  ) {
+    return refuse('time limit out of range');
+  }
+  game.settings.timeLimitSeconds = seconds;
+  if (game.phase === 'lobby') game.timeLimitMs = seconds * 1000;
+  return { ok: true, events: [] };
 }
 
 /**
@@ -597,6 +636,9 @@ export function publicStateOf(game: Game): FirewaterPublicState {
     phase: game.phase,
     levelIndex: game.levelIndex,
     levelNumber: game.levelIndex + 1,
+    maxHearts: game.maxHearts,
+    heartsChoice: String(game.settings.hearts) as FirewaterPublicState['heartsChoice'],
+    timeChoice: String(game.settings.timeLimitSeconds),
     attempt: game.attempt,
     tick: game.tick,
     countdownEndTick: game.countdownEndTick,

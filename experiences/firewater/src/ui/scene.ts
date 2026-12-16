@@ -255,12 +255,7 @@ export function buildScene(statics: StaticLayers | null, input: SceneInput): Sce
       ),
       inLevel('movers', moverShapes(level, view.movers, view.devices)),
       inLevel('gems', gemShapes(level, view.gems, timeMs)),
-      inLevel(
-        'doors',
-        doorShapes(level, doors, timeMs, (collected, total) =>
-          input.kit.t('firewater.hud.count', { collected, total }),
-        ),
-      ),
+      inLevel('doors', doorShapes(level, doors, timeMs)),
       inLevel('characters', characterShapes(view, timeMs)),
       inLevel('pools', poolShapes(level, timeMs)),
       inLevel('effects', effectShapes(level, view, effects, timeMs)),

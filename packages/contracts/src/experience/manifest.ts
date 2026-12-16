@@ -119,7 +119,8 @@ export function creatorScreenOf(presentation: ExperiencePresentation): CreatorSc
  * catalogs. Without `choice` the command is sent with an empty payload. With `choice` (SDK 1.7; ADR-0020) the platform
  * shows a list of the room's options (the experience's `hostActionOptions`), named `choice.label` for screen readers,
  * and sends the chosen one as `{ choice: value }`. With `choice.current`, the list shows the option in effect: the
- * value, a string or a number, of that top-level field of the public state.
+ * value, a string or a number, of that top-level field of the public state. With `choice.immediate` (SDK 1.9; ADR-0022)
+ * picking an option sends it at once: the list has no button and shows `choice.label` as its name.
  */
 export const hostActionSchema = z.strictObject({
   command: z.string().min(1).max(100),
@@ -136,6 +137,8 @@ export const hostActionSchema = z.strictObject({
       label: z.string().min(1).max(100),
       /** A top-level field of the public state holding the value of the option in effect. */
       current: z.string().min(1).max(100).optional(),
+      /** Picking an option sends it at once, without a button (a setting, such as the hearts per level). */
+      immediate: z.boolean().optional(),
     })
     .optional(),
 });

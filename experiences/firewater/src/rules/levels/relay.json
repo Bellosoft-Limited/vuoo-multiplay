@@ -140,6 +140,5 @@
       "speed": 4,
       "triggeredBy": ["button-gate-last", "lever-gate-last"]
     }
-  ],
-  "timeLimitSeconds": 180
+  ]
 }

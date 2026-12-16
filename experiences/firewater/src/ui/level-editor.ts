@@ -8,12 +8,7 @@ import type { ConfigEditorContext } from '@vuoo/experience-sdk/client';
 import { formatNumber } from '@vuoo/i18n';
 
 import { LEVEL_NAME_KEYS, type FirewaterKey } from '../catalogs.js';
-import {
-  BUILT_IN_LEVEL_COUNT,
-  CUSTOM_LEVELS,
-  START_LEVELS,
-  type CustomLevel,
-} from '../contracts.js';
+import { BUILT_IN_LEVEL_COUNT, CUSTOM_LEVELS, type CustomLevel } from '../contracts.js';
 import { validateLevel } from '../rules/level.js';
 import { BUILT_IN_LEVELS } from '../rules/levels/index.js';
 import { createCanvas2dRenderer } from './canvas2d-renderer.js';
@@ -43,7 +38,8 @@ const CSS = `
 .fw-ed-level-number { font-weight: 700; min-width: 5.5em; }
 .fw-ed-level-name { flex: 1 1 10em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fw-ed-level button { min-width: 36px; }
-.fw-ed-actions, .fw-ed-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fw-ed-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fw-ed-add { flex: 1 1 100%; }
 .fw-ed-size { margin-left: auto; opacity: 0.8; font-variant-numeric: tabular-nums; }
 .fw-ed-size[data-over='true'] { color: #d93025; opacity: 1; font-weight: 600; }
 .fw-ed-summary p { margin: 0; }
@@ -51,6 +47,8 @@ const CSS = `
 `;
 
 const NEW = 'new';
+/** The add list's entry that opens the file picker. */
+const IMPORT = 'import';
 const BUILT_IN_PREFIX = 'builtin:';
 const SAVED_PREFIX = 'saved:';
 
@@ -125,19 +123,18 @@ export function mountLevelsEditor(
   list.dataset.testid = 'firewater-levels-list';
 
   const actions = el('div', 'fw-ed-actions');
-  const addSelect = el('select');
+  // The add list takes the whole row (importing a file is one of its entries); the size of the levels is below it.
+  const addSelect = el('select', 'fw-ed-add');
   addSelect.dataset.testid = 'firewater-levels-add';
   addSelect.setAttribute('aria-label', t('firewater.editor.add'));
-  const importButton = button(t('firewater.editor.import'), 'firewater-levels-import');
   const fileInput = el('input');
   fileInput.type = 'file';
   fileInput.accept = 'application/json,.json';
   fileInput.hidden = true;
   fileInput.dataset.testid = 'firewater-levels-file';
-  const exportButton = button(t('firewater.editor.export'), 'firewater-levels-export');
   const size = el('span', 'fw-ed-size');
   size.dataset.testid = 'firewater-levels-size';
-  actions.append(addSelect, importButton, fileInput, exportButton, size);
+  actions.append(addSelect, fileInput, size);
 
   const message = el('p', 'fw-ed-message');
   message.setAttribute('aria-live', 'polite');
@@ -162,19 +159,30 @@ export function mountLevelsEditor(
     },
   });
 
-  const saveBar = el('div', 'fw-ed-save');
-  const saveButton = button(t('firewater.editor.save'), 'firewater-levels-save');
-  const forgetButton = button('', 'firewater-levels-forget');
-  saveBar.append(saveButton, forgetButton);
+  // Export, Save and Delete act on the levels: buttons with icons in the board's Edit group, after Enlarge.
+  const exportButton = board.addLevelAction(
+    'export',
+    'firewater-levels-export',
+    t('firewater.editor.export'),
+  ).button;
+  const saveButton = board.addLevelAction(
+    'save',
+    'firewater-levels-save',
+    t('firewater.editor.save'),
+  ).button;
+  const forgetButton = board.addLevelAction(
+    'forget',
+    'firewater-levels-forget',
+    t('firewater.editor.forgetShort'),
+  ).button;
 
   // The checks of the whole list come last, before the form's next fields: as they change, the board stays put.
-  root.append(intro, list, actions, board.root, saveBar, message, summary);
+  root.append(intro, list, actions, board.root, message, summary);
   element.append(style, root);
 
   // -------------------------------------------------------------------------------------------------------------
   // Rendering.
 
-  const values = () => context.getValues();
   /** A custom level's number in the room: it plays after the built-in levels. */
   const roomNumber = (index: number) => BUILT_IN_LEVEL_COUNT + index + 1;
   const invalid = (level: CustomLevel) =>
@@ -204,13 +212,13 @@ export function mountLevelsEditor(
     addSelect.replaceChildren(
       placeholder,
       option(NEW, t('firewater.editor.newLevel')),
+      option(IMPORT, t('firewater.editor.import')),
       builtIn,
       ...(savedLevels.length > 0 ? [savedGroup] : []),
     );
     addSelect.value = '';
     const full = levels.length >= CUSTOM_LEVELS.max;
     addSelect.disabled = full;
-    importButton.disabled = full;
     exportButton.disabled = levels.length === 0;
   }
 
@@ -262,13 +270,6 @@ export function mountLevelsEditor(
 
   function renderSummary(): void {
     const problems: string[] = [];
-    const start = values().startLevel;
-    const startIndex =
-      typeof start === 'string' ? (START_LEVELS as readonly string[]).indexOf(start) : 0;
-    const count = BUILT_IN_LEVEL_COUNT + levels.length;
-    if (startIndex >= count) {
-      problems.push(t('firewater.editor.startBeyond', { start: startIndex + 1, count }));
-    }
     levels.forEach((level, index) => {
       if (invalid(level))
         problems.push(t('firewater.editor.levelHasIssues', { number: roomNumber(index) }));
@@ -299,11 +300,13 @@ export function mountLevelsEditor(
 
   function renderSave(): void {
     const level = selected === null ? undefined : levels[selected];
-    saveBar.hidden = level === undefined;
     if (!level) return;
     const existing = saved.find(level.name);
     forgetButton.hidden = existing === undefined;
-    forgetButton.textContent = t('firewater.editor.forget', { name: level.name.trim() });
+    // The button says what it does; its full name, with the level's, is for the tooltip and screen readers.
+    const full = t('firewater.editor.forget', { name: level.name.trim() });
+    forgetButton.setAttribute('aria-label', full);
+    forgetButton.title = full;
   }
 
   function renderBoard(): void {
@@ -347,6 +350,10 @@ export function mountLevelsEditor(
       const value = addSelect.value;
       addSelect.value = '';
       if (levels.length >= CUSTOM_LEVELS.max) return;
+      if (value === IMPORT) {
+        fileInput.click();
+        return;
+      }
       const id = freeLevelId(levels);
       let level: CustomLevel | null = null;
       if (value === NEW) {
@@ -395,14 +402,6 @@ export function mountLevelsEditor(
         selected = index;
         render();
       }
-    },
-    { signal },
-  );
-
-  importButton.addEventListener(
-    'click',
-    () => {
-      fileInput.click();
     },
     { signal },
   );
@@ -487,10 +486,6 @@ export function mountLevelsEditor(
     { signal },
   );
 
-  // Levels and Start level change the checks of the list.
-  const unsubscribe = context.subscribe(() => {
-    renderSummary();
-  });
   // A level saved or deleted, here or in another tab: the add list and the save bar follow.
   const unsubscribeSaved = saved.subscribe(() => {
     renderAdd();
@@ -500,7 +495,6 @@ export function mountLevelsEditor(
   render();
 
   return () => {
-    unsubscribe();
     unsubscribeSaved();
     listening.abort();
     board.destroy();

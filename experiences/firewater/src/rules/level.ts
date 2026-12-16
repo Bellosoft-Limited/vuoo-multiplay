@@ -3,15 +3,12 @@
 // "Validation". The built-in levels (`levels/`) pass both in the unit tests, and a room's custom levels pass both or the
 // room is refused. Pure: no timers, DOM or I/O.
 import {
-  DEFAULT_TIME_LIMIT_SECONDS,
   ELEMENTS,
   GRID_H,
   GRID_W,
   MAX_DEVICES,
   MAX_GEMS_PER_ELEMENT,
   MAX_MOVERS,
-  MAX_TIME_LIMIT_SECONDS,
-  MIN_TIME_LIMIT_SECONDS,
   type Cell,
   type Element,
   type Level,
@@ -188,14 +185,6 @@ function pieceCells(
 const shareCell = (a: readonly Cell[], b: readonly Cell[]): boolean =>
   a.some(([ax, ay]) => b.some(([bx, by]) => ax === bx && ay === by));
 
-/** The level's time limit in ms (GDD §5.6): the configured one, else the level's own, else 180 s. */
-export function levelTimeLimitMs(
-  level: Pick<Level, 'timeLimitSeconds'>,
-  configuredSeconds?: number,
-): number {
-  return (configuredSeconds ?? level.timeLimitSeconds ?? DEFAULT_TIME_LIMIT_SECONDS) * 1000;
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Validation (GDD §6). Not checked: whether a level can be solved.
 
@@ -228,7 +217,6 @@ export const LEVEL_ISSUE_CODES = [
   'MOVER_LEAVES_GRID',
   'MOVER_SPEED',
   'MOVER_TRIGGER',
-  'TIME_LIMIT',
 ] as const;
 export type LevelIssueCode = (typeof LEVEL_ISSUE_CODES)[number];
 
@@ -487,20 +475,6 @@ export function validateLevel(level: Level): LevelIssue[] {
       { field: other.ref.field, key: other.ref.key },
     );
   });
-
-  // The level's own time limit, when present.
-  if (
-    level.timeLimitSeconds !== undefined &&
-    (level.timeLimitSeconds < MIN_TIME_LIMIT_SECONDS ||
-      level.timeLimitSeconds > MAX_TIME_LIMIT_SECONDS)
-  ) {
-    add(
-      ['timeLimitSeconds'],
-      'TIME_LIMIT',
-      `time limit must be ${MIN_TIME_LIMIT_SECONDS} to ${MAX_TIME_LIMIT_SECONDS} seconds`,
-      { min: MIN_TIME_LIMIT_SECONDS, max: MAX_TIME_LIMIT_SECONDS },
-    );
-  }
 
   return issues;
 }
