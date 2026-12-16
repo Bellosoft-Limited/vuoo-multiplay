@@ -220,9 +220,6 @@ importers:
       '@vuoo/superautorama':
         specifier: workspace:*
         version: link:../../experiences/superautorama
-      '@vuoo/tictaccrazy':
-        specifier: workspace:*
-        version: link:../../experiences/tictaccrazy
       '@vuoo/typeshot':
         specifier: workspace:*
         version: link:../../experiences/typeshot
