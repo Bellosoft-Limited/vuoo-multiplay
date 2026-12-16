@@ -7,7 +7,8 @@ import type { GameLabel } from '../host-actions.js';
 // A host action with a list (ADR-0020): the game's options for this room, named for screen readers by the action's
 // `choice.label` (not shown beside it), and the action's button, which sends the chosen option. The list shows the
 // option in effect (`choice.current`), such as the level being played, until the host picks another; it follows the
-// game again once the option in effect changes. Used in the room settings and in Game controls.
+// game again once the option in effect changes. With `choice.immediate` (ADR-0022) picking an option sends it at once:
+// no button, and `choice.label` shows as the list's name. Used in the room settings and in Game controls.
 
 interface HostActionChoiceProps {
   action: RoomHostAction;
@@ -17,7 +18,12 @@ interface HostActionChoiceProps {
   disabled: boolean;
   variant: 'outline' | 'secondary';
   size?: 'sm' | 'default';
-  /** The button was pressed with this option chosen. */
+  /**
+   * `row`: a row of a two-column grid (Game controls), whose columns it shares, so every list's name and list line up
+   * with the others'. `inline` (default): name, list and button side by side.
+   */
+  layout?: 'inline' | 'row';
+  /** The button was pressed with this option chosen, or the option was picked in an immediate list. */
   onRun: (choice: string) => void;
 }
 
@@ -28,9 +34,12 @@ export function HostActionChoice({
   disabled,
   variant,
   size = 'default',
+  layout = 'inline',
   onRun,
 }: HostActionChoiceProps) {
   const options = action.options ?? [];
+  const immediate = action.choice?.immediate === true;
+  const listLabel = action.choice ? label(action.choice.label) : undefined;
   // The host's pick, with the option in effect when it was made: it lasts until that changes.
   const [picked, setPicked] = useState<{ value: string; current: string | undefined } | null>(null);
   const offered = (value: string | undefined): value is string =>
@@ -48,15 +57,27 @@ export function HostActionChoice({
       aria-label={label(action.label)}
       data-testid="host-action-choice"
       data-command={action.command}
-      className="flex flex-wrap items-center gap-2"
+      className={
+        layout === 'row'
+          ? 'col-span-2 grid grid-cols-subgrid items-center gap-2'
+          : 'flex flex-wrap items-center gap-2'
+      }
     >
+      {immediate && (
+        <span className={size === 'sm' ? 'text-sm' : undefined} aria-hidden="true">
+          {listLabel}
+        </span>
+      )}
       <select
-        aria-label={action.choice ? label(action.choice.label) : undefined}
-        className={`rounded-md border border-input bg-background px-2 text-sm ${size === 'sm' ? 'h-8' : 'h-10'}`}
+        aria-label={listLabel}
+        className={`rounded-md border border-input bg-background px-2 text-sm ${size === 'sm' ? 'h-8' : 'h-10'} ${
+          layout === 'row' ? (immediate ? 'col-start-2 w-full' : 'col-span-2') : ''
+        }`}
         value={value}
         disabled={disabled}
         onChange={(event) => {
           setPicked({ value: event.target.value, current });
+          if (immediate) onRun(event.target.value);
         }}
       >
         {options.map((option) => (
@@ -65,16 +86,19 @@ export function HostActionChoice({
           </option>
         ))}
       </select>
-      <Button
-        variant={variant}
-        size={size}
-        disabled={disabled || value === ''}
-        onClick={() => {
-          onRun(value);
-        }}
-      >
-        {label(action.label)}
-      </Button>
+      {!immediate && (
+        <Button
+          variant={variant}
+          size={size}
+          className={layout === 'row' ? 'col-span-2 justify-center' : undefined}
+          disabled={disabled || value === ''}
+          onClick={() => {
+            onRun(value);
+          }}
+        >
+          {label(action.label)}
+        </Button>
+      )}
     </div>
   );
 }

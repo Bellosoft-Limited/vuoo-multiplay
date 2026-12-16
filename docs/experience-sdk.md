@@ -1,6 +1,6 @@
 # Experience SDK
 
-The integration contract between the platform and pluggable experiences (games). Current SDK version: **1.8**
+The integration contract between the platform and pluggable experiences (games). Current SDK version: **1.9**
 (`SDK_VERSION` in `packages/contracts/src/sdk.ts`). §19 is the checklist for connecting a new game; TypeShot (§20)
 and Stackles (§21) are the reference implementations.
 
@@ -48,7 +48,7 @@ Example (TypeShot, `experiences/typeshot/src/index.ts`; the real manifest is a T
   key: 'vuoo.typeshot',
   name: 'TypeShot',
   version: '0.1.0',
-  sdkVersion: SDK_VERSION, // '1.8'
+  sdkVersion: SDK_VERSION, // '1.9'
   locales: ['pt-BR'],
   catalog: {
     title: 'typeshot.catalog.title',
@@ -114,9 +114,9 @@ Fields:
   - `creator` — the screen the room's creator sees on "Open": `display` (the big screen, shown in the creator's own
     window over the host connection) or `controller` (the phone entrypoint, with `context.viewer.isHost`). Default:
     `display` unless `presentation.display` is `none`. `creatorScreenOf(presentation)` reads it.
-- `hostActions` (optional, ADR-0008, ADR-0019, ADR-0020): up to 8 game commands offered in the room settings (⚙)
+- `hostActions` (optional, ADR-0008, ADR-0019, ADR-0020, ADR-0022): up to 8 game commands offered in the room settings (⚙)
   and, when the creator's screen is the big screen, in its Game controls. Each is
-  `{ command, label, confirm?: { title, description, action }, choice?: { label, current? } }`; the texts are
+  `{ command, label, confirm?: { title, description, action }, choice?: { label, current?, immediate? } }`; the texts are
   keys of the experience catalogs. `command` must be declared with the `host` actor, otherwise `INVALID_MANIFEST`.
   - Without `choice` the platform sends the command with an empty payload, which its schema must accept.
   - With `choice` (ADR-0020) the platform shows a list of the room's options beside the action's button and sends the
@@ -131,6 +131,9 @@ Fields:
   - `choice.current` (optional) names a top-level field of the public state whose value, a string or a number, is the
     value of the option in effect, such as the level being played. The list shows that option, and the host's own pick
     only until the value changes; without one, the list starts on the first option.
+  - `choice.immediate` (optional, ADR-0022) makes the list a setting: it has no button and picking an option sends it
+    at once, with `choice.label` shown as the list's name. The room settings send it without their generic
+    confirmation (unless the action declares `confirm`), and Game controls stay open after it.
 
   The platform renders them and sends the command on a host connection; the experience refuses it with
   `COMMAND_NOT_ALLOWED` when it does not apply now. The server gives a room's actions with their options to its owner
@@ -496,15 +499,13 @@ interface ConfigEditorModule {
   context has no network, room, session or credential access. The value is sent with the rest of the form and the
   server alone validates it (`validateExperienceConfig`, `INVALID_CONFIGURATION`).
 - `value` is read when needed and reflects the latest `onChange`. The form keeps every field as text. For a field it
-  shows as JSON, `onChange(v)` stores `JSON.stringify(v)` (empty for `undefined`) and the editor reads it back parsed;
-  an edit of the raw JSON reaches the editor when it is mounted again, on switching back. For the others the editor
+  shows as JSON, `onChange(v)` stores `JSON.stringify(v)` (empty for `undefined`) and the editor reads it back parsed. For the others the editor
   reads the value as the form parses it (a string for text and options, a number for numbers) and gives back a string
   or a number; anything else empties the field.
 - The unmount function removes everything the editor created. After it, `onChange` is ignored and listeners left in
   `subscribe` are released.
 - If the module is missing, fails to load, lacks the named editor or `mount` throws, the form keeps the generic input
-  and says the editor could not be loaded. When the editor of a JSON field works, a toggle switches between it and the
-  raw JSON (to paste a value).
+  and says the editor could not be loaded.
 
 **Implementation (ADR-0017, ADR-0021):** the game exports `./editors` (`src/ui/editors.ts`) and `apps/web/src/experiences.ts`
 registers it in `experienceConfigEditors`. `mountConfigEditor(element, registry, experienceKey, editor, source,

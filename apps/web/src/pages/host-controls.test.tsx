@@ -275,6 +275,41 @@ describe('host controls on the big screen', () => {
     await click(await actionButton(game('en-GB')('firewater.admin.playLevel')));
     expect(payloads).toEqual([{ choice: '1' }]);
   });
+
+  it('sends a setting as soon as it is picked when the list is immediate: no button, its name beside it', async () => {
+    const hearts: RoomHostAction = {
+      command: 'firewater.hearts.set',
+      label: 'firewater.admin.setHearts',
+      choice: { label: 'firewater.admin.chooseHearts', current: 'heartsChoice', immediate: true },
+      options: ['1', '3', '5'].map((value) => ({
+        value,
+        label: 'firewater.admin.heartsOption',
+        params: { count: Number(value) },
+      })),
+    };
+    const { client, sent, payloads } = hostClient({ ok: true }, { heartsChoice: '3' });
+    render(client, [hearts]);
+    await click(toggle() as HTMLButtonElement);
+    const group = await vi.waitFor(() => {
+      const found = panel()?.querySelector('[data-testid="host-action-choice"]');
+      if (!found?.textContent.includes(game('en-GB')('firewater.admin.chooseHearts'))) {
+        throw new Error('catalogs not loaded');
+      }
+      return found;
+    });
+    expect(group.querySelector('button')).toBeNull();
+    const select = group.querySelector('select') as HTMLSelectElement;
+    expect(select.value).toBe('3');
+    await act(async () => {
+      select.value = '5';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(sent).toEqual(['firewater.hearts.set']);
+    expect(payloads).toEqual([{ choice: '5' }]);
+    // The panel stays open for the next setting.
+    expect(panel()).not.toBeNull();
+  });
 });
 
 describe('the option in effect of a list', () => {
