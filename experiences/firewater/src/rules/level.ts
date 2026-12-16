@@ -114,6 +114,24 @@ export interface Box {
   h: number;
 }
 
+/**
+ * Whether `mover` heads for `to` with the devices in `active` (one flag per device of `level`, in level order; GDD
+ * §5.3): each change of one of its devices turns it around, so it does while an odd number of them is active, and
+ * heads back for `from` while an even number is (none included). A device it names twice counts once.
+ */
+export function moverSent(
+  level: Pick<Level, 'devices'>,
+  mover: Pick<Mover, 'triggeredBy'>,
+  active: readonly boolean[],
+): boolean {
+  let on = 0;
+  for (const id of new Set(mover.triggeredBy)) {
+    const device = level.devices.findIndex((candidate) => candidate.id === id);
+    if (active[device] === true) on += 1;
+  }
+  return on % 2 === 1;
+}
+
 /** Every cell a mover's box covers on its way between `from` and `to`. */
 export function moverPathBox(mover: Pick<Mover, 'from' | 'to' | 'size'>): Box {
   const [fromX, fromY] = mover.from;

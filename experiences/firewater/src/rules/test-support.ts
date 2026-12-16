@@ -179,6 +179,7 @@ export function lobbyPublicState(input: LobbyStateInput): FirewaterPublicState {
     maxHearts: hearts,
     heartsChoice: String(hearts) as FirewaterPublicState['heartsChoice'],
     timeChoice: input.timeChoice ?? String(timeLimitMs / 1000),
+    respawnChoice: 'start',
     attempt: 0,
     tick: input.tick ?? 0,
     countdownEndTick: null,

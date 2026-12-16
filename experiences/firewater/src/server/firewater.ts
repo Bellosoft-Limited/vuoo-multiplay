@@ -25,6 +25,7 @@ import {
   type HeartsSetPayload,
   type InputSetPayload,
   type LevelPlayPayload,
+  type RespawnSetPayload,
   type TimeSetPayload,
 } from '../contracts.js';
 import {
@@ -42,6 +43,7 @@ import {
   resumeLevel,
   seatOf,
   setHearts,
+  setRespawn,
   setTimeLimit,
   startLevel,
   stepGame,
@@ -299,6 +301,10 @@ export function createFirewater(
         case FIREWATER_COMMANDS.timeSet: {
           const { choice } = command.payload as TimeSetPayload;
           return apply(setTimeLimit(currentGame(), Number(choice)));
+        }
+        case FIREWATER_COMMANDS.respawnSet: {
+          const { choice } = command.payload as RespawnSetPayload;
+          return apply(setRespawn(currentGame(), choice));
         }
         default:
           throw new ExperienceError('INVALID_COMMAND', `unknown command ${command.type}`);

@@ -43,7 +43,7 @@ Pillars:
 | Presentation          | `{ display: 'required', creator: 'display' }`; no single-device (`none`) version in the MVP  |
 | Capabilities          | `multiplayer`, `controller` (no `pause`: the game freezes in its own Paused phase, for a disconnect or the host's Pause, §3) |
 | Catalog               | `players: { min: 2, max: 2 }`, `order: 50`, `visibility: 'listed'`, `locales: ['pt-BR', 'en-GB']` |
-| Host actions          | Start level; Pause level; Resume level; Restart level (with confirmation); Play level, with a list of the room's levels; Set hearts and Set time, each with a list (§3, ADR-0020); the platform offers them in the room settings and in Game controls on the creator's big screen |
+| Host actions          | Start level; Pause level; Resume level; Restart level (with confirmation); Play level, with a list of the room's levels; Set hearts, Set time and Set respawn, each with a list (§3, ADR-0020): 8 actions, the most a manifest may declare; the platform offers them in the room settings and in Game controls on the creator's big screen |
 | Phone shows the level | No (`SHARED_ON_PHONE = false`)                                                               |
 
 **Seats and roles.** The first player to join is Fire, the second is Water; there is no swap. A third join is
@@ -83,6 +83,9 @@ COUNTDOWN or PLAYING ──Pause level──▶ PAUSED ──Resume level──�
   values in effect. A new value
   applies from the next level set up (Start, Restart or Play level) for the rest of the room session; a level under
   way keeps its hearts and clock, and the level waiting in the lobby takes it at once.
+- **Set respawn** (host, any phase): where a character comes back after a death (§5.5), picked from a list that
+  applies at once, with no button: "At the level start" (its own spawn; the list starts here) or "Last safe spot". The
+  next respawn follows the pick, a character already waiting to respawn included, for the rest of the room session.
 - **Restart level** (host, with confirmation): from any phase except the lobby, back to the countdown of the same
   level with the level reset, full hearts and a fresh clock. If a player is offline, the restarted level waits in
   Paused. With a role empty, Restart level is refused (`COMMAND_NOT_ALLOWED`).
@@ -169,8 +172,11 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests, O1):
 - **Hold button**: active while at least one character stands on it.
 - Either character can use any lever or button.
 - **Movers** (platforms and gates; the kind only names its role in the level, and both are drawn alike) are solid
-  boxes that move along a straight horizontal or vertical line from `from` to `to`. A mover moves toward `to` while
-  **any** of its `triggeredBy` devices is active, and back toward `from` when none is.
+  boxes that move along a straight horizontal or vertical line from `from` to `to`. **Every change of one of its
+  `triggeredBy` devices turns it around**: it moves toward `to` while an odd number of them is active, and back toward
+  `from` while an even number is (none included); a device named twice counts once. With two hold buttons on one
+  gate, one player on the first sends the gate to `to`; the other stepping on the second while the first is still
+  held sends it back to `from`; either stepping off sends it to `to` again.
 
 ### 5.4 Gems and doors
 
@@ -185,7 +191,13 @@ Starting values (all constants in `rules/physics.ts`, tuned in playtests, O1):
   them.
 - A death costs one heart. While the player has hearts left:
   - the character vanishes with a short effect on the big screen; the phone vibrates and shows one heart fewer;
-  - inputs are ignored and, after 1.5 s, the character reappears at its own spawn;
+  - inputs are ignored and, after 1.5 s, the character reappears where the host's Set respawn says (§3): at its own
+    spawn, or at its last safe spot, still facing the same way. The safe spot comes from the character's ground trail:
+    the spots of the level's own ground it stood on alive (tiles or the floor of a pool that does not kill it, never a
+    mover), half a tile apart, the newest 32 kept. It is the newest spot at least 3 tiles from where the character
+    fell, or the farthest spot when none is that far. A spot a mover covers is skipped, so the character never comes
+    back inside a platform or gate; when movers cover them all, it reappears at its spawn. The trail then ends where it
+    reappeared;
   - everything else stays as it was: the partner, levers, movers, collected gems and the clock. A hold button the
     dead character stood on is released, so what it drives returns.
 - The death that takes a player's last heart fails the level ("Out of hearts").
@@ -284,8 +296,8 @@ catalogs; the JSON holds no text.
 | 4   | `up-and-over` | Climbing one-way steps; each lever opens the partner's gate; the top gate held open in turns     |
 | 5   | `together`    | A ferry and a lift each sent by one player and fetched by the other; a gate to the doors |
 | 6   | `airlock`     | One hold button opens the outer gate and closes the inner one, so one player waits inside the airlock; a lever sends the partner up a lift; a held bridge |
-| 7   | `counterweight` | One lever sends two lifts the opposite ways; a hold button keeps them there while the lever goes back; a held gate into the vault, whose lever opens the partner's gate |
-| 8   | `ferries`     | A river crossing on two ferries, each called from both of its ends, in a set order; a lid over acid held by one player and kept down by the other |
+| 7   | `counterweight` | One lever sends two lifts the opposite ways; a hold button at the top turns them around while held; a held gate into the vault, whose lever opens the partner's gate |
+| 8   | `ferries`     | A river crossing on two ferries, each called from both of its ends, in a set order; a lid over acid held by one player, turned back by the other's lever and sent over again as the first steps off |
 | 9   | `relay`       | The players start apart, one corridor each, and clear each other's way with buttons and levers; then back together, a button and a lever on the last gate |
 | 10  | `grand-finale` | Finale: a ferry, an airlock, a counterweight and a vault, one floor at a time; every tile |
 
@@ -326,7 +338,17 @@ The exact layouts are drawn during implementation and reviewed in playtests (O2)
 
 Only the big screen makes sound; the phones stay silent and vibrate. Every sound is synthesised with the Web Audio
 API (`ui/sound-board.ts`, adapted from Super Autorama's), so the game ships no audio files. What to play is decided
-apart from playing it (`ui/sound-cues.ts`, pure). There is no music and no sound for landings.
+apart from playing it (`ui/sound-cues.ts`, pure). There are two channels, turned on and off apart: the **music**
+and the **sound effects** (every sound of the characters and the scenery in the table below). There is no sound for
+landings.
+
+| Phase                     | Music                                                                         |
+| ------------------------- | ----------------------------------------------------------------------------- |
+| Lobby                     | A calm loop in A minor while the players join: a deep pulse, a rippling arpeggio and a drop now and then |
+| Playing                   | An adventurous loop in D minor, kept under the effects: a soft kick and shaker, a walking bass and a plucked figure |
+| 3-2-1, paused, a result   | None, so the beeps and fanfares stand alone; a loop starts again from its first bar |
+
+The sound effects:
 
 | Moment                         | Heard from                    | Sound                                                    |
 | ------------------------------ | ----------------------------- | -------------------------------------------------------- |
@@ -349,9 +371,12 @@ apart from playing it (`ui/sound-cues.ts`, pure). There is no music and no sound
   little in pitch so a run never repeats exactly. The first frame only sets the baseline: a big screen that opens
   mid-level does not replay what it already shows. Respawns, movement, devices and ticks count only within one attempt
   at a level, so a restart is silent until its 3-2-1.
-- Browsers start audio only after a gesture. A button on the stone border in the bottom-left corner, which every
-  level keeps solid, says "Click to turn the sound on" until then; any click or key on the page also turns it on.
-  Once on, the button only mutes and unmutes. Without Web Audio the button is hidden.
+- Two buttons on the stone border in the bottom-left corner, which every level keeps solid, turn the music (🎵, struck
+  through when off) and the sound effects (🔊, 🔇 when off) on and off, each without touching the other. The browser
+  keeps which are off (local storage), so a big screen that reloads stays as it was left; both are on at first.
+- Browsers start audio only after a gesture. Until then each button that is on says "Click to turn the music on" or
+  "Click to turn the sound effects on"; any click or key on the page also turns the sound on, but never a channel
+  turned off. Once on, each button only turns its own channel off and on. Without Web Audio the buttons are hidden.
 
 ### Phone (`ui/controller.ts`)
 
@@ -459,6 +484,7 @@ level list.
 | `firewater.level.play`     | command (host action) | host        | `{ choice: '1'…'15' }`, picked from a list (ADR-0020)         |
 | `firewater.hearts.set`     | command (host action) | host        | `{ choice: '1'…'5' }`, picked from a list                     |
 | `firewater.time.set`       | command (host action) | host        | `{ choice: '60'…'600' }`, picked from a list                  |
+| `firewater.respawn.set`    | command (host action) | host        | `{ choice: 'start' \| 'safe-spot' }`, picked from a list       |
 | `firewater.level.started`  | event                 | —           | `{ levelIndex, attempt }`                                     |
 | `firewater.player.died`    | event                 | —           | `{ element, cause: 'lava' \| 'water' \| 'acid', heartsLeft }` |
 | `firewater.gem.collected`  | event                 | —           | `{ element, gemIndex, collected, total }`                     |
@@ -481,7 +507,9 @@ configuration, each with the value `'1'` to `'15'` and its title (a built-in lev
 `firewater.level.title` with the number and the custom level's name), and the platform shows them as a list with
 no button: a pick plays the level at once (`immediate`, ADR-0022). Its `choice.current` is the public state's `levelNumber`, so the list shows the level being played. Set hearts
 lists `'1'` to `'5'` and Set time lists 1 to 10 minutes as their seconds (`'60'`, `'120'` … `'600'`); their `choice.current`
-are `heartsChoice` and `timeChoice`, and both are `immediate` too. The other host actions send an empty payload.
+are `heartsChoice` and `timeChoice`. Set respawn lists `'start'` ("At the level start") and `'safe-spot'` ("Last safe
+spot"), with `respawnChoice` as its `choice.current`. All three are `immediate` too. The other host actions send an
+empty payload.
 
 Events are for the screens (effects, sounds, vibration, toasts); the public state alone must be enough to draw the
 game.
@@ -493,7 +521,8 @@ game.
 - `levelIndex` (0-based) and `levelNumber` (`levelIndex + 1`, the value of its option in Play level's list),
   `attempt`, `tick`, the countdown's end tick, and the clock (ms left);
 - `heartsChoice` (`'1'`–`'5'`) and `timeChoice` (seconds): the hearts and time limit the next level is
-  set up with, as Set hearts and Set time write them;
+  set up with, as Set hearts and Set time write them; `respawnChoice` (`'start'` or `'safe-spot'`): where the next
+  respawn puts a character, as Set respawn writes it;
 - `roles: { fire, water }`, each `{ participantId, nickname, online }` or `null`;
 - per character: position in sixteenths of a tile, facing, alive, respawn steps left, hearts and gems collected;
 - `devices`: one boolean per device, in level order (lever on, button pressed);
@@ -543,12 +572,12 @@ experiences/firewater/src/
 │   └── test-support.ts      # test-only builders and scripted play; never imported by production code
 ├── server/firewater.ts      # thin Experience adapter: injected scheduler and clock, loop, publishing
 ├── ui/
-│   ├── display.ts           # mount(); HUD, QR Code, overlays, interpolation buffer, sound button
+│   ├── display.ts           # mount(); HUD, QR Code, overlays, interpolation buffer, music and effects buttons
 │   ├── scene.ts             # pure: (level, state, time) → Scene
 │   ├── renderer.ts          # Renderer interface
 │   ├── canvas2d-renderer.ts # the only Renderer for now
-│   ├── sound-cues.ts        # pure: events and drawn frames → sound cues (§7, Sound)
-│   ├── sound-board.ts       # Web Audio synthesis of every cue; the big screen's sound button drives it
+│   ├── sound-cues.ts        # pure: events and drawn frames → sound cues, phase → music (§7, Sound)
+│   ├── sound-board.ts       # Web Audio synthesis of every cue and both music loops, in two channels
 │   ├── controller.ts        # mount(); phone screens (§7)
 │   ├── input-sender.ts      # button sending (§4)
 │   ├── text.ts              # level titles and m:ss times shared by both screens
@@ -608,10 +637,13 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
 - [ ] Start level is refused until both players are present; then 3-2-1 and play.
 - [ ] Running, jumping (about 3 tiles) and one-way platforms work; the characters pass through each other.
 - [ ] Fire is safe in lava and dies in water, Water the opposite, and acid kills both.
-- [ ] A death costs a heart and the character reappears at its spawn after 1.5 s with the rest of the level
+- [ ] A death costs a heart and the character reappears after 1.5 s (at its spawn at first) with the rest of the level
       unchanged; losing the last heart fails the level ("Out of hearts").
 - [ ] Levers toggle with Action, hold buttons work only while stood on, and movers follow their devices without
       crushing anyone.
+- [ ] Every change of a lever or button turns its platforms and gates around: with two hold buttons on one gate, the
+      second pressed while the first is held sends it back, and either let go sends it over again; its lit arrow
+      follows.
 - [ ] Each character collects only their own gems; a door opens only when all its gems are collected; both
       characters at their open doors clear the level.
 - [ ] The clock stops the level at zero ("Time's up") and does not run during the countdown or a pause.
@@ -625,9 +657,12 @@ Replacing the engine means writing one new `Renderer`; adding Phaser or another 
       the others cleared; the list shows the level being played.
 - [ ] Set hearts and Set time change the hearts and the limit from the next level set up; their lists show the
       values in effect.
+- [ ] Set respawn "Last safe spot" brings a character back on the ground it walked, at least 3 tiles before the pool,
+      and "At the level start" at its spawn, from the next respawn on; its list shows the choice in effect.
 - [ ] The big screen shows the level's title beside the timer during play.
 - [ ] The phone shows the role and the four controls in landscape, and vibrates on death.
-- [ ] Once its sound is turned on, the big screen plays the sounds of §7 (Sound); the phones stay silent.
+- [ ] Once its sound is turned on, the big screen plays the music and the sounds of §7 (Sound); the phones stay
+      silent. The music and the effects buttons each turn only their own sound off and on, and a reload keeps them.
 - [ ] A room with custom levels plays them after the ten built-in levels, as levels 11 to 15, under their names;
       a sixth custom level, a level that breaks a rule, or a Start level beyond the levels is refused at room
       creation.

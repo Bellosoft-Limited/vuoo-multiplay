@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   FIREWATER_EVENTS,
+  PHASES,
   TICKS_PER_SECOND,
   type Element,
   type FirewaterPublicState,
@@ -11,7 +12,13 @@ import { JUMP_SPEED, MAX_SPEED } from '../rules/physics.js';
 import { builtInLevel, lobbyPublicState } from '../rules/test-support.js';
 import { viewOf, type ViewCharacter, type ViewState } from './interpolation.js';
 import { isRunning, strideAt } from './scene.js';
-import { createSoundDirector, TAKE_OFF_SPEED, TICK_FROM_S, type Cue } from './sound-cues.js';
+import {
+  createSoundDirector,
+  musicFor,
+  TAKE_OFF_SPEED,
+  TICK_FROM_S,
+  type Cue,
+} from './sound-cues.js';
 
 /** Level 2, "Hold On": a hold button (device 0) and a lever (device 1). */
 const LEVEL = 1;
@@ -66,6 +73,21 @@ function moving(
 
 /** Just after the `n`th footfall of the run bob. */
 const footfall = (n: number) => (n * Math.PI * 1000) / 14 + 1;
+
+describe('music', () => {
+  it('plays the lobby loop while the players join and the level loop while they play, nothing else', () => {
+    expect(Object.fromEntries(PHASES.map((phase) => [phase, musicFor(phase)]))).toEqual({
+      lobby: 'lobby',
+      countdown: 'none',
+      playing: 'level',
+      paused: 'none',
+      cleared: 'none',
+      failed: 'none',
+      finished: 'none',
+    });
+    expect(musicFor(undefined)).toBe('none');
+  });
+});
 
 describe('sound director: events', () => {
   it('chimes a gem in its element, opens a door, and sounds a death by what killed it', () => {

@@ -181,6 +181,7 @@ describe('GET /api/v1/admin/rooms/:roomId/host-actions (ADR-0020)', () => {
       'firewater.level.play',
       'firewater.hearts.set',
       'firewater.time.set',
+      'firewater.respawn.set',
     ]);
     const play = hostActions.find((action) => action.command === 'firewater.level.play');
     expect(play?.choice).toEqual({

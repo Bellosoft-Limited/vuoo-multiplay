@@ -60,6 +60,8 @@ runExperienceConformance(firewaterExperience, {
     { type: 'firewater.hearts.set', actor: 'host', payload: { choice: '5' } },
     { type: 'firewater.time.set', actor: 'host', payload: { choice: '60' } },
     { type: 'firewater.time.set', actor: 'host', payload: { choice: '600' } },
+    { type: 'firewater.respawn.set', actor: 'host', payload: { choice: 'start' } },
+    { type: 'firewater.respawn.set', actor: 'host', payload: { choice: 'safe-spot' } },
   ],
   invalidCommands: [
     { type: 'firewater.input.set', actor: 'participant', payload: {} },
@@ -88,6 +90,9 @@ runExperienceConformance(firewaterExperience, {
     { type: 'firewater.time.set', actor: 'host', payload: { choice: '601' } },
     { type: 'firewater.time.set', actor: 'host', payload: { choice: '090' } },
     { type: 'firewater.time.set', actor: 'host', payload: { choice: 90 } },
+    // Respawn takes one of its two places, as the list writes it.
+    { type: 'firewater.respawn.set', actor: 'host', payload: { choice: 'checkpoint' } },
+    { type: 'firewater.respawn.set', actor: 'host', payload: {} },
     { type: 'firewater.level.pause', actor: 'host', payload: { seconds: 30 } },
     { type: 'firewater.level.resume', actor: 'host', payload: { now: true } },
     { type: 'firewater.level.restart', actor: 'host', payload: null },

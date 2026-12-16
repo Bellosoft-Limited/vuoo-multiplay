@@ -115,7 +115,8 @@ export type Device = z.infer<typeof deviceSchema>;
 
 /**
  * A solid box of `size` tiles moving in a straight line between `from` and `to` (top-left cells of the box) at
- * `speed` tiles/s: toward `to` while any of its `triggeredBy` devices is active, back toward `from` when none is.
+ * `speed` tiles/s. Each change of one of its `triggeredBy` devices turns it around: it heads for `to` while an odd
+ * number of them is active, and back toward `from` while an even number is (none included).
  */
 const moverSchema = z.strictObject({
   id: idSchema,
@@ -230,6 +231,8 @@ export const FIREWATER_COMMANDS = {
   heartsSet: 'firewater.hearts.set',
   /** Host action with a list (ADR-0020): the time limit from the next level set up on. */
   timeSet: 'firewater.time.set',
+  /** Host action with a list (ADR-0020): where a character comes back after a death, from the next respawn on. */
+  respawnSet: 'firewater.respawn.set',
 } as const;
 
 export const FIREWATER_EVENTS = {
@@ -279,6 +282,18 @@ export const timeChoiceSchema = z
 /** `firewater.time.set`: the time limit chosen in the Time list. */
 export const timeSetPayloadSchema = z.strictObject({ choice: timeChoiceSchema });
 export type TimeSetPayload = z.infer<typeof timeSetPayloadSchema>;
+
+/**
+ * Where a character comes back after a death (GDD §5.5), as the Respawn list and the public state write it: `start`,
+ * its own spawn; `safe-spot`, a spot of the ground it walked on (a pool never) a few tiles back from where it fell, or
+ * its spawn when movers cover them all.
+ */
+export const RESPAWN_CHOICES = ['start', 'safe-spot'] as const;
+export type RespawnChoice = (typeof RESPAWN_CHOICES)[number];
+
+/** `firewater.respawn.set`: the respawn chosen in the Respawn list. */
+export const respawnSetPayloadSchema = z.strictObject({ choice: z.enum(RESPAWN_CHOICES) });
+export type RespawnSetPayload = z.infer<typeof respawnSetPayloadSchema>;
 
 /**
  * `firewater.input.set`: the full button state after a change, and a per-phone sequence number that restarts at 1 on
@@ -433,6 +448,8 @@ export const firewaterPublicStateSchema = z.strictObject({
   heartsChoice: z.enum(HEARTS_CHOICES),
   /** Time limit a level is set up with, as the Time list writes it (`choice.current`); 180 s at first. */
   timeChoice: timeChoiceSchema,
+  /** Where the next respawn puts a character, as the Respawn list writes it (`choice.current`); `start` at first. */
+  respawnChoice: z.enum(RESPAWN_CHOICES),
   /** Attempt at this level: 0 in the lobby, 1 on its first countdown, +1 on every restart; 1 again on the next level. */
   attempt: z.int().min(0).max(MAX_INT32),
   /**

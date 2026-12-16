@@ -421,9 +421,9 @@ const PLANS: Record<(typeof BUILT_IN_LEVEL_IDS)[number], Plan> = {
     ],
   },
 
-  // One lever moves both lifts, one up and the other down. Water's lever sends Fire up; Fire holds the button at the
-  // top, so Water can pull the lever back and step on the other lift; Fire lets go and Water rides up. Water holds the
-  // button that opens Fire's gate into the vault, where Fire's lever opens Water's.
+  // One lever moves both lifts, one up and the other down, and the button at the top turns them around. Water's lever
+  // sends Fire up and brings the east lift down; Water steps on it and Fire's button sends it up, held until Water is
+  // off it. Water holds the button that opens Fire's gate into the vault, where Fire's lever opens Water's.
   counterweight: {
     fire: [
       goTo(7.5), // through the lava (gem [7, 15])
@@ -432,8 +432,9 @@ const PLANS: Record<(typeof BUILT_IN_LEVEL_IDS)[number], Plan> = {
       goTo(4.4),
       jumpTo(2.5), // onto the west lift
       waitUntil(moverAt(0, 'to')), // Water pulls the lever (gem [2, 11] on the way up)
-      goTo(4.5), // onto the button: the lifts stay
       waitUntil(standsIn('water', 28, 31, 15)), // Water is on the east lift
+      goTo(4.5), // onto the button: the lifts turn around, Water rides up
+      waitUntil((game) => centreX(game, 'water') < 25 && character(game, 'water').grounded), // Water is off it
       leap(5.5, 9.5), // off the button, over the water (gem [7, 3])
       waitUntil(moverAt(2, 'to')), // Water holds the gate button
       goTo(16.5), // into the vault, at its lever
@@ -445,11 +446,10 @@ const PLANS: Record<(typeof BUILT_IN_LEVEL_IDS)[number], Plan> = {
       goTo(22.5), // at the lever
       waitUntil(standsIn('fire', 1, 4, 15)), // Fire is on the west lift
       pull(), // the west lift rises, the east one comes down
-      waitUntil((game) => deviceOn(1)(game) && moverAt(1, 'to')(game)), // Fire holds the button
-      pull(), // the lever back: the button keeps the lifts where they are
+      waitUntil(moverAt(1, 'to')),
       goTo(26.5),
       jumpTo(29.5), // onto the east lift (gem [26, 12])
-      waitUntil(moverAt(1, 'from')), // Fire lets go (gem [29, 11] on the way up)
+      waitUntil(moverAt(1, 'from')), // Fire holds the button (gem [29, 11] on the way up)
       leap(28.5, 23.5), // over the lava (gem [26, 3])
       goTo(23.5), // onto the gate button
       waitUntil(moverAt(3, 'to')), // Fire pulls the vault lever
@@ -459,8 +459,8 @@ const PLANS: Record<(typeof BUILT_IN_LEVEL_IDS)[number], Plan> = {
 
   // A river crossing. Water holds the start button while the west ferry takes Fire to the islet; Fire's button there
   // fetches Water; Fire holds the other button while Water boards the east ferry, then lets it go; Water's lever on
-  // the far bank sends it back for Fire and home again. On the top floor Fire holds the lid over the acid and Water's
-  // lever beyond keeps it down.
+  // the far bank sends it back for Fire and home again. On the top floor Fire holds the lid over the acid; Water's
+  // lever beyond turns it back, so it comes over again as Fire steps off the button.
   ferries: {
     fire: [
       jumpTo(6), // onto the west ferry
@@ -527,7 +527,7 @@ const PLANS: Record<(typeof BUILT_IN_LEVEL_IDS)[number], Plan> = {
   // Two corridors, one above the other, each with obstacles only the partner can clear: Water's button lowers the lid
   // over Fire's water, Fire's button the lid over Water's lava; stepping stones over acid; each lever opens the
   // other's gate. Both drop into the bottom corridor and run back; Fire holds the last gate for Water, whose lever
-  // keeps it open.
+  // turns it back, so it opens again as Fire steps off the button.
   relay: {
     fire: [
       waitUntil(moverAt(0, 'to')), // Water holds its button
