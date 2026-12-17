@@ -14,6 +14,8 @@ import {
   GAME_EVENTS,
   HINT_SHOWN_MS,
   REACTION_COOLDOWN_MS,
+  initialSettings,
+  type Control,
   type GameConfiguration,
   type GamePrivateState,
   type GamePublicState,
@@ -130,6 +132,8 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   const now = options.now ?? (() => Date.now());
 
   let context: ExperienceContext<GameConfiguration> | undefined;
+  /** Who runs the lobby, from the room configuration: with `admin` nobody seated controls the match. */
+  let control: Control = 'players';
   let running = false;
   /** Seat order is insertion order: a player's index in the public state. */
   const players = new Map<string, Player>();
@@ -202,6 +206,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   /** The game host is the first person seated (bots never host); when they leave the next person takes over. */
   function isGameHost(participantId: string): boolean {
+    if (control === 'admin') return false;
     for (const [id, player] of players) if (!player.bot) return id === participantId;
     return false;
   }
@@ -209,6 +214,9 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   /** Match control belongs to the game host (a participant) or to the room host of the settings (ADR-0008). */
   function requireMatchControl(command: ExperienceCommand): void {
     if (command.actor.role === 'host') return;
+    if (control === 'admin') {
+      throw new ExperienceError('COMMAND_NOT_ALLOWED', 'the room admin controls the match');
+    }
     if (!isGameHost(command.actor.participantId)) {
       throw new ExperienceError('COMMAND_NOT_ALLOWED', 'only the host controls the match');
     }
@@ -288,6 +296,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
         match?.status === 'playing' && isPushGame(match.game) && mover
           ? blockedEntries(match, mover.team)
           : [],
+      control,
       moveLimit,
       movesLeft: match?.movesLeft ? { ...match.movesLeft } : null,
       draw: match?.draw ?? false,
@@ -792,6 +801,16 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
   return {
     initialize(ctx) {
       context = ctx;
+      // The room form fixes where the lobby starts; with `players` in control it is only the first pick.
+      const initial = initialSettings(ctx.configuration);
+      control = ctx.configuration.control;
+      game = initial.game;
+      mode = options.mode ?? initial.mode;
+      boardSize = initial.size;
+      pushStyle = initial.pushStyle;
+      turnSeconds = initial.turnSeconds;
+      moveLimit =
+        initial.moveLimit === null ? null : clampMoveLimit(initial.moveLimit, initial.game);
       for (const participant of ctx.participants) seat(participant);
       return Promise.resolve();
     },

@@ -2,6 +2,7 @@
 // storage (private mode, blocked cookies) the choice lasts until the page is reloaded.
 const PREVIEW_KEY = 'tictaccrazy.preview';
 const SOUND_KEY = 'tictaccrazy.sound';
+const COORDINATES_KEY = 'tictaccrazy.coordinates';
 
 export interface Preference {
   get(): boolean;
@@ -45,6 +46,11 @@ function browserStorage(doc: Document): () => Storage | null {
 /** Whether the move preview is shown to this player. */
 export function previewPreference(doc: Document): Preference {
   return booleanPreference(PREVIEW_KEY, browserStorage(doc));
+}
+
+/** Whether the letters of the rows and the numbers of the columns are drawn around the board (on until turned off). */
+export function coordinatesPreference(doc: Document): Preference {
+  return booleanPreference(COORDINATES_KEY, browserStorage(doc));
 }
 
 /** Whether the sound effects play for this player (on until they mute them). */

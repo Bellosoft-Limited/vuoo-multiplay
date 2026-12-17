@@ -2,7 +2,11 @@ import { type ExperienceCommand } from '@vuoo/experience-sdk';
 import { createTestContext } from '@vuoo/experience-sdk/testing';
 import { describe, expect, it } from 'vitest';
 
-import type { GamePrivateState, GamePublicState } from '../contracts.js';
+import {
+  gameConfigurationSchema,
+  type GamePrivateState,
+  type GamePublicState,
+} from '../contracts.js';
 import { BOT_NAMES } from '../rules/bot.js';
 import { createGame } from './game.js';
 
@@ -157,7 +161,7 @@ function manualScheduler() {
 }
 
 /** `first` is who the draw picks: 0 gives X, 0.99 gives O. */
-async function opened(draw = 0, participants = [ANA, BIA]) {
+async function opened(draw = 0, participants = [ANA, BIA], configuration: object = {}) {
   const clock = { ms: 0 };
   const timers = manualScheduler();
   const game = createGame({
@@ -165,7 +169,10 @@ async function opened(draw = 0, participants = [ANA, BIA]) {
     now: () => clock.ms,
     scheduler: timers.scheduler,
   });
-  const { context, recorded } = createTestContext({ configuration: {}, participants });
+  const { context, recorded } = createTestContext({
+    configuration: gameConfigurationSchema.parse(configuration),
+    participants,
+  });
   await game.initialize(context);
   await game.start();
   const pub = () => recorded.states.at(-1) as GamePublicState;
@@ -1962,5 +1969,61 @@ describe('arena', () => {
     await expect(
       other.game.handleCommand(setMode(ANA.participantId, 'arena')),
     ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+  });
+});
+
+describe('who controls the lobby', () => {
+  it('starts the lobby where the room form put it, whoever controls', async () => {
+    const { pub } = await opened(0, [ANA, BIA], {
+      game: 'ghost',
+      mode: 'bestOf3',
+      size: '5',
+      pushStyle: 'sliding',
+      turnTime: '5',
+      moveLimit: 20,
+    });
+    expect(pub()).toMatchObject({ control: 'players', size: 5, moveLimit: 20 });
+  });
+
+  it('keeps the first seat in control by default', async () => {
+    const { game, pub, priv } = await opened();
+    expect(pub().control).toBe('players');
+    expect(priv(ANA.participantId)?.host).toBe(true);
+    await game.handleCommand(setGame(ANA.participantId, 'ghost'));
+  });
+
+  describe('with the admin in control', () => {
+    const admin = { control: 'admin', size: '5', game: 'ghost' };
+
+    it('makes nobody seated the game host and publishes who controls', async () => {
+      const { pub, priv } = await opened(0, [ANA, BIA], admin);
+      expect(pub()).toMatchObject({ control: 'admin', size: 5 });
+      expect(priv(ANA.participantId)?.host).toBe(false);
+      expect(priv(BIA.participantId)?.host).toBe(false);
+    });
+
+    it('refuses the first seat the rules and the start, and lets the room admin start', async () => {
+      const { game, pub } = await opened(0, [ANA, BIA], admin);
+      await game.handleCommand(choose(ANA.participantId, 'X'));
+      await game.handleCommand(choose(BIA.participantId, 'O'));
+      await expect(game.handleCommand(setGame(ANA.participantId, 'push'))).rejects.toMatchObject({
+        code: 'COMMAND_NOT_ALLOWED',
+      });
+      await expect(
+        game.handleCommand({
+          ...start(),
+          actor: { role: 'participant', participantId: ANA.participantId },
+        }),
+      ).rejects.toMatchObject({ code: 'COMMAND_NOT_ALLOWED' });
+      expect(pub().phase).toBe('lobby');
+      await game.handleCommand(start());
+      expect(pub()).toMatchObject({ phase: 'playing', size: 5 });
+    });
+
+    it('still lets everyone pick their own side', async () => {
+      const { game, pub } = await opened(0, [ANA, BIA], admin);
+      await game.handleCommand(choose(BIA.participantId, 'O'));
+      expect(pub().players[1]?.side).toBe('O');
+    });
   });
 });

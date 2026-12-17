@@ -25,6 +25,7 @@ import {
   setSizePayloadSchema,
   type GameConfiguration,
 } from './contracts.js';
+import { isValidMoveLimit } from './rules/match.js';
 import { createGame, type GameOptions } from './server/game.js';
 
 export * from './contracts.js';
@@ -39,6 +40,16 @@ export { catalogs, type GameKey } from './catalogs.js';
  * screen, with mouse or keyboard, and the creator opens the same screen in host mode.
  */
 export const DISPLAY = 'none' as PresentationDisplay;
+
+/** The room configuration plus the pairs the lobby itself refuses: Powers in the Arena, a limit out of range. */
+const configurationSchema = gameConfigurationSchema.superRefine((config, ctx) => {
+  if (config.game === 'powers' && config.mode === 'arena') {
+    ctx.addIssue({ code: 'custom', path: ['game'], message: 'the Arena has no Powers game' });
+  }
+  if (config.moveLimit !== 0 && !isValidMoveLimit(config.moveLimit, config.game)) {
+    ctx.addIssue({ code: 'custom', path: ['moveLimit'], message: 'move limit out of range' });
+  }
+});
 
 export function defineGame(options: GameOptions = {}) {
   return defineExperience<GameConfiguration>({
@@ -83,7 +94,7 @@ export function defineGame(options: GameOptions = {}) {
       capabilities: ['multiplayer', 'controller'],
       entrypoints: { server: 'server', controller: 'controller' },
     },
-    configurationSchema: gameConfigurationSchema,
+    configurationSchema,
     // The Runtime refuses a disallowed role and a payload outside the schema before the game sees it. Match control
     // (start, restart, back to the lobby) is open to the room host of the settings and to participants, but the game
     // lets only the game host, the first seat, through. A connection that has both rights acts as a participant.

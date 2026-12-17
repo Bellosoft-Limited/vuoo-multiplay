@@ -167,6 +167,8 @@ export interface MatchOptions {
   selection: Selection | number | null;
   /** The player's own preview preference, and what to do when they change it. */
   preview: { enabled: boolean; onChange: (enabled: boolean) => void };
+  /** Whether the letters of the rows and the numbers of the columns are drawn around the board. */
+  coordinates: { enabled: boolean; onChange: (enabled: boolean) => void };
   /** The player's own sound preference, and what to do when they change it. */
   sound: { enabled: boolean; onChange: (enabled: boolean) => void };
   /** The host menu is redrawn with every state: whether it is open is kept by the caller. */
@@ -481,6 +483,7 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
           hint: options.hint,
           onHint: options.actions.sendHint,
         });
+  board.node.classList.toggle('vm-board-coords', options.coordinates.enabled);
   const foot: HTMLElement[] = [];
   let endControls: HTMLElement | null = null;
   if (options.isPlayer) {
@@ -491,6 +494,13 @@ export function renderMatch(doc: Document, options: MatchOptions): Match {
         short: t('tictaccrazy.game.previewShort'),
         checked: options.preview.enabled,
         onChange: options.preview.onChange,
+      }).node,
+      createToggle(doc, {
+        label: t('tictaccrazy.game.coordinates'),
+        icon: 'hash',
+        short: t('tictaccrazy.game.coordinatesShort'),
+        checked: options.coordinates.enabled,
+        onChange: options.coordinates.onChange,
       }).node,
       createToggle(doc, {
         label: t('tictaccrazy.game.sound'),

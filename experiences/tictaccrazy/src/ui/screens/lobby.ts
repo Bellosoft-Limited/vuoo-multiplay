@@ -180,7 +180,9 @@ function sideCard(doc: Document, team: Team, options: LobbyOptions): HTMLElement
   );
   card.append(head);
   // The game host is the first person seated: a bot never is.
-  const hostIndex = state.players.findIndex((player) => !player.bot);
+  // With the room admin in control no seat is the game host: no tag and no crown.
+  const hostIndex =
+    state.control === 'admin' ? -1 : state.players.findIndex((player) => !player.bot);
   const list = el(doc, 'ul', 'vm-players');
   state.players.forEach((player, index) => {
     if (player.side !== team) return;
@@ -581,6 +583,12 @@ function howItWillBe(doc: Document, options: LobbyOptions): HTMLElement[] {
   return [list];
 }
 
+/** The line that says the room is ready: who may start depends on who controls the lobby. */
+function readyKey({ state, isHost }: LobbyOptions): string {
+  if (state.control === 'admin') return 'tictaccrazy.lobby.readyAdmin';
+  return isHost ? 'tictaccrazy.lobby.readyShort' : 'tictaccrazy.lobby.ready';
+}
+
 /** The settings panel body: editable for the game host, a readable list for everyone else. */
 function settings(doc: Document, options: LobbyOptions): HTMLElement[] {
   return options.isHost ? hostSettings(doc, options) : howItWillBe(doc, options);
@@ -680,9 +688,7 @@ export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
   const status = el(doc, 'p', `vm-lobby-status${blocked ? ' vm-lobby-status-blocked' : ''}`);
   status.append(
     icon(doc, blocked ? 'hourglass' : 'check'),
-    state.startRefusal
-      ? t(`tictaccrazy.lobby.${state.startRefusal}`)
-      : t(options.isHost ? 'tictaccrazy.lobby.readyShort' : 'tictaccrazy.lobby.ready'),
+    state.startRefusal ? t(`tictaccrazy.lobby.${state.startRefusal}`) : t(readyKey(options)),
   );
   cta.append(status);
   if (options.isHost) {
@@ -695,7 +701,18 @@ export function renderLobby(doc: Document, options: LobbyOptions): HTMLElement {
     start.prepend(icon(doc, 'play'));
     cta.append(start);
   } else {
-    cta.append(el(doc, 'p', 'vm-muted', t('tictaccrazy.lobby.waitingHost')));
+    cta.append(
+      el(
+        doc,
+        'p',
+        'vm-muted',
+        t(
+          state.control === 'admin'
+            ? 'tictaccrazy.lobby.waitingAdmin'
+            : 'tictaccrazy.lobby.waitingHost',
+        ),
+      ),
+    );
   }
   footer.append(cta);
   panels.append(footer);

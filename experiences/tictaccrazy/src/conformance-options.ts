@@ -1,7 +1,10 @@
 // Command samples of the conformance test of the game (and of the Arena, which renames them). No test utilities
 // here: the tests give it the conformance type.
 export const options = {
-  validConfigurations: [{}] as [unknown],
+  validConfigurations: [{}, { control: 'admin', game: 'ghost', size: '5', turnTime: '5' }] as [
+    unknown,
+    unknown,
+  ],
   invalidConfigurations: [{ locale: 'pt-BR' }, { rounds: 3 }, null],
   validCommands: [
     { type: 'tictaccrazy.side.choose', actor: 'participant' as const, payload: { side: 'X' } },

@@ -9,6 +9,13 @@ import { openRoomAsAdmin, openSettings, test, WEB_URL } from './support.js';
 
 const GAME_KEY = 'vuoo.tictaccrazy';
 
+/** The accessible name of an entry: rows are lettered (1 is A) on the left and right, columns numbered on top and bottom. */
+function edgeName(rt: Translator, side: string, number: number): string {
+  return side === 'left' || side === 'right'
+    ? rt(`tictaccrazy.game.edge.${side}`, { row: String.fromCharCode(64 + number) })
+    : rt(`tictaccrazy.game.edge.${side}`, { column: number });
+}
+
 /** The lobby says the room is ready: the host sees a short line, the others a longer one. */
 const readyText = (rt: Translator): RegExp => {
   const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -104,9 +111,7 @@ test('two players pick sides, the creator starts, and a move shows on both scree
   );
 
   // The player of the turn pushes in from the left of row 1; both screens show the mark and the turn passes.
-  await mover
-    .getByRole('button', { name: rt('tictaccrazy.game.edge.left', { number: 1 }) })
-    .click();
+  await mover.getByRole('button', { name: edgeName(rt, 'left', 1) }).click();
   for (const screen of [ana, bia]) {
     await expect(screen.locator('[data-cell="0"]')).toHaveText(/^[XO]$/);
   }
@@ -127,7 +132,7 @@ test('a move chosen with mouse and keyboard: the cursor selects, the arrows move
 
   // The cursor over the second entry of the top edge selects it; one arrow moves the mark to the third; Enter pushes.
   // (The cursor may already rest over an entry from an earlier click, so the test hovers a known one first.)
-  await mover.getByRole('button', { name: rt('tictaccrazy.game.edge.top', { number: 2 }) }).hover();
+  await mover.getByRole('button', { name: edgeName(rt, 'top', 2) }).hover();
   const selected = mover.locator('button.vm-selected');
   await expect(selected).toHaveAttribute('data-index', '1');
   await mover.keyboard.press('ArrowRight');
@@ -163,7 +168,7 @@ test('the first player is the game host: starts, restarts and goes back from the
   const mover = (await hasTurn(ana)) ? ana : bia;
 
   // Space confirms the selected entry, like Enter.
-  await mover.getByRole('button', { name: rt('tictaccrazy.game.edge.top', { number: 1 }) }).hover();
+  await mover.getByRole('button', { name: edgeName(rt, 'top', 1) }).hover();
   await mover.keyboard.press('Space');
   await expect(ana.locator('[data-cell="0"]')).toHaveText(/^[XO]$/);
   await expect(bia.getByRole('button', { name: rt('tictaccrazy.host.restart') })).toHaveCount(0);
@@ -262,9 +267,7 @@ test('four players: unbalanced sides block the start, then two pairs take turns 
   const [firstMover, partner, rivals] = opensWithX
     ? [ana, caio, [bia, duda]]
     : [bia, duda, [ana, caio]];
-  await partner
-    .getByRole('button', { name: rt('tictaccrazy.game.edge.left', { number: 3 }) })
-    .click();
+  await partner.getByRole('button', { name: edgeName(rt, 'left', 3) }).click();
   for (const screen of [firstMover, partner]) {
     await expect(screen.locator('.vm-hint')).toHaveCount(1);
   }
@@ -275,9 +278,7 @@ test('four players: unbalanced sides block the start, then two pairs take turns 
     for (const [other, screen] of Object.entries(screens)) {
       if (other !== nickname) await expect(screen.getByText(yourTurn)).toBeHidden();
     }
-    await mover
-      .getByRole('button', { name: rt('tictaccrazy.game.edge.left', { number: move + 1 }) })
-      .click();
+    await mover.getByRole('button', { name: edgeName(rt, 'left', move + 1) }).click();
     await expect(mover.locator(`[data-cell="${String(move * 4)}"]`)).toHaveText(/^[XO]$/);
   }
   // The hint went away with the turn.
@@ -299,7 +300,7 @@ test('best of 3: the host picks the mode, the other team opens each next match a
   await hostStart(page, name, t);
 
   const yourTurn = rt('tictaccrazy.game.yourTurn');
-  const edge = (side: string, number: number) => rt(`tictaccrazy.game.edge.${side}`, { number });
+  const edge = (side: string, number: number) => edgeName(rt, side, number);
   const losing = [
     ['left', 4],
     ['right', 4],
@@ -390,7 +391,7 @@ test('board size: the host picks 3 x 3, everyone sees it and three in a row win'
   }
 
   // The opener fills row 1 with three pushes; the other player pushes into row 3 and never lines up.
-  const edge = (side: string, number: number) => rt(`tictaccrazy.game.edge.${side}`, { number });
+  const edge = (side: string, number: number) => edgeName(rt, side, number);
   await opener.getByRole('button', { name: edge('left', 1) }).click();
   await expect(other.getByText(yourTurn)).toBeVisible();
   await other.getByRole('button', { name: edge('left', 3) }).click();
@@ -413,7 +414,7 @@ test('move preview: each player turns their own preview off without affecting th
   rt,
 }) => {
   const { mover, other } = await startMatch({ page, newContext, t, rt }, 'preview');
-  const entry = rt('tictaccrazy.game.edge.left', { number: 2 });
+  const entry = edgeName(rt, 'left', 2);
   const preview = '[class*="vm-preview-"]';
 
   // On by default: choosing an entry shows the faded mark where the piece will land.
@@ -461,9 +462,7 @@ test('sliding push: the host picks it and the mark travels to the last free cell
     )
     .toBe(true);
   const mover = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
-  await mover
-    .getByRole('button', { name: rt('tictaccrazy.game.edge.left', { number: 1 }) })
-    .click();
+  await mover.getByRole('button', { name: edgeName(rt, 'left', 1) }).click();
   for (const screen of [ana, bia]) {
     await expect(screen.locator('[data-cell="3"]')).toHaveText(/^[XO]$/);
     await expect(screen.locator('[data-cell="0"]')).toHaveText('');
@@ -504,7 +503,7 @@ test('move limit: the host sets 6 moves, the counter runs down and equal marks e
 
   // Each team pushes six times into row 1 from opposite sides: the row ends two against two, never four in line.
   // Rows 1 and 2 alternate, so no team pushes the same entry three times in a row.
-  const edge = (side: string, number: number) => rt(`tictaccrazy.game.edge.${side}`, { number });
+  const edge = (side: string, number: number) => edgeName(rt, side, number);
   for (let round = 0; round < 6; round += 1) {
     await expect(opener.getByText(yourTurn)).toBeVisible();
     await opener.getByRole('button', { name: edge('left', (round % 2) + 1) }).click();
@@ -573,7 +572,7 @@ test('bot: one person adds a bot to the other side, starts alone and the bot ans
 
   // The bot thinks for 1 to 2 seconds, so Ana's turn comes back on its own after she pushes.
   const yourTurn = rt('tictaccrazy.game.yourTurn');
-  const edge = rt('tictaccrazy.game.edge.left', { number: 1 });
+  const edge = edgeName(rt, 'left', 1);
   await expect(ana.getByText(yourTurn)).toBeVisible({ timeout: 10_000 });
   await ana.getByRole('button', { name: edge }).click();
   await expect(ana.getByText(yourTurn)).toBeHidden();
@@ -628,7 +627,7 @@ test('the result screen goes back to the lobby by itself after 30 seconds', asyn
     .toBe(true);
   const opener = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
   const other = opener === ana ? bia : ana;
-  const edge = (side: string, number: number) => rt(`tictaccrazy.game.edge.${side}`, { number });
+  const edge = (side: string, number: number) => edgeName(rt, side, number);
   // Three in a row on 3 x 3: the opener fills row 1, the other player pushes into row 3 and never lines up.
   const plays: [Page, string, number][] = [
     [opener, 'left', 1],
@@ -683,7 +682,7 @@ test('sound effects: a move is heard on both screens and muting silences only th
   await ana.evaluate(spy);
   await bia.evaluate(spy);
 
-  const edge = rt('tictaccrazy.game.edge.left', { number: 1 });
+  const edge = edgeName(rt, 'left', 1);
   await mover.getByRole('button', { name: edge }).click();
   await expect.poll(async () => await tones(ana)).toBeGreaterThan(0);
   await expect.poll(async () => await tones(bia)).toBeGreaterThan(0);
@@ -696,9 +695,7 @@ test('sound effects: a move is heard on both screens and muting silences only th
   );
   await expect(other.getByText(yourTurn)).toBeVisible();
   const before = { mover: await tones(mover), other: await tones(other) };
-  await other
-    .getByRole('button', { name: rt('tictaccrazy.game.edge.left', { number: 2 }) })
-    .click();
+  await other.getByRole('button', { name: edgeName(rt, 'left', 2) }).click();
   await expect.poll(async () => await tones(mover)).toBeGreaterThan(before.mover);
   expect(await tones(other)).toBe(before.other);
 });
@@ -780,7 +777,7 @@ test('repeated entry: a team cannot push the same entry three times in a row', a
     .toBe(true);
   const opener = (await ana.getByText(yourTurn).isVisible()) ? ana : bia;
   const other = opener === ana ? bia : ana;
-  const edge = (side: string, number: number) => rt(`tictaccrazy.game.edge.${side}`, { number });
+  const edge = (side: string, number: number) => edgeName(rt, side, number);
   const entry = (screen: Page, side: string, number: number) =>
     screen.getByRole('button', { name: edge(side, number) });
 
@@ -844,7 +841,7 @@ test('powers: the host picks the game, each team holds a public power and the mo
   const mover = (await hasTurn(ana)) ? ana : bia;
   const other = mover === ana ? bia : ana;
   const moverTeam = mover === ana ? 'X' : 'O';
-  const edge = (side: string, number: number) => rt(`tictaccrazy.game.edge.${side}`, { number });
+  const edge = (side: string, number: number) => edgeName(rt, side, number);
 
   // Both screens see the two powers, and they are different ones.
   for (const screen of [ana, bia]) await expect(screen.locator('.vm-power-chip')).toHaveCount(2);
@@ -917,7 +914,7 @@ test('arena: six people, the losing team leaves for the queue and the first two 
   await hostStart(page, name, t);
 
   const yourTurn = rt('tictaccrazy.game.yourTurn');
-  const edge = (side: string, number: number) => rt(`tictaccrazy.game.edge.${side}`, { number });
+  const edge = (side: string, number: number) => edgeName(rt, side, number);
   const turnOf = async () => {
     let found = '';
     await expect
@@ -987,5 +984,50 @@ test('arena: six people, the losing team leaves for the queue and the first two 
   }
   for (const nickname of staying) {
     await expect(inPanel(nickname, winner)).toBeVisible();
+  }
+});
+
+test('admin in control: the room form fixes the rules, the players only pick sides and the admin starts', async ({
+  page,
+  newContext,
+  t,
+  rt,
+}) => {
+  const name = `Tic-Tac-Crazy E2E admin ${t.locale}`;
+  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY, async (form) => {
+    await form
+      .getByLabel(t('tictaccrazy.config.control.title'))
+      .selectOption({ label: t('tictaccrazy.config.control.option.admin') });
+    await form
+      .getByLabel(t('tictaccrazy.config.size.title'))
+      .selectOption({ label: t('tictaccrazy.config.size.option.3') });
+  });
+  const joinUrl = `${WEB_URL}/?code=${code}`;
+  const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
+  const ana = await page.context().newPage();
+  await joinAs(ana, joinUrl, 'Ana', copy);
+  const bia = await (await newContext()).newPage();
+  await joinAs(bia, joinUrl, 'Bia', copy);
+  await ana
+    .getByRole('button', { name: rt('tictaccrazy.lobby.join') })
+    .first()
+    .click();
+  await bia
+    .getByRole('button', { name: rt('tictaccrazy.lobby.join') })
+    .nth(1)
+    .click();
+
+  // Even the first seat is only a player here: nothing to start or to change, only the wait for the admin.
+  for (const screen of [ana, bia]) {
+    await expect(screen.getByText(rt('tictaccrazy.lobby.waitingAdmin'))).toBeVisible();
+    await expect(screen.getByRole('button', { name: rt('tictaccrazy.lobby.start') })).toHaveCount(
+      0,
+    );
+  }
+
+  await hostStart(page, name, t);
+  for (const screen of [ana, bia]) {
+    await expect(screen.locator('[data-cell="8"]')).toBeAttached();
+    await expect(screen.locator('[data-cell="9"]')).toHaveCount(0);
   }
 });

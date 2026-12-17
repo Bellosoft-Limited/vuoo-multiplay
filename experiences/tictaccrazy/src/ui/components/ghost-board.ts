@@ -4,6 +4,7 @@
 // nodes for the selection, because rebuilding the board under the cursor would lose the click.
 import type { GamePublicState, Hint, Team } from '../../contracts.js';
 import { moveCellSelection, type NavigationKey } from '../controller-model.js';
+import { columnNumber, rowLetter } from '../coordinates.js';
 import { el } from '../dom.js';
 import type { Translate } from '../types.js';
 
@@ -102,8 +103,8 @@ export function createGhostBoard(doc: Document, options: GhostBoardOptions): Gho
     if (hinted) node.classList.add('vm-hint');
     node.dataset.cell = String(at);
     const label = t('tictaccrazy.game.cell', {
-      row: row + 1,
-      column: col + 1,
+      row: rowLetter(row),
+      column: columnNumber(col),
       mark: mark ?? t('tictaccrazy.game.empty'),
     });
     node.setAttribute(
@@ -143,12 +144,20 @@ export function createGhostBoard(doc: Document, options: GhostBoardOptions): Gho
     return node;
   }
 
-  const node = el(doc, 'div', 'vm-board');
+  const node = el(doc, 'div', 'vm-board vm-board-open');
   node.style.setProperty('--size', String(size));
   node.setAttribute('role', 'group');
   for (let row = 0; row < size; row += 1) {
     for (let col = 0; col < size; col += 1) node.append(cell(row * size + col, row, col));
   }
+  // The names of the rows and columns, for reading aloud; the cells already carry them in their accessible names.
+  const names = (kind: 'cols' | 'rows', text: (at: number) => string) => {
+    const strip = el(doc, 'div', `vm-coords vm-coords-${kind}`);
+    strip.setAttribute('aria-hidden', 'true');
+    strip.append(...Array.from({ length: size }, (_, at) => el(doc, 'span', '', text(at))));
+    return strip;
+  };
+  node.append(names('cols', columnNumber), names('rows', rowLetter));
   paintSelection();
 
   return {
