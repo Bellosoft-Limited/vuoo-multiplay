@@ -101,6 +101,9 @@ describe('GET /api/v1/admin/experiences', () => {
         {
           key: 'vuoo.typeshot',
           name: 'TypeShot',
+          // Catalog keys, never text: the form shows them in its UI locale.
+          titleKey: 'typeshot.catalog.title',
+          descriptionKey: 'typeshot.catalog.description',
           // The Admin offers only the locales the experience supports (ADR-0011): TypeShot has only a pt-BR repertoire.
           locales: ['pt-BR'],
           // A participant limit is asked only of a game without a fixed number of players.

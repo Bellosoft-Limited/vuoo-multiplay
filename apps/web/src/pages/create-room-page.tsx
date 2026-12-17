@@ -23,7 +23,7 @@ import {
 import { useEffect, useMemo, useState, type SyntheticEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
-import { createTranslator, type Catalogs } from '@vuoo/i18n';
+import { createTranslator } from '@vuoo/i18n';
 
 import { describeApiError } from '../api.js';
 import { useAuth } from '../auth.js';
@@ -35,7 +35,11 @@ import {
   type ConfigField,
   type ConfigValues,
 } from '../config-form.js';
-import { loadExperienceCatalogs } from '../experience-catalogs.js';
+import {
+  describeExperience,
+  loadExperienceCatalogs,
+  type ExperienceCatalogUi,
+} from '../experience-catalogs.js';
 import { experienceConfigEditors } from '../experiences.js';
 import { useT, useUiLocale, type AdminTranslator } from '../i18n.js';
 import { localeName } from '../ui-locale.js';
@@ -100,36 +104,33 @@ export function CreateRoomPage() {
     setConfigValues(initialConfigValues(configFields));
   }, [configFields]);
 
-  // The labels of the settings are keys of the experience catalogs (ADR-0018): they are shown once the catalogs
-  // are loaded, in the interface language. Without catalogs (none registered, or the download failed) the texts show
-  // as the schema gives them.
-  const [loadedCatalogs, setLoadedCatalogs] = useState<{
-    key: string;
-    catalogs: Catalogs | null;
-  } | null>(null);
+  // The title, the description and the labels of the settings are keys of the experience catalogs (ADR-0006,
+  // ADR-0018): they are shown once the catalogs are loaded, in the interface language. Without catalogs (none
+  // registered, or the download failed) the title is the proper noun, there is no description and the labels show as
+  // the schema gives them.
+  const [catalogUis, setCatalogUis] = useState<Record<string, ExperienceCatalogUi> | null>(null);
   useEffect(() => {
-    if (!experienceKey) return;
+    if (!experiences) return;
     let active = true;
-    void loadExperienceCatalogs([experienceKey]).then((loaded) => {
-      if (active)
-        setLoadedCatalogs({
-          key: experienceKey,
-          catalogs: loaded[experienceKey]?.catalogs ?? null,
-        });
+    void loadExperienceCatalogs(experiences.map((item) => item.key)).then((loaded) => {
+      if (active) setCatalogUis(loaded);
     });
     return () => {
       active = false;
     };
-  }, [experienceKey]);
-  const catalogsReady = loadedCatalogs?.key === experienceKey;
+  }, [experiences]);
+  const catalogsReady = catalogUis !== null;
+  const describe = (item: ExperienceSummary) =>
+    describeExperience(item, catalogUis?.[item.key], uiLocale);
   const shownFields = useMemo(() => {
-    const catalogs = catalogsReady ? loadedCatalogs.catalogs : null;
+    const catalogs = catalogUis?.[experienceKey]?.catalogs;
     // Only the experience's own catalogs: a label cannot name a platform message.
     const translate = catalogs ? createTranslator(uiLocale, catalogs) : null;
     return localizeConfigFields(configFields, (text) =>
       translate?.has(text) ? translate(text) : text,
     );
-  }, [configFields, catalogsReady, loadedCatalogs, uiLocale]);
+  }, [configFields, catalogUis, experienceKey, uiLocale]);
+  const experienceDescription = experience ? describe(experience).description : '';
 
   // The room can only use a locale its experience supports: keep the UI default when possible, else the first one.
   useEffect(() => {
@@ -229,12 +230,12 @@ export function CreateRoomPage() {
               </option>
               {experiences?.map((e) => (
                 <option key={e.key} value={e.key}>
-                  {e.name}
+                  {describe(e).title}
                 </option>
               ))}
             </select>
-            {experience?.description && (
-              <p className="text-sm text-muted-foreground">{experience.description}</p>
+            {experienceDescription && (
+              <p className="text-sm text-muted-foreground">{experienceDescription}</p>
             )}
           </Field>
 

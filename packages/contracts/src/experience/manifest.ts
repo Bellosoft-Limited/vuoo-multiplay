@@ -170,6 +170,7 @@ export const experienceManifestSchema = z
     name: z.string().trim().min(1).max(60),
     version: z.string().regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/),
     sdkVersion: z.string().regex(/^\d+\.\d+$/),
+    /** A summary for developers, in English. Never shown to users: the UI shows `catalog.description`. */
     description: z.string().max(280).optional(),
     capabilities: z.array(experienceCapabilitySchema).min(1),
     /** Locales the experience supports (SDK 1.1; docs/experience-sdk.md §4). A room can only be created in one of them. */

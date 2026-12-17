@@ -63,11 +63,11 @@ export interface ExperienceCard {
 }
 
 /**
- * Title, description and icon of a catalog item in the UI locale. Without an entry in the registry (or while
+ * Title, description and icon of an experience in the UI locale. Without an entry in the registry (or while
  * it loads) the card shows the proper noun from the server and no description.
  */
 export function describeExperience(
-  experience: CatalogExperience,
+  experience: Pick<CatalogExperience, 'name' | 'titleKey' | 'descriptionKey'>,
   ui: ExperienceCatalogUi | undefined,
   locale: Locale,
 ): ExperienceCard {

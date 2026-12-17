@@ -88,6 +88,8 @@ describe('experienceListResponseSchema', () => {
   const experience = {
     key: 'vuoo.sample',
     name: 'Sample',
+    titleKey: 'sample.catalog.title',
+    descriptionKey: 'sample.catalog.description',
     locales: ['en-GB', 'pt-BR'],
     players: { min: 2, max: 2 },
     presentation: { display: 'required' },
@@ -99,6 +101,15 @@ describe('experienceListResponseSchema', () => {
     expect(experienceListResponseSchema.safeParse({ experiences: [experience] }).success).toBe(
       true,
     );
+  });
+
+  it('carries the catalog keys, never text, so the form shows the title and description in the UI locale', () => {
+    const withoutKeys = { ...experience, titleKey: undefined, descriptionKey: undefined };
+    expect(experienceListResponseSchema.safeParse({ experiences: [withoutKeys] }).success).toBe(
+      false,
+    );
+    const withText = { ...experience, descriptionKey: 'A game for two.' };
+    expect(experienceListResponseSchema.safeParse({ experiences: [withText] }).success).toBe(false);
   });
 
   it('requires the players, so the creation form knows whether to ask for a participant limit', () => {
