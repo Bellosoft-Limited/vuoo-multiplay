@@ -9,10 +9,11 @@ import { useT } from '../i18n.js';
 import { HostActionChoice } from './host-action-choice.js';
 
 // The game's host actions on the creator's big screen (ADR-0019): a corner button under "back" opens them, so the
-// creator starts a level without leaving the screen. The button shows its name while the creator is using the screen
-// (`awake`) and fades to an icon during play. An action runs on one click unless the game declares a
-// confirmation for it; an action with a list (ADR-0020) sends the option chosen in it, the one in effect unless the
-// host picks another. The big screen itself stays a Display that only watches: the platform renders these buttons and
+// creator starts a level without leaving the screen. The button is an icon, as narrow as "back", so it never covers
+// what the game draws beside that corner: in full while the creator is using the screen (`awake`), faint during play,
+// and with its name when the creator reaches for it (hover, focus, open panel). An action runs on one click unless the
+// game declares a confirmation for it; an action with a list (ADR-0020) sends the option chosen in it, the one in
+// effect unless the host picks another. The big screen itself stays a Display that only watches: the platform renders these buttons and
 // sends the commands on the creator's host connection. A paired Display has no host rights and shows none of this.
 
 interface HostControlsProps {
@@ -21,7 +22,7 @@ interface HostControlsProps {
   experienceKey: string;
   /** The room's host actions (`useRoomHostActions`), a list's options included. */
   actions: readonly RoomHostAction[];
-  /** The creator is using the screen (`useAwake`): the button shows in full, with its name. */
+  /** The creator is using the screen (`useAwake`): the button shows in full. */
   awake?: boolean;
 }
 
@@ -97,10 +98,8 @@ export function HostControls({ client, experienceKey, actions, awake = false }: 
           <circle cx="10" cy="12" r="2" />
           <circle cx="18" cy="18" r="2" />
         </svg>
-        {/* Only the icon while the game plays, so it covers nothing; the name shows when the creator reaches for it. */}
-        <span
-          className={`group-hover:inline group-focus-visible:inline group-aria-expanded:inline ${awake ? 'inline' : 'hidden'}`}
-        >
+        {/* Only the icon, so it covers nothing; the name shows when the creator reaches for it. */}
+        <span className="hidden group-hover:inline group-focus-visible:inline group-aria-expanded:inline">
           {controls}
         </span>
       </button>

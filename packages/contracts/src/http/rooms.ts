@@ -60,7 +60,9 @@ export const experienceListResponseSchema = z.object({
     z.object({
       key: experienceKeySchema,
       name: z.string(),
-      description: z.string().optional(),
+      /** Keys of the manifest `catalog`, never text: the Admin resolves them with the experience catalogs. */
+      titleKey: experienceCatalogSchema.shape.title,
+      descriptionKey: experienceCatalogSchema.shape.description,
       /** Locales the experience supports (manifest `locales`); the Admin offers only these for the room. */
       locales: z.array(localeSchema).min(1),
       /**

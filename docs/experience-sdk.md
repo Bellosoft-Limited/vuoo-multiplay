@@ -81,12 +81,15 @@ Fields:
 - `name`: presentation name.
 - `version`: semver version of the experience.
 - `sdkVersion`: version of the SDK contract used.
+- `description` (optional): a summary for developers, in English, up to 280 characters. Never shown to users: the
+  menu and the room creation form show `catalog.description` in the UI locale.
 - `locales`: the locales the experience supports (ADR-0011): a non-empty list of distinct values among `en-GB` and
   `pt-BR`. A room can only be created in one of them: creation is refused with `LOCALE_NOT_SUPPORTED` otherwise, and
   the Runtime repeats the check at LOAD. Declaring a locale means the experience has the UI catalog for it
   ([localization.md](localization.md) §4) and, for games with content, the content for it.
 - `catalog`: how the experience shows up in the public catalog (ADR-0006; `GET /api/v1/catalog/experiences`,
-  [realtime-protocol.md](realtime-protocol.md) §6.5). A strict object, all fields required:
+  [realtime-protocol.md](realtime-protocol.md) §6.5) and in the room creation form. A strict object, all fields
+  required:
   - `title` and `description`: keys of the experience catalogs ([localization.md](localization.md) §4), never text.
     They must start with the experience namespace (`typeshot.` for `vuoo.typeshot`), so they can only name a message
     the experience owns; the web app resolves them in its UI locale. Each experience has a test that both keys exist

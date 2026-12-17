@@ -137,7 +137,7 @@ export interface HudInput {
 /**
  * The level's title and the timer share the pill in the middle, the player panels are half a tile from it on each
  * side. In the big screen's frame that keeps the panels clear of the top corners, where the creator's screen puts
- * its back and full-screen buttons (up to 46 px from the edge), from a 1280 px-wide screen up.
+ * its back, Game controls and full-screen buttons (up to 46 px from the edge), from a 1280 px-wide screen up.
  */
 const TIMER_W = 10.4;
 const LEVEL_TITLE_W = 5;

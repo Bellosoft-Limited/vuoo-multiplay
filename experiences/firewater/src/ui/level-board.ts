@@ -58,11 +58,20 @@ export const BOARD_CSS = `
 .fw-editor button:disabled { opacity: 0.45; cursor: default; }
 .fw-editor input[type='checkbox'] { min-height: 0; width: 18px; height: 18px; padding: 0; }
 .fw-ed-board { display: flex; flex-direction: column; gap: 10px; }
-.fw-ed-board > * { flex: none; }
+.fw-ed-board > *, .fw-ed-view > *, .fw-ed-stage { flex: none; }
+.fw-ed-view, .fw-ed-stage-box { display: contents; }
 .fw-ed-board[data-expanded='true'] { position: fixed; inset: 0; z-index: 1000; overflow: auto; padding: 16px 24px;
   background: var(--color-card, Canvas); color: var(--color-card-foreground, CanvasText); }
-.fw-ed-board[data-expanded='true'] .fw-ed-stage { width: min(100%, calc((100vh - 240px) * 16 / 9));
-  align-self: center; }
+.fw-ed-board[data-expanded='true'] .fw-ed-view { display: flex; flex-direction: column; gap: 10px; height: 100%;
+  min-height: min-content; }
+.fw-ed-board[data-expanded='true'] .fw-ed-stage-box { display: flex; justify-content: center; align-items: flex-start;
+  flex: 1 1 0; min-height: 240px; container-type: size; }
+.fw-ed-board[data-expanded='true'] .fw-ed-stage { width: min(100cqw, 100cqh * 16 / 9); }
+.fw-ed-board[data-expanded='true'] .fw-ed-group[data-group='edit'] { flex-basis: auto; }
+.fw-ed-board[data-expanded='true'] .fw-ed-tools { gap: 8px 10px; }
+.fw-ed-board[data-expanded='true'] .fw-ed-tools .fw-ed-tool { width: 64px; padding: 4px 2px; gap: 3px;
+  font-size: 0.75em; }
+.fw-ed-board[data-expanded='true'] .fw-ed-tools .fw-ed-icon { width: 44px; height: 44px; }
 .fw-ed-props { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; }
 .fw-ed-props label { display: flex; flex-direction: column; gap: 4px; }
 .fw-ed-props input[type='text'] { min-width: 16em; }
@@ -307,7 +316,13 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
   status.dataset.testid = 'firewater-editor-status';
 
   // What changes while the creator edits (the help, the panel, the checks) is below the board, so it never moves.
-  root.append(props, tools, stage, help, panel, status);
+  // Enlarged, the name, the tools, the board and the help fill the window: the board takes the height the tools leave,
+  // however many rows they wrap into, and the panel and the checks follow below.
+  const view = el(doc, 'div', 'fw-ed-view');
+  const stageBox = el(doc, 'div', 'fw-ed-stage-box');
+  stageBox.append(stage);
+  view.append(props, tools, stageBox, help);
+  root.append(view, panel, status);
 
   const renderer = options.createRenderer(doc);
   renderer.mount(stage);
@@ -734,9 +749,11 @@ export function createLevelBoard(doc: Document, options: LevelBoardOptions): Lev
     expandLabel.textContent = t(expanded ? 'firewater.editor.shrink' : 'firewater.editor.enlarge');
     expandIcon.scene = expandIconScene(expanded);
     expandIcon.host.dataset.icon = expanded ? 'shrink' : 'expand';
-    expandIcon.drawn = false;
+    // Enlarged, the tools are smaller, so the board gets more of the window: their icons are drawn at the new size.
+    for (const icon of toolIcons) icon.drawn = false;
     renderer.resize();
     draw();
+    drawIcons();
   }
 
   expand.addEventListener(

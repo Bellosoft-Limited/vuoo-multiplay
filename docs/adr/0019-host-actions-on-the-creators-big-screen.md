@@ -23,10 +23,10 @@ itself is a Display that cannot send commands.
   `sendCommand` refuses, as before.
 - An action runs on one click unless the game declares `confirm`; then it asks with the game's confirmation copy. A
   refusal (`COMMAND_NOT_ALLOWED`) stays in the panel; a success closes it.
-- The button and "back" show in full, the button with its name, when the screen opens and while the creator moves
-  the pointer, touches the screen or presses a key, like a video player's controls. A few seconds after the last
-  input they fade to a faint icon, so they cover nothing during play; hover, focus and an open panel bring the button
-  back in full. Esc closes the panel.
+- The button is an icon, as narrow as "back", so it covers nothing beside the corner. It and "back" show in full
+  when the screen opens and while the creator moves the pointer, touches the screen or presses a key, like a video
+  player's controls. A few seconds after the last input they fade, so they stay out of the way during play. Hover,
+  focus and an open panel show the button in full, with its name. Esc closes the panel.
 - A paired Display has no host rights and shows none of this. When the creator's screen is the phone in host mode,
   the game draws its own host controls (`context.viewer.isHost`), so the platform adds nothing there.
 
