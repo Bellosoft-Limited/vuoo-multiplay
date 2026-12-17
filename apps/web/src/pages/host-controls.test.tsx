@@ -163,14 +163,27 @@ describe('host controls on the big screen', () => {
     expect(panel()).toBeNull();
   });
 
-  it('shows the button in full, with its name, while the creator is using the screen', () => {
+  it('shows the button in full while the creator is using the screen, faint during play', () => {
     render(hostClient().client, ACTIONS, 'en-GB', true);
     expect(toggle()?.getAttribute('data-awake')).toBe('true');
     expect(toggle()?.className).toContain('opacity-100');
-    expect(toggle()?.querySelector('span')?.className.split(' ')).toContain('inline');
     render(hostClient().client, ACTIONS, 'en-GB', false);
     expect(toggle()?.className).toContain('opacity-40');
-    expect(toggle()?.querySelector('span')?.className.split(' ')).toContain('hidden');
+  });
+
+  it('keeps its name hidden until the creator reaches for it, so it covers nothing of the game', () => {
+    for (const awake of [true, false]) {
+      render(hostClient().client, ACTIONS, 'en-GB', awake);
+      const name = toggle()?.querySelector('span')?.className.split(' ');
+      expect(name).toContain('hidden');
+      expect(name).toEqual(
+        expect.arrayContaining([
+          'group-hover:inline',
+          'group-focus-visible:inline',
+          'group-aria-expanded:inline',
+        ]),
+      );
+    }
   });
 
   it('runs an action without a confirmation on one click, then gets out of the way', async () => {
