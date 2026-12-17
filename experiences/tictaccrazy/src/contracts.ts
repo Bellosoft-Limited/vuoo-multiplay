@@ -42,13 +42,13 @@ const optionLabels = (field: string, options: readonly string[]) => ({
 
 /**
  * Experience configuration, flat so the room form can render it. Every field starts as the lobby does by default, so
- * an empty configuration is the game as it always was. With `control: 'admin'` the rules below are fixed by the admin
- * and the players cannot change them or start; with `players` they are only where the lobby starts.
+ * an empty configuration leaves the match to the room admin. With `control: 'admin'` (the default) the rules below are
+ * fixed by the admin and the players cannot change them or start; with `players` they are only where the lobby starts.
  */
 export const gameConfigurationSchema = z.strictObject({
   control: z
     .enum(CONTROLS)
-    .default('players')
+    .default('admin')
     .meta({ ...formText('control'), ...optionLabels('control', CONTROLS) }),
   game: z
     .enum(GAME_KINDS)

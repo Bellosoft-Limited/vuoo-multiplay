@@ -170,7 +170,7 @@ async function opened(draw = 0, participants = [ANA, BIA], configuration: object
     scheduler: timers.scheduler,
   });
   const { context, recorded } = createTestContext({
-    configuration: gameConfigurationSchema.parse(configuration),
+    configuration: gameConfigurationSchema.parse({ control: 'players', ...configuration }),
     participants,
   });
   await game.initialize(context);
@@ -1985,7 +1985,19 @@ describe('who controls the lobby', () => {
     expect(pub()).toMatchObject({ control: 'players', size: 5, moveLimit: 20 });
   });
 
-  it('keeps the first seat in control by default', async () => {
+  it('leaves the match to the room admin by default', async () => {
+    const { context, recorded } = createTestContext({
+      configuration: gameConfigurationSchema.parse({}),
+      participants: [ANA, BIA],
+    });
+    const game = createGame();
+    await game.initialize(context);
+    await game.start();
+    expect(gameConfigurationSchema.parse({}).control).toBe('admin');
+    expect((recorded.states.at(-1) as GamePublicState).control).toBe('admin');
+  });
+
+  it('keeps the first seat in control when the room asks for players', async () => {
     const { game, pub, priv } = await opened();
     expect(pub().control).toBe('players');
     expect(priv(ANA.participantId)?.host).toBe(true);

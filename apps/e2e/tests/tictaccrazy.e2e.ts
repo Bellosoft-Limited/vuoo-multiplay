@@ -60,7 +60,7 @@ async function hostStart(page: Page, name: string, t: Translator) {
 /** Ana (the creator, first seat, so the game host) and Bia join and pick sides: X and O. */
 async function joinAndPickSides({ page, newContext, t, rt }: Fixtures, scenario: string) {
   const name = `Tic-Tac-Crazy E2E ${scenario} ${t.locale}`;
-  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY);
+  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY, playersInControl(t));
   const joinUrl = `${WEB_URL}/?code=${code}`;
   const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
 
@@ -98,6 +98,13 @@ async function startMatch(fixtures: Fixtures, scenario: string) {
   const other = mover === ana ? bia : ana;
   return { ana, bia, mover, other, yourTurn };
 }
+
+/** The room form starts with the room admin in control; these rooms hand the lobby to the first seat. */
+const playersInControl = (t: Translator) => async (form: Page) => {
+  await form
+    .getByLabel(t('tictaccrazy.config.control.title'))
+    .selectOption({ label: t('tictaccrazy.config.control.option.players') });
+};
 
 test('two players pick sides, the creator starts, and a move shows on both screens', async ({
   page,
@@ -221,7 +228,7 @@ test('four players: unbalanced sides block the start, then two pairs take turns 
   rt,
 }) => {
   const name = `Tic-Tac-Crazy E2E pairs ${t.locale}`;
-  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY);
+  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY, playersInControl(t));
   const joinUrl = `${WEB_URL}/?code=${code}`;
   const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
   const join = rt('tictaccrazy.lobby.join');
@@ -543,7 +550,7 @@ test('bot: one person adds a bot to the other side, starts alone and the bot ans
   rt,
 }) => {
   const name = `Tic-Tac-Crazy E2E bot ${t.locale}`;
-  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY);
+  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY, playersInControl(t));
   const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
   const ana = await page.context().newPage();
   await joinAs(ana, `${WEB_URL}/?code=${code}`, 'Ana', copy);
@@ -886,7 +893,7 @@ test('arena: six people, the losing team leaves for the queue and the first two 
   rt,
 }) => {
   const name = `Tic-Tac-Crazy E2E arena ${t.locale}`;
-  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY);
+  const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY, playersInControl(t));
   const joinUrl = `${WEB_URL}/?code=${code}`;
   const copy = { label: t('controller.join.nickname.label'), submit: t('controller.join.submit') };
   const join = rt('tictaccrazy.lobby.join');
@@ -995,9 +1002,8 @@ test('admin in control: the room form fixes the rules, the players only pick sid
 }) => {
   const name = `Tic-Tac-Crazy E2E admin ${t.locale}`;
   const { code } = await openRoomAsAdmin(page, name, t, GAME_KEY, async (form) => {
-    await form
-      .getByLabel(t('tictaccrazy.config.control.title'))
-      .selectOption({ label: t('tictaccrazy.config.control.option.admin') });
+    // The room form starts with the admin in control, so it is left as it is.
+    await expect(form.getByLabel(t('tictaccrazy.config.control.title'))).toHaveValue('admin');
     await form
       .getByLabel(t('tictaccrazy.config.size.title'))
       .selectOption({ label: t('tictaccrazy.config.size.option.3') });

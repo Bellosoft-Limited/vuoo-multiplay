@@ -133,7 +133,7 @@ export function createGame(options: GameOptions = {}): Experience<GameConfigurat
 
   let context: ExperienceContext<GameConfiguration> | undefined;
   /** Who runs the lobby, from the room configuration: with `admin` nobody seated controls the match. */
-  let control: Control = 'players';
+  let control: Control = 'admin';
   let running = false;
   /** Seat order is insertion order: a player's index in the public state. */
   const players = new Map<string, Player>();
